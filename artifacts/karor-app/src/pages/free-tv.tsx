@@ -1,0 +1,515 @@
+/**
+ * Free TV Page — Auto-fetched IPTV Channels
+ *
+ * Displays channels sourced automatically by the Content Management Robot.
+ * All channels are copyright-free, free-to-air public broadcasts.
+ * Dead links are auto-removed by the 24/7 validator. No manual curation needed.
+ */
+import { useState, useEffect, useRef } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  Tv2, Wifi, Globe2, Search, RefreshCw, Radio,
+  ChevronRight, Signal, ShieldCheck, Loader2,
+  AlertCircle, Play, Clock,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+interface Channel {
+  id:          number;
+  name:        string;
+  logo:        string | null;
+  category:    string;
+  country:     string | null;
+  language:    string | null;
+  streamUrl:   string;
+  latencyMs:   number | null;
+  lastHealthy: string | null;
+}
+
+interface ChannelResponse {
+  channels:   Channel[];
+  total:      number;
+  categories: string[];
+  source:     string;
+  policy:     string;
+}
+
+interface RobotStatus {
+  stats: {
+    channels: { active: number; total: number };
+    movies:   { active: number; total: number };
+  };
+  robot: {
+    channelRefreshAt:  string | null;
+    movieRefreshAt:    string | null;
+    cycleCount:        number;
+    validator: {
+      running:    boolean;
+      lastRunAt:  string | null;
+    };
+  };
+}
+
+// ── Category metadata ─────────────────────────────────────────────────────────
+
+const CATEGORY_META: Record<string, { emoji: string; label: string }> = {
+  news:         { emoji: "📰", label: "News" },
+  kids:         { emoji: "🧸", label: "Kids" },
+  documentary:  { emoji: "🎬", label: "Docs" },
+  education:    { emoji: "📚", label: "Education" },
+  religious:    { emoji: "🕌", label: "Religious" },
+  weather:      { emoji: "🌤️", label: "Weather" },
+  science:      { emoji: "🔬", label: "Science" },
+  nature:       { emoji: "🌿", label: "Nature" },
+  family:       { emoji: "👨‍👩‍👧", label: "Family" },
+  animation:    { emoji: "🎨", label: "Animation" },
+  cooking:      { emoji: "🍳", label: "Cooking" },
+  health:       { emoji: "💊", label: "Health" },
+  travel:       { emoji: "✈️", label: "Travel" },
+  business:     { emoji: "💼", label: "Business" },
+  general:      { emoji: "📺", label: "General" },
+  culture:      { emoji: "🎭", label: "Culture" },
+};
+
+function catMeta(cat: string) {
+  return CATEGORY_META[cat] ?? { emoji: "📺", label: cat };
+}
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+function buildApiUrl(path: string): string {
+  const base = (import.meta.env.BASE_URL as string).replace(/\/$/, "");
+  return `${base}/api${path}`;
+}
+
+function timeAgo(iso: string | null): string {
+  if (!iso) return "never";
+  const secs = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
+  if (secs < 60)  return `${secs}s ago`;
+  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
+  return `${Math.floor(secs / 3600)}h ago`;
+}
+
+// ── TV Player Modal ───────────────────────────────────────────────────────────
+
+function TvPlayer({ channel, onClose }: { channel: Channel; onClose: () => void }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  // Try to use HLS.js for m3u8 streams if available
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    const isHls = channel.streamUrl.includes(".m3u8") || channel.streamUrl.includes(".m3u");
+    let hlsInstance: { destroy: () => void } | null = null;
+    let cancelled = false;
+
+    if (isHls && !video.canPlayType("application/vnd.apple.mpegurl")) {
+      import("hls.js").then((mod) => {
+        if (cancelled) return;
+        const Hls = mod.default;
+        if (Hls.isSupported()) {
+          const hls = new Hls({ maxBufferLength: 30 });
+          hlsInstance = hls;
+          hls.loadSource(channel.streamUrl);
+          hls.attachMedia(video);
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (!cancelled) { setLoading(false); video.play().catch(() => {}); }
+          });
+          hls.on(Hls.Events.ERROR, (_: unknown, data: { fatal?: boolean }) => {
+            if (!cancelled && data.fatal) setError(true);
+          });
+        } else {
+          video.src = channel.streamUrl;
+          video.play().catch(() => setError(true));
+          setLoading(false);
+        }
+      }).catch(() => {
+        if (!cancelled) { video.src = channel.streamUrl; setLoading(false); }
+      });
+    } else {
+      video.src = channel.streamUrl;
+      video.play().catch(() => setError(true));
+      setLoading(false);
+    }
+
+    return () => {
+      cancelled = true;
+      hlsInstance?.destroy();
+    };
+  }, [channel.streamUrl]);
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 backdrop-blur-sm p-4"
+      onClick={onClose}
+    >
+      <motion.div
+        initial={{ scale: 0.9, y: 20 }}
+        animate={{ scale: 1, y: 0 }}
+        exit={{ scale: 0.9, y: 20 }}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl rounded-2xl overflow-hidden border border-white/10 bg-black"
+      >
+        {/* Header */}
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 bg-white/5">
+          {channel.logo
+            ? <img src={channel.logo} alt="" className="w-8 h-8 rounded object-contain bg-black" />
+            : <div className="w-8 h-8 rounded bg-white/10 flex items-center justify-center"><Tv2 className="w-4 h-4 text-white/50" /></div>
+          }
+          <div className="flex-1 min-w-0">
+            <p className="text-white font-semibold text-sm truncate">{channel.name}</p>
+            <p className="text-white/40 text-xs">{catMeta(channel.category).emoji} {catMeta(channel.category).label} · Free to Air</p>
+          </div>
+          <div className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-green-500/15 border border-green-500/25 text-green-400 text-xs font-medium">
+            <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />LIVE
+          </div>
+          <button onClick={onClose} className="ml-2 text-white/40 hover:text-white text-xl leading-none">✕</button>
+        </div>
+
+        {/* Video */}
+        <div className="relative aspect-video bg-black">
+          {loading && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <Loader2 className="w-8 h-8 text-primary animate-spin" />
+            </div>
+          )}
+          {error ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/50">
+              <AlertCircle className="w-10 h-10" />
+              <p className="text-sm">Stream temporarily unavailable</p>
+              <p className="text-xs text-white/30">The robot will auto-replace this feed within 30 min</p>
+            </div>
+          ) : (
+            <video
+              ref={videoRef}
+              className="w-full h-full"
+              controls
+              autoPlay
+              playsInline
+              onCanPlay={() => setLoading(false)}
+              onError={() => { setError(true); setLoading(false); }}
+            />
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-4 py-2.5 flex items-center justify-between border-t border-white/8 bg-white/3">
+          <div className="flex items-center gap-1.5 text-xs text-white/30">
+            <ShieldCheck className="w-3.5 h-3.5 text-green-400" />
+            <span className="text-green-400">AdMob safe · Copyright-free · Public broadcast</span>
+          </div>
+          {channel.latencyMs && (
+            <span className="text-xs text-white/20">{channel.latencyMs}ms</span>
+          )}
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+// ── Channel Card ──────────────────────────────────────────────────────────────
+
+function ChannelCard({ channel, onClick }: { channel: Channel; onClick: () => void }) {
+  const meta = catMeta(channel.category);
+  const isRecent = channel.lastHealthy
+    && (Date.now() - new Date(channel.lastHealthy).getTime()) < 60 * 60_000;
+
+  return (
+    <motion.button
+      whileHover={{ scale: 1.03 }}
+      whileTap={{ scale: 0.97 }}
+      onClick={onClick}
+      className="relative flex flex-col items-center gap-2.5 p-3.5 rounded-2xl border border-white/8 bg-white/4 hover:bg-white/8 hover:border-primary/30 transition-all text-center group"
+    >
+      {/* Logo / placeholder */}
+      <div className="w-14 h-14 rounded-xl overflow-hidden bg-white/8 flex items-center justify-center flex-shrink-0">
+        {channel.logo
+          ? <img src={channel.logo} alt={channel.name} className="w-full h-full object-contain p-1" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
+          : <span className="text-2xl">{meta.emoji}</span>
+        }
+      </div>
+
+      {/* Name */}
+      <p className="text-white/85 text-xs font-medium leading-tight line-clamp-2">{channel.name}</p>
+
+      {/* Category badge */}
+      <span className="text-[10px] text-white/35 bg-white/6 px-2 py-0.5 rounded-full">{meta.emoji} {meta.label}</span>
+
+      {/* Play overlay */}
+      <div className="absolute inset-0 rounded-2xl flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center shadow-lg">
+          <Play className="w-5 h-5 text-black fill-black ml-0.5" />
+        </div>
+      </div>
+
+      {/* LIVE dot */}
+      <div className="absolute top-2 right-2 flex items-center gap-1">
+        <span className={cn(
+          "w-2 h-2 rounded-full",
+          isRecent ? "bg-green-400 animate-pulse" : "bg-yellow-500/60",
+        )} />
+      </div>
+    </motion.button>
+  );
+}
+
+// ── Robot Status Bar ──────────────────────────────────────────────────────────
+
+function RobotStatusBar({ status }: { status: RobotStatus | null }) {
+  if (!status) return null;
+  const { stats, robot } = status;
+
+  return (
+    <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 rounded-2xl bg-white/4 border border-white/8 text-xs">
+      <div className="flex items-center gap-1.5 text-green-400 font-semibold">
+        <Signal className="w-3.5 h-3.5 animate-pulse" />
+        Robot Active
+      </div>
+      <span className="text-white/20">·</span>
+      <span className="text-white/50">
+        <span className="text-white font-medium">{stats.channels.active}</span>/{stats.channels.total} channels live
+      </span>
+      <span className="text-white/20">·</span>
+      <span className="text-white/50">
+        <span className="text-white font-medium">{stats.movies.active}</span> movies
+      </span>
+      <span className="text-white/20">·</span>
+      <span className="text-white/50 flex items-center gap-1">
+        <Clock className="w-3 h-3" />
+        Validated {timeAgo(robot.validator.lastRunAt)}
+      </span>
+      <span className="text-white/20">·</span>
+      <span className="text-white/50 flex items-center gap-1">
+        <RefreshCw className="w-3 h-3" />
+        Refreshed {timeAgo(robot.channelRefreshAt)}
+      </span>
+      {robot.validator.running && (
+        <span className="ml-auto text-yellow-400 flex items-center gap-1">
+          <Loader2 className="w-3 h-3 animate-spin" />Validating…
+        </span>
+      )}
+    </div>
+  );
+}
+
+// ── Main Page ─────────────────────────────────────────────────────────────────
+
+export default function FreeTvPage() {
+  const [channels, setChannels]       = useState<Channel[]>([]);
+  const [categories, setCategories]   = useState<string[]>([]);
+  const [activeCategory, setCategory] = useState<string>("all");
+  const [search, setSearch]           = useState("");
+  const [loading, setLoading]         = useState(true);
+  const [error, setError]             = useState(false);
+  const [robotStatus, setRobotStatus] = useState<RobotStatus | null>(null);
+  const [playing, setPlaying]         = useState<Channel | null>(null);
+  const [refreshing, setRefreshing]   = useState(false);
+
+  const fetchChannels = async (category?: string) => {
+    setLoading(true);
+    setError(false);
+    try {
+      const cat = (category ?? activeCategory) !== "all" ? `&category=${category ?? activeCategory}` : "";
+      const res = await fetch(buildApiUrl(`/content/channels?limit=200${cat}`));
+      if (!res.ok) throw new Error("Failed");
+      const data = await res.json() as ChannelResponse;
+      setChannels(data.channels);
+      setCategories(data.categories ?? []);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchStatus = async () => {
+    try {
+      const res = await fetch(buildApiUrl("/content/robot/status"));
+      if (res.ok) setRobotStatus(await res.json() as RobotStatus);
+    } catch {}
+  };
+
+  useEffect(() => {
+    fetchChannels();
+    fetchStatus();
+    const t = setInterval(fetchStatus, 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  const handleCategoryChange = (cat: string) => {
+    setCategory(cat);
+    fetchChannels(cat);
+  };
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await fetch(buildApiUrl("/content/robot/refresh"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "validate" }),
+      });
+      setTimeout(fetchStatus, 3000);
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const filtered = channels.filter((c) =>
+    !search || c.name.toLowerCase().includes(search.toLowerCase())
+  );
+
+  const allCategories = ["all", ...categories];
+
+  return (
+    <div className="min-h-screen pt-4 pb-24 px-4 md:px-6 max-w-screen-xl mx-auto">
+
+      {/* ── Page Header ──────────────────────────────────────────────────────── */}
+      <div className="mb-6">
+        <div className="flex items-center gap-3 mb-1">
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center"
+            style={{ background: "linear-gradient(135deg, #D4AF37, #FFD700)" }}>
+            <Tv2 className="w-5 h-5 text-black" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-white">Free Live TV</h1>
+            <p className="text-white/40 text-sm">Auto-fetched · Copyright-free · AdMob compliant</p>
+          </div>
+          <button
+            onClick={handleManualRefresh}
+            disabled={refreshing}
+            className="ml-auto flex items-center gap-1.5 px-3 py-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-white/60 hover:text-white text-xs transition-all"
+          >
+            <RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin")} />
+            {refreshing ? "Running…" : "Validate Links"}
+          </button>
+        </div>
+
+        {/* Trust badges */}
+        <div className="flex flex-wrap gap-2 mt-3">
+          {[
+            { icon: ShieldCheck, text: "AdMob Safe",         color: "text-green-400" },
+            { icon: Globe2,      text: "195 Nations",         color: "text-blue-400"  },
+            { icon: Radio,       text: "Free-to-Air Only",    color: "text-yellow-400"},
+            { icon: Wifi,        text: "24/7 Auto-Validated", color: "text-purple-400"},
+          ].map((b) => (
+            <div key={b.text} className={cn("flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-white/5 border border-white/8", b.color)}>
+              <b.icon className="w-3 h-3" />{b.text}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ── Robot Status ─────────────────────────────────────────────────────── */}
+      <div className="mb-5">
+        <RobotStatusBar status={robotStatus} />
+      </div>
+
+      {/* ── Search ───────────────────────────────────────────────────────────── */}
+      <div className="relative mb-4">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30" />
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search channels…"
+          className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/25 focus:outline-none focus:border-primary/50 transition-colors"
+        />
+      </div>
+
+      {/* ── Category tabs ─────────────────────────────────────────────────────── */}
+      <div className="flex gap-2 overflow-x-auto pb-2 mb-5 scrollbar-none">
+        {allCategories.map((cat) => {
+          const meta = cat === "all" ? { emoji: "📺", label: "All" } : catMeta(cat);
+          const active = activeCategory === cat;
+          return (
+            <button
+              key={cat}
+              onClick={() => handleCategoryChange(cat)}
+              className={cn(
+                "flex-shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium transition-all whitespace-nowrap border",
+                active
+                  ? "border-primary/50 text-black"
+                  : "border-white/10 text-white/50 bg-white/4 hover:bg-white/8 hover:text-white",
+              )}
+              style={active ? { background: "linear-gradient(135deg, #D4AF37, #FFD700)" } : {}}
+            >
+              <span>{meta.emoji}</span> {meta.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ── Channel Grid ─────────────────────────────────────────────────────── */}
+      {loading ? (
+        <div className="flex items-center justify-center py-20">
+          <div className="flex flex-col items-center gap-3">
+            <Loader2 className="w-8 h-8 text-primary animate-spin" />
+            <p className="text-white/40 text-sm">Loading channels from robot…</p>
+          </div>
+        </div>
+      ) : error ? (
+        <div className="flex flex-col items-center gap-3 py-20 text-white/40">
+          <AlertCircle className="w-10 h-10" />
+          <p>Failed to load channels — the robot may be refreshing</p>
+          <button onClick={() => fetchChannels()} className="text-primary text-sm">Try again</button>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 py-20 text-white/40">
+          <Tv2 className="w-10 h-10" />
+          <p>{search ? `No channels matching "${search}"` : "No active channels in this category yet"}</p>
+          <p className="text-xs text-white/25">The robot is validating links — check back in a minute</p>
+        </div>
+      ) : (
+        <div>
+          <p className="text-white/30 text-xs mb-3">{filtered.length} channels available</p>
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 xl:grid-cols-8 gap-3">
+            {filtered.map((ch) => (
+              <ChannelCard key={ch.id} channel={ch} onClick={() => setPlaying(ch)} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── How it works ─────────────────────────────────────────────────────── */}
+      <div className="mt-10 p-5 rounded-2xl border border-white/8 bg-white/3">
+        <h3 className="text-white font-semibold mb-3 flex items-center gap-2">
+          <Signal className="w-4 h-4 text-primary" /> How the Content Robot Works
+        </h3>
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+          {[
+            { step: "1", title: "Auto-Fetch",    desc: "Every 6 hours, the robot fetches fresh channel lists from iptv-org — a curated database of public free-to-air broadcasts." },
+            { step: "2", title: "Safety Filter", desc: "Every channel is checked against a keyword blocklist and category allowlist. Adult, pirated, and copyrighted content is blocked automatically." },
+            { step: "3", title: "Live Validate", desc: "Every 30 minutes, all stream URLs are tested. HLS manifests are verified; MP4 links are HEAD-checked. Dead streams are auto-disabled." },
+            { step: "4", title: "Auto-Replace",  desc: "On the next 6-hour refresh cycle, disabled channels are replaced with fresh working alternatives from the same category." },
+          ].map((s) => (
+            <div key={s.step} className="flex gap-3">
+              <div className="w-6 h-6 rounded-full flex-shrink-0 flex items-center justify-center text-xs font-bold text-black"
+                style={{ background: "linear-gradient(135deg, #D4AF37, #FFD700)" }}>
+                {s.step}
+              </div>
+              <div>
+                <p className="text-white/80 font-medium text-sm mb-1">{s.title}</p>
+                <p className="text-white/40 text-xs leading-relaxed">{s.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* ── TV Player modal ───────────────────────────────────────────────────── */}
+      <AnimatePresence>
+        {playing && (
+          <TvPlayer channel={playing} onClose={() => setPlaying(null)} />
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

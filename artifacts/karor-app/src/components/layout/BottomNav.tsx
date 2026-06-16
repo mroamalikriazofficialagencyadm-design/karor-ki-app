@@ -3,17 +3,17 @@
  * Visible only on screens smaller than `md` (768 px).
  * Covers all 6 primary routes so every section is one tap away.
  */
-import { Film, PlayCircle, Radio, Trophy, Clapperboard, Upload } from "lucide-react";
+import { Film, PlayCircle, Tv2, Trophy, Clapperboard, Upload } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
 const TABS = [
-  { href: "/",        label: "Home",   Icon: Film,         live: false },
-  { href: "/reels",   label: "Reels",  Icon: PlayCircle,   live: false },
-  { href: "/live",    label: "Live",   Icon: Radio,        live: true  },
-  { href: "/sports",  label: "Sports", Icon: Trophy,       live: false },
-  { href: "/studio",  label: "Studio", Icon: Clapperboard, live: false },
-  { href: "/upload",  label: "Upload", Icon: Upload,       live: false },
+  { href: "/",          label: "Home",    Icon: Film,         live: false },
+  { href: "/reels",     label: "Reels",   Icon: PlayCircle,   live: false },
+  { href: "/free-tv",   label: "Free TV", Icon: Tv2,          live: true  },
+  { href: "/sports",    label: "Sports",  Icon: Trophy,       live: false },
+  { href: "/studio",    label: "Studio",  Icon: Clapperboard, live: false },
+  { href: "/upload",    label: "Upload",  Icon: Upload,       live: false },
 ] as const;
 
 export function BottomNav() {

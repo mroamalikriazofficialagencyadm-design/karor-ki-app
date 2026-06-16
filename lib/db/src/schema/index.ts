@@ -19,3 +19,4 @@
 
 export * from "./ugc";
 export * from "./support";
+export * from "./content";
