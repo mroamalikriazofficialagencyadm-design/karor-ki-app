@@ -9,7 +9,9 @@ import supportRouter    from "./support.js";
 import contentRouter    from "./content.js";
 import shoppingRouter   from "./shopping.js";
 import booksRouter      from "./books.js";
-import tradingRouter    from "./trading.js";
+import tradingRouter       from "./trading.js";
+import subscriptionsRouter from "./subscriptions.js";
+import malikChatRouter     from "./malik-chat.js";
 
 const router: IRouter = Router();
 
@@ -24,5 +26,7 @@ router.use(contentRouter);
 router.use(shoppingRouter);
 router.use(booksRouter);
 router.use(tradingRouter);
+router.use(subscriptionsRouter);
+router.use(malikChatRouter);
 
 export default router;

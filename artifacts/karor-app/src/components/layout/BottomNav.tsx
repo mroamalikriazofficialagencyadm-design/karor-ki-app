@@ -1,9 +1,9 @@
 /**
  * BottomNav — mobile bottom tab bar.
  * Visible only on screens smaller than `md` (768 px).
- * Covers all 6 primary routes so every section is one tap away.
+ * Covers all 7 primary routes so every section is one tap away.
  */
-import { Film, PlayCircle, Tv2, ShoppingBag, GraduationCap, TrendingUp } from "lucide-react";
+import { Film, PlayCircle, Tv2, ShoppingBag, GraduationCap, TrendingUp, MessageSquare } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +14,7 @@ const TABS = [
   { href: "/shopping",   label: "Shop",     Icon: ShoppingBag,     live: false },
   { href: "/education",  label: "Learn",    Icon: GraduationCap,   live: false },
   { href: "/trading",    label: "Trade",    Icon: TrendingUp,      live: false },
+  { href: "/malik",      label: "Malik",    Icon: MessageSquare,   live: false },
 ] as const;
 
 export function BottomNav() {
@@ -46,7 +47,7 @@ export function BottomNav() {
               </div>
               <span
                 className={cn(
-                  "text-[9px] font-semibold leading-none tracking-wide truncate w-full text-center",
+                  "text-[8px] font-semibold leading-none tracking-wide truncate w-full text-center",
                   isActive ? "opacity-100" : "opacity-60"
                 )}
               >

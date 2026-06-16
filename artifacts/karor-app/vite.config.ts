@@ -99,6 +99,9 @@ export default defineConfig({
           if (id.includes("/pages/shopping"))             return "chunk-shopping";
           if (id.includes("/pages/education"))            return "chunk-education";
           if (id.includes("/pages/trading"))              return "chunk-trading";
+          if (id.includes("/pages/malik") ||
+              id.includes("/hooks/useWebRTC"))            return "chunk-malik";
+          if (id.includes("/pages/vip"))                 return "chunk-vip";
           if (id.includes("/pages/sports")     ||
               id.includes("/pages/sports-watch"))          return "chunk-sports";
           if (id.includes("/pages/free-tv")    ||

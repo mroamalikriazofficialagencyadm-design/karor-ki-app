@@ -1,6 +1,7 @@
 import app from "./app";
 import { logger } from "./lib/logger";
 import { pool } from "@workspace/db";
+import { createMalikWsServer } from "./lib/malik-ws.js";
 
 const rawPort = process.env["PORT"];
 
@@ -23,6 +24,9 @@ const server = app.listen(port, (err?: Error) => {
   }
   logger.info({ port }, "Server listening");
 });
+
+// Attach Malik WebSocket signaling server to the same HTTP server
+createMalikWsServer(server);
 
 // ── Graceful shutdown ─────────────────────────────────────────────────────────
 // Handles SIGTERM (container stop, rolling deployment, load-balancer drain).

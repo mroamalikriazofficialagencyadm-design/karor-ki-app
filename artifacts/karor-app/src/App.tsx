@@ -13,8 +13,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AdMobProvider } from "@/contexts/AdMobContext";
 import { NetworkStatus }    from "@/components/network/NetworkStatus";
 import { HelpChatWidget }   from "@/components/support/HelpChatWidget";
-import { WebViewProvider }  from "@/context/WebViewContext";
-import { AppWebView }       from "@/components/webview/AppWebView";
+import { WebViewProvider }        from "@/context/WebViewContext";
+import { AppWebView }             from "@/components/webview/AppWebView";
+import { SubscriptionProvider }   from "@/context/SubscriptionContext";
 
 // ── Lazy page imports — each becomes a separate chunk ────────────────────────
 const Home     = lazy(() => import("@/pages/home"));
@@ -34,6 +35,8 @@ const FreeMovies   = lazy(() => import("@/pages/free-movies"));
 const Shopping     = lazy(() => import("@/pages/shopping"));
 const Education    = lazy(() => import("@/pages/education"));
 const Trading      = lazy(() => import("@/pages/trading"));
+const Malik        = lazy(() => import("@/pages/malik"));
+const VIP          = lazy(() => import("@/pages/vip"));
 const NotFound     = lazy(() => import("@/pages/not-found"));
 
 // ── TanStack Query — optimised cache + GC settings ───────────────────────────
@@ -94,6 +97,8 @@ function Router() {
         <Route path="/shopping"              component={Shopping} />
         <Route path="/education"             component={Education} />
         <Route path="/trading"               component={Trading} />
+        <Route path="/malik"                 component={Malik} />
+        <Route path="/vip"                   component={VIP} />
         <Route                               component={NotFound} />
       </Switch>
     </Suspense>
@@ -105,18 +110,20 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <WebViewProvider>
-            <AdMobProvider>
-              <Router />
-            </AdMobProvider>
-            {/*
-              AppWebView lives outside <Router> so the iframe is NEVER
-              unmounted during route changes — session state (scroll,
-              video progress, form inputs) is fully preserved when the
-              user switches tabs and returns to an open WebView.
-            */}
-            <AppWebView />
-          </WebViewProvider>
+          <SubscriptionProvider>
+            <WebViewProvider>
+              <AdMobProvider>
+                <Router />
+              </AdMobProvider>
+              {/*
+                AppWebView lives outside <Router> so the iframe is NEVER
+                unmounted during route changes — session state (scroll,
+                video progress, form inputs) is fully preserved when the
+                user switches tabs and returns to an open WebView.
+              */}
+              <AppWebView />
+            </WebViewProvider>
+          </SubscriptionProvider>
         </WouterRouter>
         <Toaster />
         <NetworkStatus />
