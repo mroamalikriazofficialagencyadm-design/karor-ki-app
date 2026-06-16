@@ -12,6 +12,7 @@ import booksRouter      from "./books.js";
 import tradingRouter       from "./trading.js";
 import subscriptionsRouter from "./subscriptions.js";
 import malikChatRouter     from "./malik-chat.js";
+import mediaRouter          from "./media.js";
 
 const router: IRouter = Router();
 
@@ -28,5 +29,6 @@ router.use(booksRouter);
 router.use(tradingRouter);
 router.use(subscriptionsRouter);
 router.use(malikChatRouter);
+router.use(mediaRouter);
 
 export default router;

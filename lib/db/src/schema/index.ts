@@ -21,3 +21,4 @@ export * from "./ugc";
 export * from "./support";
 export * from "./content";
 export * from "./malik";
+export * from "./media-library";

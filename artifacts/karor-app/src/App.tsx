@@ -39,6 +39,8 @@ const Trading      = lazy(() => import("@/pages/trading"));
 const Malik        = lazy(() => import("@/pages/malik"));
 const VIP          = lazy(() => import("@/pages/vip"));
 const Auth         = lazy(() => import("@/pages/auth"));
+const MediaBrowse  = lazy(() => import("@/pages/media-browse"));
+const AdminContent = lazy(() => import("@/pages/admin-content"));
 const NotFound     = lazy(() => import("@/pages/not-found"));
 
 // ── TanStack Query — optimised cache + GC settings ───────────────────────────
@@ -102,6 +104,8 @@ function Router() {
         <Route path="/malik"                 component={Malik} />
         <Route path="/vip"                   component={VIP} />
         <Route path="/auth"                  component={Auth} />
+        <Route path="/stream"               component={MediaBrowse} />
+        <Route path="/admin/content"        component={AdminContent} />
         <Route                               component={NotFound} />
       </Switch>
     </Suspense>
