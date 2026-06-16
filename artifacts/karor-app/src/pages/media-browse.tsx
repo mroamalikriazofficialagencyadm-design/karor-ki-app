@@ -105,6 +105,9 @@ function VideoModal({ item, onClose }: { item: MediaItem; onClose: () => void })
             {item.description && (
               <p className="text-white/45 text-sm mt-2 line-clamp-2">{item.description}</p>
             )}
+            <p className="text-purple-400/80 text-xs font-semibold mt-2 tracking-wide">
+              Hosted by Malik Riaz Godra
+            </p>
           </div>
           <button onClick={onClose}
             className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center flex-shrink-0 transition-colors">
@@ -165,6 +168,9 @@ function MediaCard({ item, onClick }: { item: MediaItem; onClick: () => void }) 
           <span className="text-white/40 text-[11px]">{getLangName(item.language)}</span>
           {item.year && <span className="text-white/20 text-[11px]">· {item.year}</span>}
         </div>
+        <p className="text-purple-400/70 text-[10px] font-medium mt-1.5 tracking-wide">
+          Malik Riaz Godra
+        </p>
       </div>
     </motion.div>
   );
@@ -300,6 +306,12 @@ export default function MediaBrowsePage() {
           <div>
             <h1 className="text-2xl font-black text-white tracking-tight">Global Stream</h1>
             <p className="text-white/30 text-sm mt-0.5">Movies · Dramas · Clips · Live from 195 countries</p>
+            <div className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full bg-purple-600/15 border border-purple-500/25">
+              <span className="w-1.5 h-1.5 rounded-full bg-purple-400 flex-shrink-0" />
+              <span className="text-purple-300 text-[11px] font-semibold tracking-wide">
+                Hosted by Malik Riaz Godra
+              </span>
+            </div>
           </div>
           <button
             onClick={() => setShowFilters(v => !v)}
