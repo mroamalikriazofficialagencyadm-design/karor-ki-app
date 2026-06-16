@@ -16,6 +16,7 @@ import { HelpChatWidget }   from "@/components/support/HelpChatWidget";
 import { WebViewProvider }        from "@/context/WebViewContext";
 import { AppWebView }             from "@/components/webview/AppWebView";
 import { SubscriptionProvider }   from "@/context/SubscriptionContext";
+import { AuthProvider }           from "@/context/AuthContext";
 
 // ── Lazy page imports — each becomes a separate chunk ────────────────────────
 const Home     = lazy(() => import("@/pages/home"));
@@ -37,6 +38,7 @@ const Education    = lazy(() => import("@/pages/education"));
 const Trading      = lazy(() => import("@/pages/trading"));
 const Malik        = lazy(() => import("@/pages/malik"));
 const VIP          = lazy(() => import("@/pages/vip"));
+const Auth         = lazy(() => import("@/pages/auth"));
 const NotFound     = lazy(() => import("@/pages/not-found"));
 
 // ── TanStack Query — optimised cache + GC settings ───────────────────────────
@@ -99,6 +101,7 @@ function Router() {
         <Route path="/trading"               component={Trading} />
         <Route path="/malik"                 component={Malik} />
         <Route path="/vip"                   component={VIP} />
+        <Route path="/auth"                  component={Auth} />
         <Route                               component={NotFound} />
       </Switch>
     </Suspense>
@@ -111,6 +114,7 @@ function App() {
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
           <SubscriptionProvider>
+            <AuthProvider>
             <WebViewProvider>
               <AdMobProvider>
                 <Router />
@@ -123,6 +127,7 @@ function App() {
               */}
               <AppWebView />
             </WebViewProvider>
+            </AuthProvider>
           </SubscriptionProvider>
         </WouterRouter>
         <Toaster />

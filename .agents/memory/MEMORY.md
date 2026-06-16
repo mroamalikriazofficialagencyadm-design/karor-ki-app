@@ -1,4 +1,4 @@
 - [Orval path+query param collision](orval-path-query-collision.md) — operations with BOTH path params AND query params cause TS2308; use query-only params instead
-- [Malik WebRTC signaling](malik-ws.md) — WS at /api/malik/ws attaches to HTTP server; ws package in api-server deps; path must include /api prefix or WS upgrade won't route correctly.
-- [Subscription identity model](subscription-schema.md) — userId is anonymous UUID from localStorage (malik_user_id); plans are static constants not DB rows; /grant endpoint activates VIP after payment webhook.
-- [E2EE chat design](e2ee-chat.md) — ECDH P-256 key pairs generated client-side + stored in localStorage; server stores ciphertext+IV only; private key never leaves the browser.
+- [Malik WebRTC signaling](malik-ws.md) — WS at /api/malik/ws attaches to HTTP server; ws package in api-server deps; Supabase Realtime Broadcast is the primary signaling transport; WS is the fallback
+- [Supabase Malik integration](supabase-malik.md) — Supabase free tier used for Malik auth+DB+Realtime; connector_catalog:supabase; env vars VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY; SQL migration at supabase/migrations/001_malik_init.sql
+- [AuthContext pattern](auth-context.md) — useAuth() always returns userId (Supabase UUID or localStorage fallback); isGuest=true when no Supabase session; SubscriptionContext keeps its own localStorage UUID unchanged
