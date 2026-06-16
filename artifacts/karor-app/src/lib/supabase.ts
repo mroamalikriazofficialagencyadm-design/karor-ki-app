@@ -19,10 +19,11 @@ import { createClient } from "@supabase/supabase-js";
 const supabaseUrl  = import.meta.env["VITE_SUPABASE_URL"]  as string | undefined;
 const supabaseKey  = import.meta.env["VITE_SUPABASE_ANON_KEY"] as string | undefined;
 
-// Returns true only when both env vars are present and non-empty
+// Returns true only when both env vars are present and non-empty.
+// Supports both old JWT format (eyJ…) and new publishable key format (sb_publishable_…).
 export const isSupabaseConfigured =
   Boolean(supabaseUrl?.startsWith("https://")) &&
-  Boolean(supabaseKey?.startsWith("eyJ"));
+  Boolean(supabaseKey && supabaseKey.length > 10);
 
 // Create client — when not configured the app degrades gracefully
 // (guest mode via localStorage UUID, no real-time or auth)
