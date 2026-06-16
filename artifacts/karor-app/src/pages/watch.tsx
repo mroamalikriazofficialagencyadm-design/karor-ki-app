@@ -1,10 +1,6 @@
 /**
- * Watch page — AdMob-compliant ad integration:
- *
- *  1. Pre-roll  : AdMobCountdown shown before the video starts (existing behaviour).
- *  2. Frequency : Every 15 minutes of playback → Pre-warning (3 s, no touch) → Interstitial.
- *  3. Banner    : Static banner placed BELOW the description, zero overlap with controls.
- *  4. Switch    : Handled globally in AdMobContext / VideoCard (not on this page).
+ * Watch page — upgraded with YouTubePlayer (IFrame API + quality selector + ABR)
+ * and full AdMob policy-compliant ad system.
  */
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useParams } from "wouter";
@@ -17,11 +13,17 @@ import {
   getDetectRegionQueryKey,
 } from "@workspace/api-client-react";
 import { Shell } from "@/components/layout/Shell";
+import { YouTubePlayer } from "@/components/video/YouTubePlayer";
 import { AdMobCountdown } from "@/components/video/AdMobCountdown";
 import { AdPreWarning } from "@/components/ads/AdPreWarning";
 import { AdInterstitial } from "@/components/ads/AdInterstitial";
 import { AdBanner } from "@/components/ads/AdBanner";
-import { adMobManager, pickAdCreative, type AdCreative, FREQUENCY_CAP_MS } from "@/lib/admob";
+import {
+  adMobManager,
+  pickAdCreative,
+  type AdCreative,
+  FREQUENCY_CAP_MS,
+} from "@/lib/admob";
 import { formatDistanceToNow } from "date-fns";
 import { formatViewCount, parseDuration } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -35,15 +37,11 @@ export default function Watch() {
   const videoId = params.videoId!;
   const { interceptNavigation } = useAdMob();
 
-  // ── Pre-roll state ─────────────────────────────────────────────────────────
   const [preRollDone, setPreRollDone] = useState(false);
-
-  // ── Frequency-cap state ────────────────────────────────────────────────────
   const [freqPhase, setFreqPhase] = useState<FrequencyPhase>("idle");
   const [freqCreative, setFreqCreative] = useState<AdCreative | null>(null);
-  const freqCheckRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const freqTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // ── API queries ────────────────────────────────────────────────────────────
   const { data: region } = useDetectRegion({
     query: { queryKey: getDetectRegionQueryKey(), staleTime: Infinity },
   });
@@ -63,29 +61,27 @@ export default function Watch() {
     }
   );
 
-  // ── Start / stop playback tracking once pre-roll is done ──────────────────
+  // ── Frequency-cap timer — starts after pre-roll ─────────────────────────
   useEffect(() => {
     if (!preRollDone) return;
-
     adMobManager.startPlayback();
 
-    // Poll every 10 s to detect when the frequency cap fires
-    freqCheckRef.current = setInterval(() => {
+    freqTimerRef.current = setInterval(() => {
       if (adMobManager.shouldShowFrequencyAd() && freqPhase === "idle") {
-        adMobManager.pausePlayback(); // pause the tracking clock
+        adMobManager.pausePlayback();
         setFreqCreative(pickAdCreative());
         setFreqPhase("warning");
+        if (freqTimerRef.current) clearInterval(freqTimerRef.current);
       }
     }, 10_000);
 
     return () => {
       adMobManager.pausePlayback();
-      if (freqCheckRef.current) clearInterval(freqCheckRef.current);
+      if (freqTimerRef.current) clearInterval(freqTimerRef.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preRollDone]);
 
-  // Pause tracking whenever a frequency ad is showing
   useEffect(() => {
     if (freqPhase !== "idle") adMobManager.pausePlayback();
   }, [freqPhase]);
@@ -93,21 +89,20 @@ export default function Watch() {
   const handleFreqWarningDone = useCallback(() => setFreqPhase("ad"), []);
 
   const handleFreqAdDone = useCallback(() => {
-    adMobManager.recordFrequencyAd(); // resets and restarts the timer
+    adMobManager.recordFrequencyAd();
     setFreqPhase("idle");
-    // Restart the polling interval
-    if (freqCheckRef.current) clearInterval(freqCheckRef.current);
-    freqCheckRef.current = setInterval(() => {
+    if (freqTimerRef.current) clearInterval(freqTimerRef.current);
+    freqTimerRef.current = setInterval(() => {
       if (adMobManager.shouldShowFrequencyAd()) {
         adMobManager.pausePlayback();
         setFreqCreative(pickAdCreative());
         setFreqPhase("warning");
-        if (freqCheckRef.current) clearInterval(freqCheckRef.current);
+        if (freqTimerRef.current) clearInterval(freqTimerRef.current);
       }
     }, 10_000);
   }, []);
 
-  // Reset AdMob state whenever the videoId changes (new video = fresh session)
+  // ── Reset on video change ───────────────────────────────────────────────
   useEffect(() => {
     adMobManager.reset();
     setPreRollDone(false);
@@ -115,61 +110,37 @@ export default function Watch() {
     setFreqCreative(null);
     return () => {
       adMobManager.pausePlayback();
-      if (freqCheckRef.current) clearInterval(freqCheckRef.current);
+      if (freqTimerRef.current) clearInterval(freqTimerRef.current);
     };
   }, [videoId]);
 
   return (
     <Shell>
-      {/* ── Frequency-cap pre-warning overlay (full-screen, pointer-events: none) */}
-      {freqPhase === "warning" && (
-        <AdPreWarning onComplete={handleFreqWarningDone} />
-      )}
-
-      {/* ── Frequency-cap interstitial */}
+      {freqPhase === "warning" && <AdPreWarning onComplete={handleFreqWarningDone} />}
       {freqPhase === "ad" && freqCreative && (
-        <AdInterstitial
-          creative={freqCreative}
-          trigger="frequency-cap"
-          onComplete={handleFreqAdDone}
-        />
+        <AdInterstitial creative={freqCreative} trigger="frequency-cap" onComplete={handleFreqAdDone} />
       )}
 
       <div className="container mx-auto px-4 py-6 max-w-7xl">
         <div className="flex flex-col lg:flex-row gap-8">
 
-          {/* ── Main column ──────────────────────────────────────────────── */}
+          {/* ── Main column ────────────────────────────────────────────── */}
           <div className="flex-1 w-full min-w-0">
 
-            {/* Player container */}
-            <div
-              className="w-full rounded-2xl overflow-hidden bg-black shadow-[0_0_50px_rgba(0,0,0,0.8)] border border-white/5 relative"
-              data-testid="player-container"
-            >
-              <div style={{ position: "relative", paddingBottom: "56.25%", height: 0, overflow: "hidden" }}>
-                <iframe
-                  src={`https://www.youtube.com/embed/${videoId}?autoplay=1&controls=0&rel=0&modestbranding=1&showinfo=0&iv_load_policy=3&fs=1`}
-                  style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", border: 0 }}
-                  allow="autoplay; encrypted-media; fullscreen"
-                  allowFullScreen
-                  data-testid="iframe-player"
-                />
-                {/* Click-guard overlay — always present, prevents click-through to YouTube */}
-                <div
-                  style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%", zIndex: 10, background: "transparent" }}
-                  data-testid="overlay-clickguard"
-                />
-                {/* Pre-roll — covers the player until dismissed */}
-                {!preRollDone && (
-                  <AdMobCountdown
-                    onComplete={() => setPreRollDone(true)}
-                    skipAfter={5}
-                  />
-                )}
-              </div>
+            {/* ── Player (pre-roll covers it until adDone) ─────────────── */}
+            <div className="w-full rounded-2xl overflow-hidden border border-white/5 relative">
+              {/* Pre-roll */}
+              {!preRollDone && (
+                <div className="absolute inset-0 z-30">
+                  <AdMobCountdown onComplete={() => setPreRollDone(true)} skipAfter={5} />
+                </div>
+              )}
+
+              {/* Enhanced YouTubePlayer with quality selector + ABR */}
+              <YouTubePlayer videoId={videoId} adDone={preRollDone} />
             </div>
 
-            {/* Video metadata */}
+            {/* ── Video metadata ─────────────────────────────────────────── */}
             <div className="mt-6">
               {isVideoLoading ? (
                 <div className="space-y-4">
@@ -179,14 +150,10 @@ export default function Watch() {
                 </div>
               ) : video ? (
                 <>
-                  <h1
-                    className="text-2xl sm:text-3xl font-bold text-white mb-3 leading-tight"
-                    data-testid="text-video-title"
-                  >
+                  <h1 className="text-2xl sm:text-3xl font-bold text-white mb-3 leading-tight" data-testid="text-video-title">
                     {video.title}
                   </h1>
 
-                  {/* Stats row */}
                   <div className="flex flex-wrap items-center gap-3 pb-5 border-b border-white/10 mb-5">
                     <span className="font-semibold text-white/90 px-3 py-1 bg-white/5 rounded-full border border-white/5 text-sm">
                       {video.channelTitle}
@@ -213,44 +180,31 @@ export default function Watch() {
                       {formatDistanceToNow(new Date(video.publishedAt), { addSuffix: true })}
                     </span>
                     {region && (
-                      <span
-                        className="flex items-center gap-1.5 text-xs font-medium text-white/50 border border-white/10 px-2 py-0.5 rounded bg-white/5"
-                        data-testid="text-region-badge"
-                      >
+                      <span className="flex items-center gap-1.5 text-xs font-medium text-white/50 border border-white/10 px-2 py-0.5 rounded bg-white/5" data-testid="text-region-badge">
                         <Globe className="w-3 h-3" />
                         {region.countryCode} · {region.language?.toUpperCase()}
                       </span>
                     )}
                   </div>
 
-                  {/* Description */}
                   <div className="bg-white/5 rounded-xl p-4 sm:p-6 border border-white/5">
                     <p className="whitespace-pre-wrap text-sm text-white/80 leading-relaxed">
                       {video.description || "No description provided."}
                     </p>
                   </div>
 
-                  {/*
-                   * ── BANNER AD ──────────────────────────────────────────────
-                   * Placed BELOW the description, far from all player controls.
-                   * Policy: not near play/pause, close, or navigation buttons.
-                   */}
+                  {/* Banner ad — below description, no overlap with controls */}
                   <AdBanner />
 
-                  {/* Frequency-cap debug indicator (dev only) */}
+                  {/* Dev: frequency cap indicator */}
                   {import.meta.env.DEV && (
-                    <div className="mt-4 px-3 py-2 rounded bg-white/5 border border-white/5 text-[11px] text-white/30 font-mono">
-                      AdMob · Frequency cap: {Math.round(adMobManager.getPlaybackMs() / 1000)}s /{" "}
-                      {Math.round(FREQUENCY_CAP_MS / 1000)}s &nbsp;·&nbsp;
-                      Pre-roll: {preRollDone ? "done" : "pending"} &nbsp;·&nbsp;
-                      Freq phase: {freqPhase}
+                    <div className="mt-3 px-3 py-2 rounded bg-white/5 border border-white/5 text-[11px] text-white/30 font-mono">
+                      AdMob · Playback: {Math.round(adMobManager.getPlaybackMs() / 1000)}s / {Math.round(FREQUENCY_CAP_MS / 1000)}s · phase: {freqPhase}
                     </div>
                   )}
                 </>
               ) : (
-                <div className="py-10 text-center text-white/40">
-                  Video metadata unavailable.
-                </div>
+                <div className="py-10 text-center text-white/40">Video metadata unavailable.</div>
               )}
             </div>
           </div>
@@ -278,10 +232,7 @@ export default function Watch() {
                   <a
                     key={item.id}
                     href={`/watch/${item.id}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      interceptNavigation(`/watch/${item.id}`);
-                    }}
+                    onClick={(e) => { e.preventDefault(); interceptNavigation(`/watch/${item.id}`); }}
                     className="group flex gap-3 p-2 -mx-2 rounded-xl hover:bg-white/5 transition-colors cursor-pointer"
                     data-testid={`card-related-${item.id}`}
                   >
@@ -303,23 +254,16 @@ export default function Watch() {
                       <h4 className="text-sm font-semibold text-white/90 line-clamp-2 group-hover:text-primary transition-colors leading-tight mb-1">
                         {item.title}
                       </h4>
-                      <p className="text-xs text-muted-foreground line-clamp-1 mb-1">
-                        {item.channelTitle}
-                      </p>
+                      <p className="text-xs text-muted-foreground line-clamp-1 mb-1">{item.channelTitle}</p>
                       {item.viewCount && (
-                        <div className="text-[11px] text-white/40">
-                          {formatViewCount(item.viewCount)} views
-                        </div>
+                        <div className="text-[11px] text-white/40">{formatViewCount(item.viewCount)} views</div>
                       )}
                     </div>
                   </a>
                 ))
               )}
-
               {!isRelatedLoading && !related?.items?.length && (
-                <div className="py-8 text-center text-white/30 text-sm">
-                  No related videos found.
-                </div>
+                <div className="py-8 text-center text-white/30 text-sm">No related videos found.</div>
               )}
             </div>
           </div>

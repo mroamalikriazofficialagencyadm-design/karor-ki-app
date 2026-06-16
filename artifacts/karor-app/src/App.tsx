@@ -8,6 +8,7 @@ import Home from "@/pages/home";
 import Watch from "@/pages/watch";
 import Search from "@/pages/search";
 import Browse from "@/pages/browse";
+import Reels from "@/pages/reels";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient({
@@ -27,6 +28,7 @@ function Router() {
       <Route path="/watch/:videoId" component={Watch} />
       <Route path="/search" component={Search} />
       <Route path="/browse/:categoryId" component={Browse} />
+      <Route path="/reels" component={Reels} />
       <Route component={NotFound} />
     </Switch>
   );
@@ -37,7 +39,6 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          {/* AdMobProvider must be inside WouterRouter so it can call useLocation */}
           <AdMobProvider>
             <Router />
           </AdMobProvider>
