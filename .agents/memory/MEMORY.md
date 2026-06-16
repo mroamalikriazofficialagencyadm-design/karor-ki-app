@@ -1,4 +1,5 @@
 - [Orval path+query param collision](orval-path-query-collision.md) — operations with BOTH path params AND query params cause TS2308; use query-only params instead
-- [Malik WebRTC signaling](malik-ws.md) — WS at /api/malik/ws attaches to HTTP server; ws package in api-server deps; Supabase Realtime Broadcast is the primary signaling transport; WS is the fallback
-- [Supabase Malik integration](supabase-malik.md) — Supabase free tier used for Malik auth+DB+Realtime; connector_catalog:supabase; env vars VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY; SQL migration at supabase/migrations/001_malik_init.sql
-- [AuthContext pattern](auth-context.md) — useAuth() always returns userId (Supabase UUID or localStorage fallback); isGuest=true when no Supabase session; SubscriptionContext keeps its own localStorage UUID unchanged
+- [Malik WebRTC signaling](malik-ws.md) — WS at /api/malik/ws; Supabase Realtime Broadcast is primary signaling transport; WS is fallback
+- [Supabase Malik integration](supabase-malik.md) — free tier auth+DB+Realtime; VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY; SQL at supabase/migrations/001_malik_init.sql
+- [Supabase RLS self-reference fix](supabase-rls-recursion.md) — RLS policy on table A that queries table A = infinite recursion; fix with SECURITY DEFINER helper function
+- [AuthContext pattern](auth-context.md) — useAuth() always returns userId (Supabase UUID or localStorage fallback); isGuest=true when no Supabase session
