@@ -325,6 +325,21 @@ export default function MediaBrowsePage() {
           </button>
         </div>
 
+        {/* Host banner */}
+        <div className="relative w-full mb-4 rounded-2xl overflow-hidden border border-yellow-500/20 shadow-[0_0_40px_rgba(212,175,55,0.1)]" style={{ maxHeight: 220 }}>
+          <img
+            src={`${import.meta.env.BASE_URL}host-banner.jpg`}
+            alt="Malik Riaz Godra"
+            className="w-full object-cover object-top"
+            style={{ height: 220 }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-black/60 via-transparent to-black/30 pointer-events-none" />
+          <div className="absolute bottom-4 left-4">
+            <p className="text-white font-black text-lg leading-tight drop-shadow-lg">Malik Riaz Godra</p>
+            <p className="text-yellow-400/90 text-xs font-semibold tracking-wide drop-shadow">Global Stream · 195 Countries</p>
+          </div>
+        </div>
+
         {/* Search */}
         <form onSubmit={handleSearch} className="relative mb-4">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/25"/>
