@@ -3,7 +3,9 @@ import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
-import { startPatrolBot } from "./lib/moderation.js";
+import { startPatrolBot }    from "./lib/moderation.js";
+import { startLinkPatrol }   from "./lib/link-patrol.js";
+import { startDiscoveryBot } from "./lib/sports-discovery.js";
 
 const app: Express = express();
 
@@ -34,5 +36,9 @@ app.use("/api", router);
 
 // Start the AI moderation patrol bot on server init
 startPatrolBot();
+
+// Start the 24/7 self-healing link patrol + sports discovery bots
+startLinkPatrol();
+startDiscoveryBot();
 
 export default app;

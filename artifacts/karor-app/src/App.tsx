@@ -20,10 +20,12 @@ const Browse   = lazy(() => import("@/pages/browse"));
 const Reels    = lazy(() => import("@/pages/reels"));
 const Live     = lazy(() => import("@/pages/live"));
 const LiveWatch = lazy(() => import("@/pages/live-watch"));
-const Upload   = lazy(() => import("@/pages/upload"));
-const GoLive   = lazy(() => import("@/pages/go-live"));
-const Studio   = lazy(() => import("@/pages/studio"));
-const NotFound = lazy(() => import("@/pages/not-found"));
+const Upload       = lazy(() => import("@/pages/upload"));
+const GoLive       = lazy(() => import("@/pages/go-live"));
+const Studio       = lazy(() => import("@/pages/studio"));
+const Sports       = lazy(() => import("@/pages/sports"));
+const SportsWatch  = lazy(() => import("@/pages/sports-watch"));
+const NotFound     = lazy(() => import("@/pages/not-found"));
 
 // ── TanStack Query — optimised cache + GC settings ───────────────────────────
 const queryClient = new QueryClient({
@@ -73,10 +75,12 @@ function Router() {
         <Route path="/reels"           component={Reels} />
         <Route path="/live"            component={Live} />
         <Route path="/live/:channelId" component={LiveWatch} />
-        <Route path="/upload"          component={Upload} />
-        <Route path="/go-live"         component={GoLive} />
-        <Route path="/studio"          component={Studio} />
-        <Route                         component={NotFound} />
+        <Route path="/upload"                component={Upload} />
+        <Route path="/go-live"               component={GoLive} />
+        <Route path="/studio"                component={Studio} />
+        <Route path="/sports"                component={Sports} />
+        <Route path="/sports/watch/:channelId" component={SportsWatch} />
+        <Route                               component={NotFound} />
       </Switch>
     </Suspense>
   );

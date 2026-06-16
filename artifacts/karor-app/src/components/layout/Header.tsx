@@ -1,4 +1,4 @@
-import { Search, Globe, Film, PlayCircle, Radio, Upload, Clapperboard } from "lucide-react";
+import { Search, Globe, Film, PlayCircle, Radio, Upload, Clapperboard, Trophy } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useState } from "react";
 import { useDetectRegion, getDetectRegionQueryKey } from "@workspace/api-client-react";
@@ -7,11 +7,12 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
-  { href: "/",        label: "Home",   icon: Film       },
-  { href: "/reels",   label: "Reels",  icon: PlayCircle },
-  { href: "/live",    label: "Live",   icon: Radio      },
+  { href: "/",        label: "Home",   icon: Film        },
+  { href: "/reels",   label: "Reels",  icon: PlayCircle  },
+  { href: "/live",    label: "Live",   icon: Radio       },
+  { href: "/sports",  label: "Sports", icon: Trophy      },
   { href: "/studio",  label: "Studio", icon: Clapperboard },
-  { href: "/upload",  label: "Upload", icon: Upload     },
+  { href: "/upload",  label: "Upload", icon: Upload      },
 ];
 
 export function Header() {
