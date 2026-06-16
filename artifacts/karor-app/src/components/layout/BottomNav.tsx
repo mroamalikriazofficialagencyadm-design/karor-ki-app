@@ -3,7 +3,7 @@
  * Visible only on screens smaller than `md` (768 px).
  * Covers all 6 primary routes so every section is one tap away.
  */
-import { Film, PlayCircle, Tv2, ShoppingBag, GraduationCap, Upload } from "lucide-react";
+import { Film, PlayCircle, Tv2, ShoppingBag, GraduationCap, TrendingUp } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +13,7 @@ const TABS = [
   { href: "/free-tv",    label: "Free TV",  Icon: Tv2,             live: true  },
   { href: "/shopping",   label: "Shop",     Icon: ShoppingBag,     live: false },
   { href: "/education",  label: "Learn",    Icon: GraduationCap,   live: false },
-  { href: "/upload",     label: "Upload",   Icon: Upload,          live: false },
+  { href: "/trading",    label: "Trade",    Icon: TrendingUp,      live: false },
 ] as const;
 
 export function BottomNav() {

@@ -77,6 +77,11 @@ const ROUTE_TTLS: RouteTTL[] = [
   { prefix: "/api/content/movies",      maxAge: 3600, swr: 600,  cdn: 7200 },
   // Support tickets — don't cache (user-specific data)
   { prefix: "/api/support",            maxAge: 0,    swr: 0,    cdn: 0    },
+  // Trading — market data refreshes often, guides are static
+  { prefix: "/api/trading/markets",    maxAge: 60,   swr: 30,   cdn: 60   },
+  { prefix: "/api/trading/trending",   maxAge: 300,  swr: 60,   cdn: 300  },
+  { prefix: "/api/trading/brokers",    maxAge: 3600, swr: 600,  cdn: 7200 },
+  { prefix: "/api/trading/guides",     maxAge: 3600, swr: 600,  cdn: 7200 },
 ];
 
 function getRouteTTL(path: string): RouteTTL {

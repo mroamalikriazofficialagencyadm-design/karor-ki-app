@@ -9,6 +9,7 @@ import supportRouter    from "./support.js";
 import contentRouter    from "./content.js";
 import shoppingRouter   from "./shopping.js";
 import booksRouter      from "./books.js";
+import tradingRouter    from "./trading.js";
 
 const router: IRouter = Router();
 
@@ -22,5 +23,6 @@ router.use(supportRouter);
 router.use(contentRouter);
 router.use(shoppingRouter);
 router.use(booksRouter);
+router.use(tradingRouter);
 
 export default router;
