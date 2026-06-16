@@ -1,4 +1,4 @@
-import { Search, Globe, Film, PlayCircle, Radio } from "lucide-react";
+import { Search, Globe, Film, PlayCircle, Radio, Upload, Clapperboard } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useState } from "react";
 import { useDetectRegion, getDetectRegionQueryKey } from "@workspace/api-client-react";
@@ -7,9 +7,11 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
-  { href: "/",      label: "Home",  icon: Film  },
-  { href: "/reels", label: "Reels", icon: PlayCircle },
-  { href: "/live",  label: "Live",  icon: Radio },
+  { href: "/",        label: "Home",   icon: Film       },
+  { href: "/reels",   label: "Reels",  icon: PlayCircle },
+  { href: "/live",    label: "Live",   icon: Radio      },
+  { href: "/studio",  label: "Studio", icon: Clapperboard },
+  { href: "/upload",  label: "Upload", icon: Upload     },
 ];
 
 export function Header() {
@@ -95,6 +97,9 @@ export function Header() {
             </Link>
             <Link href="/live" className="p-2 rounded-lg text-white/60 hover:text-red-400 transition-colors" aria-label="Live">
               <Radio className="w-5 h-5" />
+            </Link>
+            <Link href="/studio" className="p-2 rounded-lg text-white/60 hover:text-primary transition-colors" aria-label="Studio">
+              <Clapperboard className="w-5 h-5" />
             </Link>
           </div>
 

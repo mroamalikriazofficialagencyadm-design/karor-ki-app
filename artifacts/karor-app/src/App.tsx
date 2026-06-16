@@ -11,6 +11,9 @@ import Browse from "@/pages/browse";
 import Reels from "@/pages/reels";
 import Live from "@/pages/live";
 import LiveWatch from "@/pages/live-watch";
+import Upload from "@/pages/upload";
+import GoLive from "@/pages/go-live";
+import Studio from "@/pages/studio";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient({
@@ -33,6 +36,9 @@ function Router() {
       <Route path="/reels" component={Reels} />
       <Route path="/live" component={Live} />
       <Route path="/live/:channelId" component={LiveWatch} />
+      <Route path="/upload" component={Upload} />
+      <Route path="/go-live" component={GoLive} />
+      <Route path="/studio" component={Studio} />
       <Route component={NotFound} />
     </Switch>
   );
