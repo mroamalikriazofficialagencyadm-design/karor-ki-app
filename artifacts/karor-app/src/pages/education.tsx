@@ -16,12 +16,13 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  BookOpen, Search, ExternalLink, Star, Globe2,
+  BookOpen, Search, Star, Globe2,
   ShieldCheck, X, BookMarked, ChevronRight, Loader2,
   GraduationCap, Sparkles, Download, Eye, ShoppingCart,
   AlertCircle, ArrowLeft,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useWebView } from "@/context/WebViewContext";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -82,13 +83,14 @@ const CATEGORY_GRADIENTS: Record<string, [string, string]> = {
 interface ReaderProps { book: Book; onClose: () => void }
 
 function EReader({ book, onClose }: ReaderProps) {
-  const [loading, setLoading] = useState(true);
-  const [error,   setError]   = useState(false);
-  const [readUrl, setReadUrl] = useState<string | null>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const { openWebView }                         = useWebView();
+  const [loading, setLoading]                   = useState(true);
+  const [error,   setError]                     = useState(false);
+  const [readUrl, setReadUrl]                   = useState<string | null>(null);
+  const iframeRef                               = useRef<HTMLIFrameElement>(null);
+  const gradient = CATEGORY_GRADIENTS[book.category] ?? ["#1a1a2e", "#0d0d1f"];
 
   useEffect(() => {
-    // Fetch the canonical Gutenberg read URL from our API
     if (book.gutenbergId) {
       fetch(api(`/books/read/${book.gutenbergId}`))
         .then(r => r.json() as Promise<{ readUrl: string }>)
@@ -101,12 +103,28 @@ function EReader({ book, onClose }: ReaderProps) {
     }
   }, [book]);
 
+  const openAffiliate = () => openWebView({
+    url:        book.affiliateUrl,
+    title:      book.title,
+    type:       "shopping",
+    sessionKey: `book-buy-${book.id}`,
+    meta: {
+      emoji:      "📖",
+      gradient,
+      subtitle:   book.authors.slice(0, 2).join(", "),
+      commission: "Affiliate",
+      platform:   "amazon",
+    },
+  });
+
   return (
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex flex-col bg-black"
+      /* z-[45]: above page content (z-10), below BottomNav (z-50) so nav stays reachable.
+         pb-14: leaves the 56px BottomNav strip uncovered — user can switch tabs anytime. */
+      className="fixed inset-0 z-[45] flex flex-col bg-black pb-14"
     >
       {/* Reader toolbar */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 bg-[#0f0f1a] flex-shrink-0">
@@ -120,11 +138,12 @@ function EReader({ book, onClose }: ReaderProps) {
         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/12 border border-emerald-500/20 text-emerald-400 text-[10px] font-semibold">
           <ShieldCheck className="w-3 h-3" /> Public Domain
         </div>
-        <a href={book.affiliateUrl} target="_blank" rel="noopener noreferrer"
+        <button
+          onClick={openAffiliate}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-black"
           style={{ background: "linear-gradient(135deg, #D4AF37, #FFD700)" }}>
           <ShoppingCart className="w-3.5 h-3.5" /> Buy Physical
-        </a>
+        </button>
         <button onClick={onClose} className="p-2 text-white/30 hover:text-white/70">
           <X className="w-4 h-4" />
         </button>
@@ -145,16 +164,18 @@ function EReader({ book, onClose }: ReaderProps) {
             <p className="text-white/60 text-sm">Could not load the in-app reader</p>
             <div className="flex gap-3">
               {book.readUrl && (
-                <a href={book.readUrl} target="_blank" rel="noopener noreferrer"
+                <button
+                  onClick={() => openWebView({ url: book.readUrl!, title: book.title, type: "reader", sessionKey: `book-${book.id}` })}
                   className="flex items-center gap-2 px-4 py-2 rounded-xl border border-white/15 text-white/60 hover:text-white text-sm">
-                  <ExternalLink className="w-3.5 h-3.5" /> Open on Gutenberg
-                </a>
+                  <BookOpen className="w-3.5 h-3.5" /> Open Reader
+                </button>
               )}
-              <a href={book.affiliateUrl} target="_blank" rel="noopener noreferrer"
+              <button
+                onClick={openAffiliate}
                 className="flex items-center gap-2 px-4 py-2 rounded-xl text-black text-sm font-bold"
                 style={{ background: "linear-gradient(135deg, #D4AF37, #FFD700)" }}>
                 <ShoppingCart className="w-3.5 h-3.5" /> Order Physical Copy
-              </a>
+              </button>
             </div>
           </div>
         )}
@@ -177,8 +198,31 @@ function EReader({ book, onClose }: ReaderProps) {
 // ── Book Detail Modal ─────────────────────────────────────────────────────────
 
 function BookModal({ book, onClose, onRead }: { book: Book; onClose: () => void; onRead: () => void }) {
-  const [imgErr, setImgErr] = useState(false);
-  const srcInfo = SOURCE_LABEL[book.source] ?? { label: book.source, color: "text-white/50" };
+  const { openWebView }        = useWebView();
+  const [imgErr, setImgErr]    = useState(false);
+  const srcInfo                = SOURCE_LABEL[book.source] ?? { label: book.source, color: "text-white/50" };
+  const gradient               = CATEGORY_GRADIENTS[book.category] ?? ["#1a1a2e", "#0d0d1f"];
+
+  const openAffiliate = () => openWebView({
+    url:        book.affiliateUrl,
+    title:      book.title,
+    type:       "shopping",
+    sessionKey: `book-buy-${book.id}`,
+    meta: {
+      emoji:      "📖",
+      gradient,
+      subtitle:   book.authors.slice(0, 2).join(", "),
+      commission: "Affiliate",
+      platform:   "amazon",
+    },
+  });
+
+  const openPreview = () => openWebView({
+    url:        book.previewUrl!,
+    title:      `Preview: ${book.title}`,
+    type:       "browser",
+    sessionKey: `book-preview-${book.id}`,
+  });
 
   return (
     <motion.div
@@ -268,22 +312,21 @@ function BookModal({ book, onClose, onRead }: { book: Book; onClose: () => void;
               </button>
             ) : (
               book.previewUrl && (
-                <a href={book.previewUrl} target="_blank" rel="noopener noreferrer"
+                <button
+                  onClick={openPreview}
                   className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl text-sm font-bold text-white/70 border border-white/12 hover:bg-white/6 transition-all">
                   <Eye className="w-4 h-4" /> Preview
-                </a>
+                </button>
               )
             )}
-            <a
-              href={book.affiliateUrl}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              onClick={openAffiliate}
               className="flex-1 flex items-center justify-center gap-2 py-3 rounded-2xl text-sm font-bold text-black"
               style={{ background: "linear-gradient(135deg, #D4AF37, #FFD700)" }}
             >
               <ShoppingCart className="w-4 h-4" />
               Order Book / Buy Online
-            </a>
+            </button>
           </div>
 
           <p className="text-white/20 text-[10px] text-center">

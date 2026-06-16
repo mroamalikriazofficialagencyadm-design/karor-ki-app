@@ -16,11 +16,12 @@
 import { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  ShoppingBag, Star, Tag, ExternalLink, Zap, Shield,
+  ShoppingBag, Star, Tag, Zap, Shield,
   TrendingUp, ChevronRight, Search, Filter, ArrowRight,
-  Percent, Globe2, BadgeCheck, Sparkles,
+  Percent, Globe2, BadgeCheck, Sparkles, ShoppingCart,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useWebView } from "@/context/WebViewContext";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -78,29 +79,40 @@ const PLATFORM_LABELS: Record<string, string> = {
   amazon: "Amazon", aliexpress: "AliExpress", daraz: "Daraz", noon: "Noon",
 };
 
-// ── Click tracker ─────────────────────────────────────────────────────────────
-
-async function trackAndOpen(product: Product): Promise<void> {
-  try {
-    const res = await fetch(api(`/shopping/click/${product.id}`), { method: "POST" });
-    const data = await res.json() as { affiliateUrl?: string };
-    const url  = data.affiliateUrl ?? product.affiliateUrl;
-    window.open(url, "_blank", "noopener,noreferrer");
-  } catch {
-    // Fallback: open pre-computed URL without server tracking
-    window.open(product.affiliateUrl, "_blank", "noopener,noreferrer");
-  }
-}
-
 // ── Product Card ──────────────────────────────────────────────────────────────
 
 function ProductCard({ product }: { product: Product }) {
+  const { openWebView } = useWebView();
   const [pressed, setPressed] = useState(false);
 
   const handleClick = async () => {
     setPressed(true);
-    await trackAndOpen(product);
-    setTimeout(() => setPressed(false), 800);
+    // Track click server-side for analytics, then open in-app WebView
+    let url = product.affiliateUrl;
+    try {
+      const res  = await fetch(api(`/shopping/click/${product.id}`), { method: "POST" });
+      const data = await res.json() as { affiliateUrl?: string };
+      url = data.affiliateUrl ?? product.affiliateUrl;
+    } catch { /* use pre-computed URL */ }
+
+    openWebView({
+      url,
+      title:      product.title,
+      type:       "shopping",
+      sessionKey: `product-${product.id}`,
+      meta: {
+        emoji:       product.emoji,
+        gradient:    product.gradient,
+        price:       product.priceRange,
+        platform:    product.platform,
+        rating:      product.rating,
+        commission:  product.commission,
+        subtitle:    product.subtitle,
+        description: product.subtitle,
+        tags:        product.tags,
+      },
+    });
+    setTimeout(() => setPressed(false), 500);
   };
 
   return (
@@ -135,8 +147,8 @@ function ProductCard({ product }: { product: Product }) {
         <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity">
           <div className="flex items-center gap-2 px-4 py-2 rounded-full text-black text-sm font-bold"
             style={{ background: "linear-gradient(135deg, #D4AF37, #FFD700)" }}>
-            {pressed ? "Opening…" : "Shop Now"}
-            <ExternalLink className="w-3.5 h-3.5" />
+            {pressed ? "Opening…" : "View In-App"}
+            <ShoppingCart className="w-3.5 h-3.5" />
           </div>
         </div>
       </div>
@@ -182,6 +194,7 @@ function ProductCard({ product }: { product: Product }) {
 // ── Store Card ────────────────────────────────────────────────────────────────
 
 function StoreCard({ store }: { store: Store }) {
+  const { openWebView } = useWebView();
   const handleVisit = () => {
     const urls: Record<string, string> = {
       amazon:     "https://www.amazon.com",
@@ -189,7 +202,19 @@ function StoreCard({ store }: { store: Store }) {
       daraz:      "https://www.daraz.pk",
       noon:       "https://www.noon.com/uae-en",
     };
-    window.open(urls[store.platform] ?? "#", "_blank", "noopener,noreferrer");
+    openWebView({
+      url:        urls[store.platform] ?? "#",
+      title:      store.name,
+      type:       "shopping",
+      sessionKey: `store-${store.id}`,
+      meta: {
+        emoji:      store.emoji,
+        gradient:   store.gradient,
+        platform:   store.platform,
+        commission: store.commission,
+        subtitle:   store.tagline,
+      },
+    });
   };
 
   return (

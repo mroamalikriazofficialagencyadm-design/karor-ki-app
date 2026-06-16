@@ -13,6 +13,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AdMobProvider } from "@/contexts/AdMobContext";
 import { NetworkStatus }    from "@/components/network/NetworkStatus";
 import { HelpChatWidget }   from "@/components/support/HelpChatWidget";
+import { WebViewProvider }  from "@/context/WebViewContext";
+import { AppWebView }       from "@/components/webview/AppWebView";
 
 // ── Lazy page imports — each becomes a separate chunk ────────────────────────
 const Home     = lazy(() => import("@/pages/home"));
@@ -101,9 +103,18 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <AdMobProvider>
-            <Router />
-          </AdMobProvider>
+          <WebViewProvider>
+            <AdMobProvider>
+              <Router />
+            </AdMobProvider>
+            {/*
+              AppWebView lives outside <Router> so the iframe is NEVER
+              unmounted during route changes — session state (scroll,
+              video progress, form inputs) is fully preserved when the
+              user switches tabs and returns to an open WebView.
+            */}
+            <AppWebView />
+          </WebViewProvider>
         </WouterRouter>
         <Toaster />
         <NetworkStatus />
