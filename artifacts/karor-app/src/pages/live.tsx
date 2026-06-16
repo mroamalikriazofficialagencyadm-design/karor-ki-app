@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import {
   LIVE_CHANNELS, CATEGORY_META, TOTAL_CHANNEL_COUNT,
   filterByCategory, sortChannelsForRegion, searchChannels,
-  getCategoryMeta, type ChannelCategory,
+  getCategoryMeta, isChannelAllowed, type ChannelCategory,
 } from "@/lib/live-channels";
 import { cn } from "@/lib/utils";
 
@@ -48,7 +48,10 @@ export default function Live() {
     return list;
   }, [userCountry, userLanguage, activeTab, searchQuery]);
 
-  const { isChannelAllowed } = await import("@/lib/live-channels");
+  const blockedCount = useMemo(
+    () => displayChannels.filter((c) => !isChannelAllowed(c, userCountry)).length,
+    [displayChannels, userCountry]
+  );
 
   return (
     <Shell>
