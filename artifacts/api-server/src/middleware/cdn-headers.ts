@@ -57,8 +57,26 @@ const ROUTE_TTLS: RouteTTL[] = [
   // Mostly static — long TTL
   { prefix: "/api/categories",            maxAge: 3600, swr: 300,  cdn: 7200 },
   { prefix: "/api/region",               maxAge: 3600, swr: 300,  cdn: 7200 },
-  // Health endpoint — very short (don't cache a "healthy" when it's not)
-  { prefix: "/api/healthz",              maxAge: 10,   swr: 5,    cdn: 10   },
+  // Health endpoints — never cache readiness/liveness probes
+  { prefix: "/api/health/live",          maxAge: 0,    swr: 0,    cdn: 0    },
+  { prefix: "/api/health/ready",         maxAge: 0,    swr: 0,    cdn: 0    },
+  { prefix: "/api/health/status",        maxAge: 10,   swr: 5,    cdn: 10   },
+  { prefix: "/api/healthz",             maxAge: 10,   swr: 5,    cdn: 10   },
+  // Shopping — static catalog, cache aggressively
+  { prefix: "/api/shopping/categories", maxAge: 3600, swr: 600,  cdn: 7200 },
+  { prefix: "/api/shopping/stores",     maxAge: 3600, swr: 600,  cdn: 7200 },
+  { prefix: "/api/shopping/products",   maxAge: 300,  swr: 60,   cdn: 600  },
+  { prefix: "/api/shopping/stats",      maxAge: 30,   swr: 10,   cdn: 30   },
+  // Books — backed by external APIs with 15-min in-memory cache
+  { prefix: "/api/books/categories",    maxAge: 3600, swr: 600,  cdn: 7200 },
+  { prefix: "/api/books/featured",      maxAge: 900,  swr: 300,  cdn: 1800 },
+  { prefix: "/api/books/search",        maxAge: 300,  swr: 60,   cdn: 600  },
+  { prefix: "/api/books/read",          maxAge: 3600, swr: 600,  cdn: 7200 },
+  // Content — IPTV channels and Archive.org movies
+  { prefix: "/api/content/channels",    maxAge: 1800, swr: 300,  cdn: 3600 },
+  { prefix: "/api/content/movies",      maxAge: 3600, swr: 600,  cdn: 7200 },
+  // Support tickets — don't cache (user-specific data)
+  { prefix: "/api/support",            maxAge: 0,    swr: 0,    cdn: 0    },
 ];
 
 function getRouteTTL(path: string): RouteTTL {

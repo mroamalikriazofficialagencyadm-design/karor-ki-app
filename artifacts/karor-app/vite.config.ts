@@ -89,13 +89,19 @@ export default defineConfig({
           if (id.includes("node_modules/lucide-react"))   return "vendor-icons";
           if (id.includes("node_modules/date-fns"))       return "vendor-dates";
           if (id.includes("node_modules/"))               return "vendor-misc";
-          if (id.includes("/pages/upload")   ||
+          if (id.includes("/pages/upload")    ||
               id.includes("/pages/go-live")  ||
               id.includes("/pages/studio")   ||
               id.includes("/components/ugc/"))             return "chunk-ugc";
-          if (id.includes("/pages/live")      ||
+          if (id.includes("/pages/live")       ||
               id.includes("/lib/live-channels") ||
               id.includes("/components/live/"))            return "chunk-live";
+          if (id.includes("/pages/shopping"))             return "chunk-shopping";
+          if (id.includes("/pages/education"))            return "chunk-education";
+          if (id.includes("/pages/sports")     ||
+              id.includes("/pages/sports-watch"))          return "chunk-sports";
+          if (id.includes("/pages/free-tv")    ||
+              id.includes("/pages/free-movies"))           return "chunk-free";
         },
         chunkFileNames: "assets/js/[name]-[hash].js",
         entryFileNames: "assets/js/[name]-[hash].js",

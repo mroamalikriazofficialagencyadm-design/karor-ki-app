@@ -22,6 +22,9 @@ let statHits   = 0;
 let statMisses = 0;
 let statStale  = 0;
 
+/** Maximum number of cache entries before LRU eviction kicks in. */
+const MAX_ENTRIES = 2_000;
+
 class TTLCache {
   private store = new Map<string, CacheEntry<unknown>>();
 
@@ -29,8 +32,21 @@ class TTLCache {
    * Store a value with a TTL.
    * @param staleFactor  How much longer to serve stale (default 2×).
    *                     E.g. TTL=5min, staleFactor=2 → serve stale for 10min.
+   *
+   * LRU eviction: if the cache exceeds MAX_ENTRIES, the least-recently-created
+   * entries (ordered by insertion) are evicted until we're under budget.
    */
   set<T>(key: string, value: T, ttlMs: number, staleFactor = 2): void {
+    // LRU-lite: Map preserves insertion order; shift the oldest entries out.
+    if (this.store.size >= MAX_ENTRIES && !this.store.has(key)) {
+      const overflow  = this.store.size - MAX_ENTRIES + 1;
+      const iterator  = this.store.keys();
+      for (let i = 0; i < overflow; i++) {
+        const oldest = iterator.next().value;
+        if (oldest !== undefined) this.store.delete(oldest);
+      }
+    }
+
     this.store.set(key, {
       value,
       expiresAt:  Date.now() + ttlMs,

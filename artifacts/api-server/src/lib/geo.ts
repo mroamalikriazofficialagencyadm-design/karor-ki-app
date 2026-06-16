@@ -8,15 +8,63 @@ interface IpApiResponse {
   status: string;
 }
 
+/**
+ * Full 195-country language map.
+ * Primary official / most-spoken language per country.
+ * Used to auto-select content language based on IP geolocation.
+ */
 const LANG_MAP: Record<string, string> = {
-  PK: "ur", IN: "hi", US: "en", GB: "en", CA: "en", AU: "en",
-  BD: "bn", LK: "si", NP: "ne", AF: "ps", IR: "fa", TR: "tr",
-  SA: "ar", EG: "ar", AE: "ar", IQ: "ar", JO: "ar", KW: "ar",
-  DE: "de", FR: "fr", ES: "es", IT: "it", PT: "pt", NL: "nl",
-  RU: "ru", PL: "pl", UA: "uk", CN: "zh", JP: "ja", KR: "ko",
-  TH: "th", VN: "vi", ID: "id", MY: "ms", PH: "tl", NG: "en",
-  GH: "en", ZA: "en", KE: "sw", MX: "es", BR: "pt", AR: "es",
-  CO: "es", CL: "es", PE: "es",
+  // ── Americas ──────────────────────────────────────────────────────────────
+  US: "en", CA: "en", MX: "es", BR: "pt", AR: "es", CL: "es",
+  CO: "es", PE: "es", VE: "es", EC: "es", BO: "es", PY: "es",
+  UY: "es", GY: "en", SR: "nl", CR: "es", PA: "es", GT: "es",
+  BZ: "en", HN: "es", SV: "es", NI: "es", CU: "es", DO: "es",
+  HT: "ht", JM: "en", TT: "en", BB: "en", GD: "en", DM: "en",
+  LC: "en", VC: "en", AG: "en", KN: "en", BS: "en",
+
+  // ── Europe ────────────────────────────────────────────────────────────────
+  GB: "en", IE: "en", FR: "fr", DE: "de", ES: "es", IT: "it",
+  PT: "pt", NL: "nl", BE: "nl", LU: "lb", CH: "de", AT: "de",
+  LI: "de", MC: "fr", SM: "it", VA: "it", AD: "ca", MT: "mt",
+  GR: "el", CY: "el", RO: "ro", MD: "ro", BG: "bg", MK: "mk",
+  RS: "sr", ME: "sr", BA: "bs", HR: "hr", SI: "sl", SK: "sk",
+  CZ: "cs", PL: "pl", HU: "hu", UA: "uk", BY: "be", RU: "ru",
+  LT: "lt", LV: "lv", EE: "et", FI: "fi", SE: "sv", NO: "no",
+  DK: "da", IS: "is", AL: "sq", XK: "sq",
+  // Caucasus (geographical split)
+  AM: "hy", AZ: "az", GE: "ka",
+
+  // ── Middle East & Central Asia ────────────────────────────────────────────
+  TR: "tr", SA: "ar", AE: "ar", IQ: "ar", IR: "fa", JO: "ar",
+  KW: "ar", LB: "ar", SY: "ar", YE: "ar", OM: "ar", QA: "ar",
+  BH: "ar", PS: "ar", IL: "he",
+  KZ: "kk", UZ: "uz", TM: "tk", TJ: "tg", KG: "ky",
+
+  // ── South Asia ────────────────────────────────────────────────────────────
+  PK: "ur", IN: "hi", BD: "bn", LK: "si", NP: "ne", AF: "ps",
+  BT: "dz", MV: "dv",
+
+  // ── East & Southeast Asia ─────────────────────────────────────────────────
+  CN: "zh", TW: "zh", HK: "zh", MO: "zh",
+  JP: "ja", KR: "ko", KP: "ko",
+  VN: "vi", TH: "th", ID: "id", MY: "ms", PH: "tl", SG: "en",
+  MM: "my", KH: "km", LA: "lo", MN: "mn", BN: "ms", TL: "pt",
+
+  // ── Africa ────────────────────────────────────────────────────────────────
+  NG: "en", GH: "en", ZA: "en", KE: "sw", TZ: "sw", UG: "en",
+  ET: "am", EG: "ar", SD: "ar", LY: "ar", TN: "ar", DZ: "ar",
+  MA: "ar", MR: "ar", SO: "so", ER: "ti", DJ: "fr", SS: "en",
+  RW: "rw", BI: "fr", CD: "fr", CG: "fr", CM: "fr", CF: "fr",
+  TD: "fr", GA: "fr", GQ: "es", SN: "fr", ML: "fr", BF: "fr",
+  NE: "fr", CI: "fr", GN: "fr", TG: "fr", BJ: "fr", GM: "en",
+  SL: "en", LR: "en", GW: "pt", CV: "pt", ST: "pt", AO: "pt",
+  MZ: "pt", NA: "en", BW: "en", ZW: "en", ZM: "en", MW: "en",
+  LS: "en", SZ: "en", MG: "mg", MU: "en", SC: "en", KM: "ar",
+
+  // ── Oceania ───────────────────────────────────────────────────────────────
+  AU: "en", NZ: "en", PG: "en", FJ: "en", SB: "en", VU: "fr",
+  WS: "sm", TO: "to", KI: "en", TV: "en", NR: "en",
+  MH: "en", FM: "en", PW: "en",
 };
 
 export interface RegionInfo {

@@ -13,9 +13,25 @@
     <meta name="twitter:title" content="Karor Ki App" />
     <meta name="twitter:description" content="Karor Ki App — built on Replit. Update this description to reflect the app." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Font loading -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- DNS prefetch for external APIs used by client-side features -->
+    <!-- Books / Education: cover images and in-app reader -->
+    <link rel="dns-prefetch"  href="https://covers.openlibrary.org">
+    <link rel="preconnect"    href="https://covers.openlibrary.org" crossorigin>
+    <link rel="dns-prefetch"  href="https://www.gutenberg.org">
+    <link rel="dns-prefetch"  href="https://gutendex.com">
+    <link rel="dns-prefetch"  href="https://books.googleapis.com">
+    <!-- Shopping: affiliate partner origins -->
+    <link rel="dns-prefetch"  href="https://www.amazon.com">
+    <link rel="dns-prefetch"  href="https://www.aliexpress.com">
+    <link rel="dns-prefetch"  href="https://www.daraz.pk">
+    <link rel="dns-prefetch"  href="https://www.noon.com">
+    <!-- PWA / performance hints -->
+    <link rel="preload" href="/src/main.tsx" as="script" crossorigin>
   </head>
   <body>
     <div id="root"></div>

@@ -1,5 +1,7 @@
-import express, { type Express } from "express";
+import express, { type Express, type Request, type Response, type NextFunction } from "express";
 import cors from "cors";
+import compression from "compression";
+import { rateLimit } from "express-rate-limit";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
@@ -10,6 +12,55 @@ import { cdnHeaders }        from "./middleware/cdn-headers.js";
 import { startContentRobot } from "./lib/content-robot.js";
 
 const app: Express = express();
+
+// ── Security headers ──────────────────────────────────────────────────────────
+// Applied before all other middleware so every response is covered.
+app.use((_req: Request, res: Response, next: NextFunction) => {
+  res.removeHeader("X-Powered-By");
+  res.setHeader("X-Content-Type-Options",    "nosniff");
+  res.setHeader("X-Frame-Options",           "DENY");
+  res.setHeader("X-XSS-Protection",          "1; mode=block");
+  res.setHeader("Referrer-Policy",           "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy",        "camera=(), microphone=(), geolocation=()");
+  res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  next();
+});
+
+// ── Gzip/Brotli compression ───────────────────────────────────────────────────
+// Compresses all responses > 1 KB. Saves 60–85% bandwidth on JSON payloads.
+// Node 24 handles Brotli natively; the `compression` package uses gzip by default
+// and negotiates with the client's Accept-Encoding header.
+app.use(compression({
+  level:     6,          // Balanced CPU/ratio (0–9)
+  threshold: 1024,       // Don't compress tiny responses < 1 KB
+  filter:    (req, res) => {
+    // Never compress server-sent events or streaming responses
+    if (req.headers["accept"] === "text/event-stream") return false;
+    return compression.filter(req, res);
+  },
+}));
+
+// ── Global rate limiter ───────────────────────────────────────────────────────
+// Protects against DDoS and quota exhaustion. Generous limits for real users.
+// Per-IP: 300 req/min for general API, stricter for heavy search endpoints.
+const globalLimiter = rateLimit({
+  windowMs:         60_000,   // 1 minute window
+  max:              300,       // 300 req/min per IP
+  standardHeaders:  "draft-7",
+  legacyHeaders:    false,
+  message:          { error: "Too many requests — please wait a moment and retry." },
+  skip:             (req) => req.path === "/api/healthz" || req.path === "/api/health/live",
+});
+
+// Stricter limiter for search and book lookup (external API quota protection)
+const searchLimiter = rateLimit({
+  windowMs:         60_000,
+  max:              30,
+  standardHeaders:  "draft-7",
+  legacyHeaders:    false,
+  message:          { error: "Search rate limit reached — please wait 60 seconds." },
+  keyGenerator:     (req) => req.ip ?? "unknown",
+});
 
 app.use(
   pinoHttp({
@@ -31,8 +82,13 @@ app.use(
   }),
 );
 app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: "256kb" }));
+app.use(express.urlencoded({ extended: true, limit: "256kb" }));
+
+// Rate limiting — global then route-specific
+app.use("/api", globalLimiter);
+app.use("/api/videos/search", searchLimiter);
+app.use("/api/books/search",  searchLimiter);
 
 // CDN-compatible cache headers on all GET responses (ETag, Cache-Control, SWR)
 app.use(cdnHeaders());
