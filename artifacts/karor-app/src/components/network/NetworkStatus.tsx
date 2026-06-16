@@ -55,7 +55,7 @@ export function NetworkStatus() {
   const cfg = QUALITY_CONFIG[quality];
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-2">
+    <div className="fixed bottom-[84px] md:bottom-5 left-4 md:left-5 z-50 flex flex-col items-start gap-2">
       {/* ── Collapsed trigger ─────────────────────────────────────────────── */}
       <button
         onClick={() => setOpen((v) => !v)}

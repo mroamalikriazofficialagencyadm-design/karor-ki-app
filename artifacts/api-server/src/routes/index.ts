@@ -5,6 +5,7 @@ import categoriesRouter from "./categories.js";
 import videosRouter     from "./videos.js";
 import ugcRouter        from "./ugc.js";
 import sportsRouter     from "./sports.js";
+import supportRouter    from "./support.js";
 
 const router: IRouter = Router();
 
@@ -14,5 +15,6 @@ router.use(categoriesRouter);
 router.use(videosRouter);
 router.use(ugcRouter);
 router.use(sportsRouter);
+router.use(supportRouter);
 
 export default router;

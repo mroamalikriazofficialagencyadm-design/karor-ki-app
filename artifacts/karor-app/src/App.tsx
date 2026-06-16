@@ -11,7 +11,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AdMobProvider } from "@/contexts/AdMobContext";
-import { NetworkStatus } from "@/components/network/NetworkStatus";
+import { NetworkStatus }    from "@/components/network/NetworkStatus";
+import { HelpChatWidget }   from "@/components/support/HelpChatWidget";
 
 // ── Lazy page imports — each becomes a separate chunk ────────────────────────
 const Home     = lazy(() => import("@/pages/home"));
@@ -98,6 +99,7 @@ function App() {
         </WouterRouter>
         <Toaster />
         <NetworkStatus />
+        <HelpChatWidget />
       </TooltipProvider>
     </QueryClientProvider>
   );
