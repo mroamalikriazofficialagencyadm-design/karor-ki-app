@@ -253,9 +253,9 @@ export function HeroBanner({
               Trending videos, full movies, live channels and creator reels — all in one place.
             </motion.p>
 
-            {/* ── Engagement stats row ───────────────────────────────────────── */}
+            {/* ── Engagement stats grid — 2×2 on mobile, 4-across on sm+ ─────── */}
             <motion.div
-              className="flex items-center gap-4 justify-center md:justify-start flex-wrap"
+              className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 w-full sm:w-auto"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ delay: 0.5 }}
@@ -267,7 +267,7 @@ export function HeroBanner({
                 { emoji: "🌍",  count: "195",   label: "Countries"   },
               ].map(({ emoji, count, label }) => (
                 <div key={label}
-                  className="flex flex-col items-center gap-0.5 px-4 py-2 rounded-2xl border border-white/8 bg-white/5 backdrop-blur-sm">
+                  className="flex flex-col items-center gap-0.5 px-3 py-2.5 rounded-2xl border border-white/8 bg-white/5 backdrop-blur-sm">
                   <span className="text-xl leading-none">{emoji}</span>
                   <span className="text-white font-bold text-sm">{count}</span>
                   <span className="text-white/40 text-[10px]">{label}</span>

@@ -1,0 +1,70 @@
+/**
+ * BottomNav — mobile bottom tab bar.
+ * Visible only on screens smaller than `md` (768 px).
+ * Covers all 6 primary routes so every section is one tap away.
+ */
+import { Film, PlayCircle, Radio, Trophy, Clapperboard, Upload } from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { cn } from "@/lib/utils";
+
+const TABS = [
+  { href: "/",        label: "Home",   Icon: Film,         live: false },
+  { href: "/reels",   label: "Reels",  Icon: PlayCircle,   live: false },
+  { href: "/live",    label: "Live",   Icon: Radio,        live: true  },
+  { href: "/sports",  label: "Sports", Icon: Trophy,       live: false },
+  { href: "/studio",  label: "Studio", Icon: Clapperboard, live: false },
+  { href: "/upload",  label: "Upload", Icon: Upload,       live: false },
+] as const;
+
+export function BottomNav() {
+  const [location] = useLocation();
+
+  return (
+    <nav className="md:hidden fixed bottom-0 inset-x-0 z-50 border-t border-white/10 bg-background/95 backdrop-blur-xl">
+      <div className="flex items-stretch">
+        {TABS.map(({ href, label, Icon, live }) => {
+          const isActive = href === "/" ? location === "/" : location.startsWith(href);
+
+          return (
+            <Link
+              key={href}
+              href={href}
+              className={cn(
+                "flex-1 flex flex-col items-center justify-center gap-0.5 py-2 min-w-0 transition-colors",
+                isActive
+                  ? live
+                    ? "text-red-400"
+                    : "text-primary"
+                  : "text-white/40 hover:text-white/70"
+              )}
+            >
+              <div className="relative">
+                <Icon className="w-5 h-5" strokeWidth={isActive ? 2.5 : 1.8} />
+                {live && (
+                  <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                )}
+              </div>
+              <span
+                className={cn(
+                  "text-[9px] font-semibold leading-none tracking-wide truncate w-full text-center",
+                  isActive ? "opacity-100" : "opacity-60"
+                )}
+              >
+                {label}
+              </span>
+              {isActive && (
+                <span className={cn(
+                  "absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 rounded-full",
+                  live ? "bg-red-400" : "bg-primary"
+                )} />
+              )}
+            </Link>
+          );
+        })}
+      </div>
+
+      {/* Safe area spacer for iOS home indicator */}
+      <div className="h-safe-area-bottom bg-background/95" style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }} />
+    </nav>
+  );
+}
