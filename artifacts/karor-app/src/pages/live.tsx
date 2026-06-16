@@ -16,6 +16,7 @@ import { useDetectRegion, getDetectRegionQueryKey } from "@workspace/api-client-
 import { Shell } from "@/components/layout/Shell";
 import { ChannelCard } from "@/components/live/ChannelCard";
 import { Input } from "@/components/ui/input";
+import { VirtualList } from "@/lib/virtual-list";
 import {
   LIVE_CHANNELS, CATEGORY_META, TOTAL_CHANNEL_COUNT,
   filterByCategory, sortChannelsForRegion, searchChannels,
@@ -173,34 +174,36 @@ export default function Live() {
           </div>
         )}
 
-        {/* ── Channel grid ──────────────────────────────────────────────────── */}
-        {displayChannels.length > 0 ? (
-          <div
-            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4"
-            data-testid="channel-grid"
-          >
-            {displayChannels.map((ch) => (
+        {/* ── Channel grid — VirtualList: only renders 80 channels at a time ─── */}
+        {/* This caps DOM nodes at ~80 regardless of 13,000+ total channels   */}
+        <div data-testid="channel-grid">
+          <VirtualList
+            items={displayChannels}
+            pageSize={80}
+            containerClass="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4"
+            emptyNode={
+              <div className="flex flex-col items-center gap-4 py-20 text-white/30">
+                <Tv className="w-12 h-12 opacity-40" />
+                <p className="text-lg font-medium">No channels found</p>
+                {searchQuery && (
+                  <button
+                    className="text-sm text-primary underline"
+                    onClick={() => setSearchQuery("")}
+                  >
+                    Clear search
+                  </button>
+                )}
+              </div>
+            }
+            renderItem={(ch) => (
               <ChannelCard
                 key={ch.id}
                 channel={ch}
                 userCountry={userCountry}
               />
-            ))}
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-4 py-20 text-white/30">
-            <Tv className="w-12 h-12 opacity-40" />
-            <p className="text-lg font-medium">No channels found</p>
-            {searchQuery && (
-              <button
-                className="text-sm text-primary underline"
-                onClick={() => setSearchQuery("")}
-              >
-                Clear search
-              </button>
             )}
-          </div>
-        )}
+          />
+        </div>
 
         {/* ── Footer stat strip ─────────────────────────────────────────────── */}
         <div className="mt-12 pt-6 border-t border-white/5 flex flex-wrap gap-6 justify-center text-xs text-white/20">

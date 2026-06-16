@@ -55,16 +55,77 @@ export default defineConfig({
   },
   root: path.resolve(import.meta.dirname),
   build: {
-    outDir: path.resolve(import.meta.dirname, "dist/public"),
-    emptyOutDir: true,
+    outDir:       path.resolve(import.meta.dirname, "dist/public"),
+    emptyOutDir:  true,
+    target:       "es2020",
+    cssCodeSplit: true,
+    sourcemap:    false,
+    reportCompressedSize: true,
+
+    minify: "terser",
+    terserOptions: {
+      compress: {
+        drop_console:  true,
+        drop_debugger: true,
+        pure_funcs:    ["console.log", "console.info", "console.debug"],
+        passes:        2,
+        toplevel:      true,
+        unsafe_arrows: true,
+      },
+      mangle:  { toplevel: true },
+      format:  { comments: false },
+    },
+
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/react/") ||
+              id.includes("node_modules/react-dom/") ||
+              id.includes("node_modules/scheduler/")) return "vendor-react";
+          if (id.includes("node_modules/wouter"))         return "vendor-router";
+          if (id.includes("node_modules/@tanstack/"))     return "vendor-query";
+          if (id.includes("node_modules/framer-motion"))  return "vendor-motion";
+          if (id.includes("node_modules/@radix-ui/"))     return "vendor-radix";
+          if (id.includes("node_modules/lucide-react"))   return "vendor-icons";
+          if (id.includes("node_modules/date-fns"))       return "vendor-dates";
+          if (id.includes("node_modules/"))               return "vendor-misc";
+          if (id.includes("/pages/upload")   ||
+              id.includes("/pages/go-live")  ||
+              id.includes("/pages/studio")   ||
+              id.includes("/components/ugc/"))             return "chunk-ugc";
+          if (id.includes("/pages/live")      ||
+              id.includes("/lib/live-channels") ||
+              id.includes("/components/live/"))            return "chunk-live";
+        },
+        chunkFileNames: "assets/js/[name]-[hash].js",
+        entryFileNames: "assets/js/[name]-[hash].js",
+        assetFileNames: "assets/[ext]/[name]-[hash].[ext]",
+      },
+    },
+
+    assetsInlineLimit:    4096,
+    chunkSizeWarningLimit: 400,
   },
+  optimizeDeps: {
+    include: [
+      "react", "react-dom", "wouter", "@tanstack/react-query",
+      "framer-motion", "lucide-react", "clsx", "tailwind-merge", "date-fns",
+    ],
+    exclude: ["@workspace/api-client-react", "@workspace/api-zod"],
+  },
+
   server: {
     port,
     strictPort: true,
     host: "0.0.0.0",
     allowedHosts: true,
-    fs: {
-      strict: true,
+    fs: { strict: true },
+    warmup: {
+      clientFiles: [
+        "./src/pages/home.tsx",
+        "./src/pages/live.tsx",
+        "./src/components/layout/Header.tsx",
+      ],
     },
   },
   preview: {
