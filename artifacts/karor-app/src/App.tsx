@@ -85,7 +85,8 @@ function Router() {
   return (
     <Suspense fallback={<PageSkeleton />}>
       <Switch>
-        <Route path="/"                component={Home} />
+        <Route path="/"                component={MediaBrowse} />
+        <Route path="/discover"        component={Home} />
         <Route path="/watch/:videoId"  component={Watch} />
         <Route path="/search"          component={Search} />
         <Route path="/browse/:categoryId" component={Browse} />
