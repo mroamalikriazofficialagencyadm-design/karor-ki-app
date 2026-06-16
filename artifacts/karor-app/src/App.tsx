@@ -9,6 +9,8 @@ import Watch from "@/pages/watch";
 import Search from "@/pages/search";
 import Browse from "@/pages/browse";
 import Reels from "@/pages/reels";
+import Live from "@/pages/live";
+import LiveWatch from "@/pages/live-watch";
 import NotFound from "@/pages/not-found";
 
 const queryClient = new QueryClient({
@@ -29,6 +31,8 @@ function Router() {
       <Route path="/search" component={Search} />
       <Route path="/browse/:categoryId" component={Browse} />
       <Route path="/reels" component={Reels} />
+      <Route path="/live" component={Live} />
+      <Route path="/live/:channelId" component={LiveWatch} />
       <Route component={NotFound} />
     </Switch>
   );

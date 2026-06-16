@@ -1,4 +1,4 @@
-import { Search, Globe, Film, PlayCircle } from "lucide-react";
+import { Search, Globe, Film, PlayCircle, Radio } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useState } from "react";
 import { useDetectRegion, getDetectRegionQueryKey } from "@workspace/api-client-react";
@@ -7,8 +7,9 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
-  { href: "/",      label: "Home",  icon: Film },
+  { href: "/",      label: "Home",  icon: Film  },
   { href: "/reels", label: "Reels", icon: PlayCircle },
+  { href: "/live",  label: "Live",  icon: Radio },
 ];
 
 export function Header() {
@@ -31,7 +32,7 @@ export function Header() {
       <div className="container mx-auto px-4 h-16 flex items-center justify-between gap-4">
 
         {/* Logo + Nav */}
-        <div className="flex items-center gap-6 flex-shrink-0">
+        <div className="flex items-center gap-5 flex-shrink-0">
           <Link
             href="/"
             className="flex items-center gap-2 text-primary font-bold text-xl tracking-tight transition-transform hover:scale-105 active:scale-95"
@@ -47,13 +48,18 @@ export function Header() {
                 href={href}
                 className={cn(
                   "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors",
-                  location === href
+                  href === "/live" && location === href
+                    ? "bg-red-500/20 text-red-400 border border-red-500/20"
+                    : location === href
                     ? "bg-primary/15 text-primary"
                     : "text-white/60 hover:text-white hover:bg-white/5"
                 )}
               >
                 <Icon className="w-4 h-4" />
                 {label}
+                {href === "/live" && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                )}
               </Link>
             ))}
           </nav>
@@ -66,7 +72,7 @@ export function Header() {
           </div>
           <Input
             type="search"
-            placeholder="Search movies, reels, shows..."
+            placeholder="Search movies, reels, live channels..."
             className="w-full pl-10 pr-4 h-10 bg-white/5 border-white/10 focus-visible:ring-primary focus-visible:bg-white/10 rounded-full transition-all"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -82,14 +88,15 @@ export function Header() {
             </div>
           )}
 
-          {/* Mobile reels shortcut */}
-          <Link
-            href="/reels"
-            className="md:hidden p-2 rounded-lg text-white/60 hover:text-primary transition-colors"
-            aria-label="Reels"
-          >
-            <PlayCircle className="w-5 h-5" />
-          </Link>
+          {/* Mobile shortcuts */}
+          <div className="md:hidden flex items-center gap-1">
+            <Link href="/reels" className="p-2 rounded-lg text-white/60 hover:text-primary transition-colors" aria-label="Reels">
+              <PlayCircle className="w-5 h-5" />
+            </Link>
+            <Link href="/live" className="p-2 rounded-lg text-white/60 hover:text-red-400 transition-colors" aria-label="Live">
+              <Radio className="w-5 h-5" />
+            </Link>
+          </div>
 
           <Button
             variant="default"
