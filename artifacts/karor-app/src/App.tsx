@@ -41,6 +41,7 @@ const VIP          = lazy(() => import("@/pages/vip"));
 const Auth         = lazy(() => import("@/pages/auth"));
 const MediaBrowse  = lazy(() => import("@/pages/media-browse"));
 const AdminContent = lazy(() => import("@/pages/admin-content"));
+const AdminBots    = lazy(() => import("@/pages/admin-bots"));
 const NotFound     = lazy(() => import("@/pages/not-found"));
 
 // ── TanStack Query — optimised cache + GC settings ───────────────────────────
@@ -106,6 +107,7 @@ function Router() {
         <Route path="/auth"                  component={Auth} />
         <Route path="/stream"               component={MediaBrowse} />
         <Route path="/admin/content"        component={AdminContent} />
+        <Route path="/admin/bots"           component={AdminBots} />
         <Route                               component={NotFound} />
       </Switch>
     </Suspense>

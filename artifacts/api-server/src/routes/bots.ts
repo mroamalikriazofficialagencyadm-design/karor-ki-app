@@ -1,0 +1,135 @@
+/**
+ * Bot Control API — /api/bots/*
+ *
+ * All write endpoints require X-Admin-Secret header.
+ *
+ * GET  /api/bots/status          — live scheduler status + DB settings
+ * GET  /api/bots/logs            — recent bot run log (last 100)
+ * PUT  /api/bots/toggle          — enable/disable a section (+ optional country)
+ * POST /api/bots/trigger/:section — manually run a bot now
+ */
+import { Router, type Request, type Response } from "express";
+import { db } from "@workspace/db";
+import { botSettings, botRunLog } from "@workspace/db";
+import { eq, and, desc } from "drizzle-orm";
+import { logger } from "../lib/logger.js";
+import { getBotSchedulerStatus, triggerBot } from "../lib/bot-scheduler.js";
+
+const router = Router();
+
+// ── Auth helper ───────────────────────────────────────────────────────────────
+function requireAdmin(req: Request, res: Response): boolean {
+  const secret = process.env["ADMIN_SECRET"];
+  if (!secret) { res.status(503).json({ error: "Admin not configured" }); return false; }
+  if (req.headers["x-admin-secret"] !== secret) { res.status(401).json({ error: "Unauthorized" }); return false; }
+  return true;
+}
+
+// ── GET /api/bots/status ──────────────────────────────────────────────────────
+router.get("/bots/status", async (_req, res) => {
+  try {
+    const schedulerStatus = getBotSchedulerStatus();
+    const dbSettings      = await db.select().from(botSettings).orderBy(botSettings.section);
+
+    // Merge scheduler live state with DB settings
+    const merged = schedulerStatus.map(s => {
+      const dbRow = dbSettings.find(d => d.section === s.section && d.country === "ALL");
+      return {
+        ...s,
+        enabled:          dbRow?.enabled     ?? true,
+        dailyLimit:       dbRow?.dailyLimit  ?? 20,
+        totalAdded:       dbRow?.totalAdded  ?? 0,
+        dbLastRunAt:      dbRow?.lastRunAt?.toISOString() ?? null,
+        dbNextRunAt:      dbRow?.nextRunAt?.toISOString() ?? null,
+      };
+    });
+
+    // Per-country overrides
+    const countryOverrides = dbSettings.filter(d => d.country !== "ALL");
+
+    res.json({ bots: merged, countryOverrides });
+  } catch (err) {
+    logger.error({ err }, "GET /bots/status failed");
+    res.status(500).json({ error: "Failed to fetch bot status" });
+  }
+});
+
+// ── GET /api/bots/logs ────────────────────────────────────────────────────────
+router.get("/bots/logs", async (req, res) => {
+  const limit = Math.min(parseInt(String(req.query["limit"] ?? "50"), 10), 200);
+  try {
+    const logs = await db.select().from(botRunLog)
+      .orderBy(desc(botRunLog.ranAt)).limit(limit);
+    res.json({ logs, total: logs.length });
+  } catch (err) {
+    logger.error({ err }, "GET /bots/logs failed");
+    res.status(500).json({ error: "Failed to fetch logs" });
+  }
+});
+
+// ── PUT /api/bots/toggle ──────────────────────────────────────────────────────
+router.put("/bots/toggle", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+
+  const section = req.body?.section as string | undefined;
+  const country = (req.body?.country as string | undefined) ?? "ALL";
+  const enabled = req.body?.enabled as boolean | undefined;
+
+  const validSections = ["movie", "drama", "clip", "live"];
+  if (!section || !validSections.includes(section)) {
+    res.status(400).json({ error: `section must be one of: ${validSections.join(", ")}` });
+    return;
+  }
+  if (typeof enabled !== "boolean") {
+    res.status(400).json({ error: "enabled must be boolean" });
+    return;
+  }
+
+  try {
+    const [existing] = await db.select({ id: botSettings.id })
+      .from(botSettings)
+      .where(and(eq(botSettings.section, section), eq(botSettings.country, country)));
+
+    if (existing) {
+      await db.update(botSettings).set({ enabled }).where(eq(botSettings.id, existing.id));
+    } else {
+      await db.insert(botSettings).values({ section, country, enabled, runIntervalHours: 24, dailyLimit: 20 });
+    }
+
+    logger.info({ section, country, enabled }, "bot: toggle updated");
+    res.json({ ok: true, section, country, enabled });
+  } catch (err) {
+    logger.error({ err }, "PUT /bots/toggle failed");
+    res.status(500).json({ error: "Failed to update toggle" });
+  }
+});
+
+// ── POST /api/bots/trigger/:section ──────────────────────────────────────────
+router.post("/bots/trigger/:section", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+
+  const section = req.params["section"] ?? "";
+  const validSections = ["movie", "drama", "clip", "live", "all"];
+
+  if (!validSections.includes(section)) {
+    res.status(400).json({ error: `section must be one of: ${validSections.join(", ")}` });
+    return;
+  }
+
+  logger.info({ section }, "bot: manual trigger via admin");
+
+  if (section === "all") {
+    // Fire all bots in background, don't await
+    void Promise.allSettled(["movie","drama","clip","live"].map(s => triggerBot(s)));
+    res.json({ ok: true, section: "all", message: "All bots triggered in background" });
+  } else {
+    const ok = await triggerBot(section);
+    if (!ok) {
+      res.status(409).json({ error: `Bot '${section}' is already running` });
+      return;
+    }
+    res.json({ ok: true, section, message: `${section} bot run complete` });
+  }
+});
+
+export default router;

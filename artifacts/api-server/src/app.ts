@@ -9,7 +9,8 @@ import { startPatrolBot }    from "./lib/moderation.js";
 import { startLinkPatrol }   from "./lib/link-patrol.js";
 import { startDiscoveryBot } from "./lib/sports-discovery.js";
 import { cdnHeaders }        from "./middleware/cdn-headers.js";
-import { startContentRobot } from "./lib/content-robot.js";
+import { startContentRobot }  from "./lib/content-robot.js";
+import { startBotScheduler }  from "./lib/bot-scheduler.js";
 
 const app: Express = express();
 
@@ -105,5 +106,9 @@ startDiscoveryBot();
 // Start the autonomous content management robot
 // (fetches IPTV channels + Archive.org movies, validates all links every 30min)
 startContentRobot();
+
+// Start the Media Bot scheduler
+// (Movie/Drama: every 24h, Clips: every 6h, Live: every 30m)
+startBotScheduler();
 
 export default app;

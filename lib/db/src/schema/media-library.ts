@@ -1,9 +1,9 @@
 /**
- * Media Library — Admin-curated global streaming content.
+ * Media Library — curated + bot-fetched global streaming content.
  *
- * Stores movies, dramas, and short clips submitted via the admin panel.
- * Separate from the auto-fetched content_channels / content_movies tables.
+ * Types: "movie" | "drama" | "clip" | "live"
  * Supports 195 countries via ISO 3166-1 alpha-2 country codes.
+ * addedBy: "admin" | "bot:movie" | "bot:drama" | "bot:clip" | "bot:live"
  */
 import {
   pgTable, text, serial, integer, boolean, timestamp, varchar,
@@ -14,10 +14,10 @@ import { z } from "zod/v4";
 export const mediaLibrary = pgTable("media_library", {
   id:           serial("id").primaryKey(),
   title:        text("title").notNull(),
-  type:         varchar("type", { length: 10 }).notNull(), // "movie" | "drama" | "clip"
-  videoUrl:     text("video_url").notNull(),
-  country:      varchar("country", { length: 2 }).notNull(),  // ISO 3166-1 alpha-2
-  language:     varchar("language", { length: 10 }).notNull(), // ISO 639-1
+  type:         varchar("type", { length: 10 }).notNull(), // "movie"|"drama"|"clip"|"live"
+  videoUrl:     text("video_url").notNull().unique(),
+  country:      varchar("country", { length: 2 }).notNull(),
+  language:     varchar("language", { length: 10 }).notNull(),
   thumbnailUrl: text("thumbnail_url"),
   description:  text("description"),
   year:         integer("year"),
@@ -28,8 +28,11 @@ export const mediaLibrary = pgTable("media_library", {
   updatedAt:    timestamp("updated_at").defaultNow().notNull(),
 });
 
+export const MEDIA_TYPES = ["movie", "drama", "clip", "live"] as const;
+export type MediaType = typeof MEDIA_TYPES[number];
+
 export const insertMediaSchema = createInsertSchema(mediaLibrary, {
-  type:     z.enum(["movie", "drama", "clip"]),
+  type:     z.enum(MEDIA_TYPES),
   videoUrl: z.string().url(),
   country:  z.string().length(2),
   language: z.string().min(2).max(10),

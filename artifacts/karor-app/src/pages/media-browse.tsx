@@ -1,7 +1,7 @@
 /**
  * Global Stream — Media Library Browser
  *
- * Category tabs: All · Movies · Dramas · Short Clips
+ * Category tabs: All · Movies · Dramas · Short Clips · Live
  * Filters:       Country (195 countries) · Language (auto-detected from country)
  * Search:        Title text search
  * Player:        YouTube URLs → /watch page; direct video URLs → inline modal
@@ -9,7 +9,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Film, Tv, PlaySquare, Search, Globe, ChevronDown,
+  Film, Tv, PlaySquare, Radio, Search, Globe, ChevronDown,
   Play, X, SlidersHorizontal, ChevronLeft, ChevronRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -25,7 +25,7 @@ const api  = (p: string) => `${BASE}/api${p}`;
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface MediaItem {
-  id: number; title: string; type: "movie" | "drama" | "clip";
+  id: number; title: string; type: "movie" | "drama" | "clip" | "live";
   videoUrl: string; country: string; language: string;
   thumbnailUrl: string | null; description: string | null;
   year: number | null; durationSecs: number | null; createdAt: string;
@@ -34,7 +34,7 @@ interface BrowseResponse {
   items: MediaItem[]; total: number; page: number; pages: number;
 }
 
-type TabType = "all" | "movie" | "drama" | "clip";
+type TabType = "all" | "movie" | "drama" | "clip" | "live";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 function youtubeId(url: string): string | null {
@@ -42,22 +42,30 @@ function youtubeId(url: string): string | null {
   return m?.[1] ?? null;
 }
 function ytThumb(id: string) { return `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; }
-function fmtDur(s: number) { const m = Math.floor(s / 60); return `${m}:${(s % 60).toString().padStart(2, "0")}`; }
+function fmtDur(s: number) {
+  if (s === 0) return "LIVE";
+  const m = Math.floor(s / 60);
+  return `${m}:${(s % 60).toString().padStart(2, "0")}`;
+}
 
-const TYPE_LABELS: Record<TabType, string> = { all: "All", movie: "Movies", drama: "Dramas", clip: "Short Clips" };
+const TYPE_LABELS: Record<TabType, string> = {
+  all:"All", movie:"Movies", drama:"Dramas", clip:"Short Clips", live:"Live",
+};
 const TYPE_ICONS: Record<TabType, React.ReactNode> = {
   all:   <Globe className="w-4 h-4" />,
   movie: <Film className="w-4 h-4" />,
   drama: <Tv className="w-4 h-4" />,
   clip:  <PlaySquare className="w-4 h-4" />,
+  live:  <Radio className="w-4 h-4" />,
 };
 const TYPE_BADGE: Record<string, string> = {
   movie: "bg-blue-500/20 text-blue-300 border border-blue-500/20",
   drama: "bg-purple-500/20 text-purple-300 border border-purple-500/20",
   clip:  "bg-emerald-500/20 text-emerald-300 border border-emerald-500/20",
+  live:  "bg-red-500/20 text-red-300 border border-red-500/20",
 };
 
-// ── Video modal (for non-YouTube direct URLs) ─────────────────────────────────
+// ── Video modal for direct (non-YouTube) URLs ─────────────────────────────────
 function VideoModal({ item, onClose }: { item: MediaItem; onClose: () => void }) {
   const ytId = youtubeId(item.videoUrl);
   return (
@@ -70,16 +78,15 @@ function VideoModal({ item, onClose }: { item: MediaItem; onClose: () => void })
         initial={{ scale: 0.92, y: 16 }} animate={{ scale: 1, y: 0 }}
         className="w-full max-w-3xl" onClick={e => e.stopPropagation()}
       >
-        <div className="relative w-full bg-black rounded-2xl overflow-hidden shadow-2xl" style={{ paddingTop: "56.25%" }}>
+        <div className="relative w-full bg-black rounded-2xl overflow-hidden shadow-2xl"
+          style={{ paddingTop: "56.25%" }}>
           {ytId ? (
-            <iframe
-              className="absolute inset-0 w-full h-full"
+            <iframe className="absolute inset-0 w-full h-full"
               src={`https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1`}
-              allow="autoplay; fullscreen" allowFullScreen title={item.title}
-            />
+              allow="autoplay; fullscreen" allowFullScreen title={item.title}/>
           ) : (
             <video className="absolute inset-0 w-full h-full" controls autoPlay>
-              <source src={item.videoUrl} />
+              <source src={item.videoUrl}/>
             </video>
           )}
         </div>
@@ -87,23 +94,21 @@ function VideoModal({ item, onClose }: { item: MediaItem; onClose: () => void })
           <div className="flex-1 min-w-0">
             <p className="text-white font-bold text-lg leading-tight">{item.title}</p>
             <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-              <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", TYPE_BADGE[item.type] ?? "bg-white/10 text-white/60")}>
+              <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium",
+                TYPE_BADGE[item.type] ?? "bg-white/10 text-white/60")}>
                 {TYPE_LABELS[item.type as TabType]}
               </span>
               <span className="text-white/40 text-xs">{flagEmoji(item.country)} {item.country}</span>
               <span className="text-white/40 text-xs">{getLangName(item.language)}</span>
               {item.year && <span className="text-white/30 text-xs">{item.year}</span>}
-              {item.durationSecs && <span className="text-white/30 text-xs">{fmtDur(item.durationSecs)}</span>}
             </div>
             {item.description && (
               <p className="text-white/45 text-sm mt-2 line-clamp-2">{item.description}</p>
             )}
           </div>
-          <button
-            onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center flex-shrink-0 transition-colors"
-          >
-            <X className="w-4 h-4 text-white" />
+          <button onClick={onClose}
+            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center flex-shrink-0 transition-colors">
+            <X className="w-4 h-4 text-white"/>
           </button>
         </div>
       </motion.div>
@@ -115,6 +120,7 @@ function VideoModal({ item, onClose }: { item: MediaItem; onClose: () => void })
 function MediaCard({ item, onClick }: { item: MediaItem; onClick: () => void }) {
   const ytId  = youtubeId(item.videoUrl);
   const thumb = item.thumbnailUrl ?? (ytId ? ytThumb(ytId) : null);
+  const isLive = item.type === "live";
 
   return (
     <motion.div
@@ -125,31 +131,28 @@ function MediaCard({ item, onClick }: { item: MediaItem; onClick: () => void }) 
     >
       <div className="relative w-full bg-white/5" style={{ paddingTop: "56.25%" }}>
         {thumb ? (
-          <img
-            src={thumb} alt={item.title} loading="lazy"
-            className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-          />
+          <img src={thumb} alt={item.title} loading="lazy"
+            className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"/>
         ) : (
           <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-white/5 to-transparent">
             {TYPE_ICONS[item.type as TabType]}
           </div>
         )}
-        {/* Gradient overlay */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent"/>
         {/* Play button */}
         <div className="absolute inset-0 flex items-center justify-center">
           <div className="w-11 h-11 rounded-full bg-white/90 flex items-center justify-center opacity-0 group-hover:opacity-100 scale-75 group-hover:scale-100 transition-all shadow-lg">
-            <Play className="w-5 h-5 text-black ml-0.5" fill="currentColor" />
+            <Play className="w-5 h-5 text-black ml-0.5" fill="currentColor"/>
           </div>
         </div>
-        {/* Type badge */}
-        <div className="absolute top-2 left-2">
-          <span className={cn("text-[10px] px-1.5 py-0.5 rounded-full font-semibold", TYPE_BADGE[item.type] ?? "bg-white/10 text-white/60")}>
-            {TYPE_LABELS[item.type as TabType]}
+        {/* Badges */}
+        <div className="absolute top-2 left-2 flex items-center gap-1.5">
+          <span className={cn("text-[10px] px-1.5 py-0.5 rounded-full font-semibold",
+            TYPE_BADGE[item.type] ?? "bg-white/10 text-white/60")}>
+            {isLive ? "🔴 LIVE" : TYPE_LABELS[item.type as TabType]}
           </span>
         </div>
-        {/* Duration */}
-        {item.durationSecs && (
+        {item.durationSecs != null && (
           <div className="absolute bottom-2 right-2 text-[10px] text-white bg-black/75 px-1.5 py-0.5 rounded-md">
             {fmtDur(item.durationSecs)}
           </div>
@@ -167,14 +170,16 @@ function MediaCard({ item, onClick }: { item: MediaItem; onClick: () => void }) 
   );
 }
 
-// ── Country selector dropdown ─────────────────────────────────────────────────
+// ── Country selector ──────────────────────────────────────────────────────────
 function CountrySelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [open,   setOpen]   = useState(false);
   const [search, setSearch] = useState("");
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const fn = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const fn = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
     document.addEventListener("mousedown", fn);
     return () => document.removeEventListener("mousedown", fn);
   }, []);
@@ -193,41 +198,36 @@ function CountrySelect({ value, onChange }: { value: string; onChange: (v: strin
         onClick={() => setOpen(v => !v)}
         className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white/65 text-sm hover:border-white/20 transition-colors min-w-[148px]"
       >
-        <Globe className="w-3.5 h-3.5 text-white/30 flex-shrink-0" />
-        <span className="flex-1 text-left truncate text-sm">
+        <Globe className="w-3.5 h-3.5 text-white/30 flex-shrink-0"/>
+        <span className="flex-1 text-left truncate">
           {selected ? `${selected.flag} ${selected.name}` : "All Countries"}
         </span>
-        <ChevronDown className={cn("w-3.5 h-3.5 text-white/30 flex-shrink-0 transition-transform", open && "rotate-180")} />
+        <ChevronDown className={cn("w-3.5 h-3.5 text-white/30 flex-shrink-0 transition-transform",
+          open && "rotate-180")}/>
       </button>
-
       <AnimatePresence>
         {open && (
           <motion.div
-            initial={{ opacity: 0, y: 4, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 4, scale: 0.97 }}
+            initial={{ opacity:0, y:4, scale:0.97 }}
+            animate={{ opacity:1, y:0, scale:1 }}
+            exit={{ opacity:0, y:4, scale:0.97 }}
             className="absolute top-full mt-1.5 left-0 z-40 w-64 bg-[#13131f] border border-white/12 rounded-2xl shadow-2xl overflow-hidden"
           >
             <div className="p-2 border-b border-white/8">
-              <input
-                autoFocus value={search} onChange={e => setSearch(e.target.value)}
+              <input autoFocus value={search} onChange={e => setSearch(e.target.value)}
                 placeholder="Search country…"
-                className="w-full px-3 py-2 bg-white/5 rounded-xl text-white text-sm placeholder:text-white/25 focus:outline-none border border-white/8 focus:border-purple-500/40"
-              />
+                className="w-full px-3 py-2 bg-white/5 rounded-xl text-white text-sm placeholder:text-white/25 focus:outline-none border border-white/8 focus:border-purple-500/40"/>
             </div>
             <div className="max-h-64 overflow-y-auto">
-              <button
-                onClick={() => { onChange(""); setOpen(false); setSearch(""); }}
+              <button onClick={() => { onChange(""); setOpen(false); setSearch(""); }}
                 className={cn("w-full text-left px-3 py-2.5 text-sm hover:bg-white/6 transition-colors",
-                  !value ? "text-white bg-white/5" : "text-white/50")}
-              >
+                  !value ? "text-white bg-white/5" : "text-white/50")}>
                 🌐 All Countries
               </button>
               {filtered.map(c => (
-                <button
-                  key={c.code}
-                  onClick={() => { onChange(c.code); setOpen(false); setSearch(""); }}
+                <button key={c.code} onClick={() => { onChange(c.code); setOpen(false); setSearch(""); }}
                   className={cn("w-full text-left px-3 py-2.5 text-sm hover:bg-white/6 transition-colors flex items-center gap-2",
-                    value === c.code ? "text-white bg-white/8" : "text-white/55")}
-                >
+                    value === c.code ? "text-white bg-white/8" : "text-white/55")}>
                   <span className="text-base">{c.flag}</span>
                   <span className="truncate flex-1">{c.name}</span>
                   <span className="text-white/20 text-[10px]">{c.code}</span>
@@ -255,7 +255,6 @@ export default function MediaBrowsePage() {
   const [selected,        setSelected]        = useState<MediaItem | null>(null);
   const [showFilters,     setShowFilters]     = useState(false);
 
-  // Auto-set language when country changes
   useEffect(() => {
     if (country) setLanguage(getLangForCountry(country));
     else         setLanguage("");
@@ -272,73 +271,74 @@ export default function MediaBrowsePage() {
       const res  = await fetch(api(`/media?${params.toString()}`));
       const json = await res.json() as BrowseResponse;
       setData(json);
-    } catch { /* network error — silently hold previous data */ }
+    } catch { /* hold previous data */ }
     finally  { setLoading(false); }
   }, [activeTab, country, language, searchQ, page]);
 
   useEffect(() => { void fetchData(); }, [fetchData]);
   useEffect(() => { setPage(1); }, [activeTab, country, language, searchQ]);
 
+  // Auto-refresh live tab every 60s
+  useEffect(() => {
+    if (activeTab !== "live") return;
+    const iv = setInterval(() => void fetchData(), 60_000);
+    return () => clearInterval(iv);
+  }, [activeTab, fetchData]);
+
   const handleSearch = (e: React.FormEvent) => { e.preventDefault(); setSearchQ(searchInput); };
   const clearFilters = () => { setCountry(""); setLanguage(""); setSearchQ(""); setSearchInput(""); };
   const hasFilters   = !!(country || language || searchQ);
 
-  const TABS: TabType[] = ["all", "movie", "drama", "clip"];
+  const TABS: TabType[] = ["all", "movie", "drama", "clip", "live"];
 
   return (
     <div className="min-h-screen pb-28 bg-[#07070f]">
-      <Header />
+      <Header/>
 
-      {/* ── Hero header ───────────────────────────────────────────────── */}
       <div className="px-4 pt-5 pb-0">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h1 className="text-2xl font-black text-white tracking-tight">Global Stream</h1>
-            <p className="text-white/30 text-sm mt-0.5">Movies · Dramas · Clips from 195 countries</p>
+            <p className="text-white/30 text-sm mt-0.5">Movies · Dramas · Clips · Live from 195 countries</p>
           </div>
           <button
             onClick={() => setShowFilters(v => !v)}
             className={cn(
               "flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-sm font-medium transition-all",
               showFilters
-                ? "bg-purple-600/80 border-purple-500/50 text-white shadow-lg shadow-purple-500/10"
+                ? "bg-purple-600/80 border-purple-500/50 text-white"
                 : "bg-white/5 border-white/10 text-white/50 hover:border-white/20"
             )}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            Filters {hasFilters && <span className="ml-0.5 w-1.5 h-1.5 rounded-full bg-purple-400 inline-block" />}
+            <SlidersHorizontal className="w-3.5 h-3.5"/>
+            Filters
+            {hasFilters && <span className="w-1.5 h-1.5 rounded-full bg-purple-400 inline-block"/>}
           </button>
         </div>
 
-        {/* Search bar */}
+        {/* Search */}
         <form onSubmit={handleSearch} className="relative mb-4">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/25" />
-          <input
-            value={searchInput} onChange={e => setSearchInput(e.target.value)}
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/25"/>
+          <input value={searchInput} onChange={e => setSearchInput(e.target.value)}
             placeholder="Search movies, dramas, clips…"
-            className="w-full pl-10 pr-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/25 focus:outline-none focus:border-purple-500/40 transition-colors"
-          />
+            className="w-full pl-10 pr-10 py-3 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/25 focus:outline-none focus:border-purple-500/40 transition-colors"/>
           {searchInput && (
             <button type="button" onClick={() => { setSearchInput(""); setSearchQ(""); }}
               className="absolute right-3 top-1/2 -translate-y-1/2">
-              <X className="w-4 h-4 text-white/25 hover:text-white/50 transition-colors" />
+              <X className="w-4 h-4 text-white/25 hover:text-white/50 transition-colors"/>
             </button>
           )}
         </form>
 
-        {/* Expandable filters */}
+        {/* Filters */}
         <AnimatePresence>
           {showFilters && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }}
-              className="overflow-hidden"
-            >
+            <motion.div initial={{ height:0, opacity:0 }} animate={{ height:"auto", opacity:1 }} exit={{ height:0, opacity:0 }}
+              className="overflow-hidden">
               <div className="flex flex-wrap gap-2 mb-4">
-                <CountrySelect value={country} onChange={setCountry} />
-                <select
-                  value={language} onChange={e => setLanguage(e.target.value)}
-                  className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white/65 text-sm focus:outline-none focus:border-purple-500/40 appearance-none"
-                >
+                <CountrySelect value={country} onChange={setCountry}/>
+                <select value={language} onChange={e => setLanguage(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white/65 text-sm focus:outline-none focus:border-purple-500/40 appearance-none">
                   <option value="">All Languages</option>
                   {LANGUAGE_OPTIONS.map(l => (
                     <option key={l.code} value={l.code}>{l.name}</option>
@@ -347,7 +347,7 @@ export default function MediaBrowsePage() {
                 {hasFilters && (
                   <button onClick={clearFilters}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-500/12 border border-red-500/20 text-red-300 text-sm hover:bg-red-500/20 transition-colors">
-                    <X className="w-3.5 h-3.5" /> Clear all
+                    <X className="w-3.5 h-3.5"/> Clear all
                   </button>
                 )}
               </div>
@@ -358,31 +358,34 @@ export default function MediaBrowsePage() {
         {/* Category tabs */}
         <div className="flex gap-2 overflow-x-auto pb-4 scrollbar-none">
           {TABS.map(tab => (
-            <button
-              key={tab} onClick={() => setActiveTab(tab)}
+            <button key={tab} onClick={() => setActiveTab(tab)}
               className={cn(
                 "flex items-center gap-1.5 px-4 py-2.5 rounded-full text-sm font-semibold whitespace-nowrap transition-all flex-shrink-0",
                 activeTab === tab
-                  ? "bg-purple-600 text-white shadow-lg shadow-purple-500/20"
+                  ? tab === "live"
+                    ? "bg-red-600 text-white shadow-lg shadow-red-500/20"
+                    : "bg-purple-600 text-white shadow-lg shadow-purple-500/20"
                   : "bg-white/5 text-white/45 hover:text-white/70 hover:bg-white/8"
+              )}>
+              {tab === "live" && activeTab === "live" && (
+                <span className="w-2 h-2 rounded-full bg-red-300 animate-pulse flex-shrink-0"/>
               )}
-            >
               {TYPE_ICONS[tab]} {TYPE_LABELS[tab]}
             </button>
           ))}
         </div>
       </div>
 
-      {/* ── Content ───────────────────────────────────────────────────── */}
+      {/* Content */}
       <div className="px-4">
         {loading ? (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="rounded-2xl bg-white/[0.03] border border-white/8 overflow-hidden animate-pulse">
-                <div className="bg-white/5" style={{ paddingTop: "56.25%" }} />
+                <div className="bg-white/5" style={{ paddingTop:"56.25%" }}/>
                 <div className="p-3 space-y-2">
-                  <div className="h-4 bg-white/8 rounded-lg w-3/4" />
-                  <div className="h-3 bg-white/5 rounded-lg w-1/2" />
+                  <div className="h-4 bg-white/8 rounded-lg w-3/4"/>
+                  <div className="h-3 bg-white/5 rounded-lg w-1/2"/>
                 </div>
               </div>
             ))}
@@ -390,14 +393,20 @@ export default function MediaBrowsePage() {
         ) : !data || data.items.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-28 gap-4 text-center">
             <div className="w-20 h-20 rounded-2xl bg-white/5 flex items-center justify-center">
-              <Film className="w-9 h-9 text-white/15" />
+              {activeTab === "live"
+                ? <Radio className="w-9 h-9 text-red-400/30"/>
+                : <Film className="w-9 h-9 text-white/15"/>}
             </div>
             <div>
-              <p className="text-lg font-semibold text-white/30">No content found</p>
+              <p className="text-lg font-semibold text-white/30">
+                {activeTab === "live" ? "No live matches right now" : "No content found"}
+              </p>
               <p className="text-sm text-white/20 mt-1 max-w-xs">
                 {hasFilters
                   ? "Try adjusting your filters."
-                  : "Add media from the Admin panel to see it here."}
+                  : activeTab === "live"
+                  ? "The Live Bot will add matches automatically every 30 minutes."
+                  : "Content bots are populating this section automatically."}
               </p>
             </div>
           </div>
@@ -409,35 +418,37 @@ export default function MediaBrowsePage() {
                 {country  && <span> · {flagEmoji(country)}</span>}
                 {language && <span> · {getLangName(language)}</span>}
               </p>
+              {activeTab === "live" && (
+                <span className="flex items-center gap-1.5 text-red-400 text-xs">
+                  <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse"/>
+                  Auto-refreshes every 60s
+                </span>
+              )}
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
               {data.items.map((item, i) => (
-                <motion.div key={item.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.04 }}>
+                <motion.div key={item.id} initial={{ opacity:0 }} animate={{ opacity:1 }}
+                  transition={{ delay: i * 0.04 }}>
                   <MediaCard item={item} onClick={() => {
                     const ytId = youtubeId(item.videoUrl);
                     if (ytId) navigate(`/watch?v=${ytId}`);
                     else      setSelected(item);
-                  }} />
+                  }}/>
                 </motion.div>
               ))}
             </div>
 
-            {/* Pagination */}
             {data.pages > 1 && (
               <div className="flex items-center justify-center gap-3 mt-10">
-                <button
-                  onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
-                  className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center disabled:opacity-25 hover:bg-white/10 transition-colors"
-                >
-                  <ChevronLeft className="w-4 h-4 text-white" />
+                <button onClick={() => setPage(p => Math.max(1, p-1))} disabled={page===1}
+                  className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center disabled:opacity-25 hover:bg-white/10 transition-colors">
+                  <ChevronLeft className="w-4 h-4 text-white"/>
                 </button>
                 <span className="text-white/35 text-sm">Page {page} of {data.pages}</span>
-                <button
-                  onClick={() => setPage(p => Math.min(data.pages, p + 1))} disabled={page === data.pages}
-                  className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center disabled:opacity-25 hover:bg-white/10 transition-colors"
-                >
-                  <ChevronRight className="w-4 h-4 text-white" />
+                <button onClick={() => setPage(p => Math.min(data.pages, p+1))} disabled={page===data.pages}
+                  className="w-9 h-9 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center disabled:opacity-25 hover:bg-white/10 transition-colors">
+                  <ChevronRight className="w-4 h-4 text-white"/>
                 </button>
               </div>
             )}
@@ -445,12 +456,11 @@ export default function MediaBrowsePage() {
         )}
       </div>
 
-      {/* Video modal for direct (non-YouTube) URLs */}
       <AnimatePresence>
-        {selected && <VideoModal item={selected} onClose={() => setSelected(null)} />}
+        {selected && <VideoModal item={selected} onClose={() => setSelected(null)}/>}
       </AnimatePresence>
 
-      <BottomNav />
+      <BottomNav/>
     </div>
   );
 }
