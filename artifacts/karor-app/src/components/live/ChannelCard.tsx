@@ -1,30 +1,20 @@
 /**
  * ChannelCard — displays a single live TV channel in the grid.
- * Shows thumbnail (from ytimg.com CDN), name, category badge, country, and LIVE indicator.
+ * Shows thumbnail (from ytimg.com CDN), name, category badge, country flag, and LIVE indicator.
+ * Country flags auto-generated from ISO 3166-1 alpha-2 via Unicode Regional Indicators
+ * — covers all 195 countries with zero hardcoded map.
  */
 import { useState } from "react";
 import { Link } from "wouter";
 import { Shield, Wifi } from "lucide-react";
 import type { LiveChannel } from "@/lib/live-channels";
 import { getCategoryMeta, isChannelAllowed } from "@/lib/live-channels";
+import { getCountryFlag, getCountryName } from "@/lib/country-flags";
 import { cn } from "@/lib/utils";
 
 interface ChannelCardProps {
   channel: LiveChannel;
   userCountry: string;
-}
-
-const COUNTRY_FLAGS: Record<string, string> = {
-  SA: "🇸🇦", AE: "🇦🇪", QA: "🇶🇦", EG: "🇪🇬", PK: "🇵🇰", IN: "🇮🇳",
-  BD: "🇧🇩", GB: "🇬🇧", US: "🇺🇸", FR: "🇫🇷", DE: "🇩🇪", TR: "🇹🇷",
-  RU: "🇷🇺", CN: "🇨🇳", JP: "🇯🇵", KR: "🇰🇷", NL: "🇳🇱", CH: "🇨🇭",
-  AU: "🇦🇺", CA: "🇨🇦", BR: "🇧🇷", MX: "🇲🇽", PH: "🇵🇭", ID: "🇮🇩",
-  MY: "🇲🇾", TH: "🇹🇭", NG: "🇳🇬", ZA: "🇿🇦", KE: "🇰🇪", ET: "🇪🇹",
-  IQ: "🇮🇶", JO: "🇯🇴", KW: "🇰🇼", MA: "🇲🇦", DZ: "🇩🇿", TN: "🇹🇳",
-};
-
-function getFlag(code: string): string {
-  return COUNTRY_FLAGS[code] ?? "🌐";
 }
 
 export function ChannelCard({ channel, userCountry }: ChannelCardProps) {
@@ -33,6 +23,9 @@ export function ChannelCard({ channel, userCountry }: ChannelCardProps) {
   const meta = getCategoryMeta(channel.category);
   const thumb = `https://i.ytimg.com/vi/${channel.youtubeId}/mqdefault.jpg`;
   const isHolySite = channel.category === "holy-sites";
+
+  const flag = getCountryFlag(channel.countryCode);
+  const countryName = getCountryName(channel.countryCode);
 
   return (
     <Link
@@ -49,7 +42,7 @@ export function ChannelCard({ channel, userCountry }: ChannelCardProps) {
       onClick={!allowed ? (e) => e.preventDefault() : undefined}
       data-testid={`channel-card-${channel.id}`}
     >
-      {/* Thumbnail */}
+      {/* ── Thumbnail ──────────────────────────────────────────────────── */}
       <div className="relative aspect-video overflow-hidden bg-zinc-900">
         {!imgError ? (
           <img
@@ -60,7 +53,6 @@ export function ChannelCard({ channel, userCountry }: ChannelCardProps) {
             onError={() => setImgError(true)}
           />
         ) : (
-          /* Letter avatar fallback */
           <div className={cn(
             "w-full h-full flex items-center justify-center text-4xl font-bold",
             meta.bgColor, meta.color
@@ -70,7 +62,7 @@ export function ChannelCard({ channel, userCountry }: ChannelCardProps) {
         )}
 
         {/* LIVE badge */}
-        {channel.isHD && !allowed ? null : (
+        {allowed && (
           <div className="absolute top-2 left-2 flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-bold uppercase tracking-wider shadow-lg">
             <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
             Live
@@ -92,6 +84,15 @@ export function ChannelCard({ channel, userCountry }: ChannelCardProps) {
           </div>
         )}
 
+        {/* Country flag chip — bottom-left over thumbnail */}
+        <div
+          className="absolute bottom-2 left-2 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/70 text-[11px] text-white/70"
+          title={countryName}
+        >
+          <span className="text-sm leading-none">{flag}</span>
+          <span className="font-medium">{channel.countryCode}</span>
+        </div>
+
         {/* Blocked overlay */}
         {!allowed && (
           <div className="absolute inset-0 bg-black/60 flex items-center justify-center gap-1.5">
@@ -100,13 +101,13 @@ export function ChannelCard({ channel, userCountry }: ChannelCardProps) {
           </div>
         )}
 
-        {/* Holy sites gradient glow */}
+        {/* Holy sites golden glow */}
         {isHolySite && allowed && (
           <div className="absolute inset-0 bg-gradient-to-t from-yellow-900/40 via-transparent to-transparent pointer-events-none" />
         )}
       </div>
 
-      {/* Info */}
+      {/* ── Info ────────────────────────────────────────────────────────── */}
       <div className="p-3">
         <div className="flex items-start justify-between gap-2 mb-1.5">
           <h3 className={cn(
@@ -115,20 +116,30 @@ export function ChannelCard({ channel, userCountry }: ChannelCardProps) {
           )}>
             {channel.name}
           </h3>
-          <span className="text-base flex-shrink-0 mt-px">{getFlag(channel.countryCode)}</span>
+          {/* Large flag in header alongside channel name */}
+          <span
+            className="text-xl flex-shrink-0 mt-px leading-none"
+            title={countryName}
+            aria-label={countryName}
+          >
+            {flag}
+          </span>
         </div>
 
         <p className="text-[11px] text-white/40 line-clamp-2 leading-relaxed mb-2.5">
           {channel.description}
         </p>
 
-        {/* Category badge */}
-        <span className={cn(
-          "inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full",
-          meta.bgColor, meta.color
-        )}>
-          {meta.emoji} {meta.label}
-        </span>
+        {/* Category badge + country name */}
+        <div className="flex items-center justify-between gap-2">
+          <span className={cn(
+            "inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full",
+            meta.bgColor, meta.color
+          )}>
+            {meta.emoji} {meta.label}
+          </span>
+          <span className="text-[10px] text-white/25 truncate">{countryName}</span>
+        </div>
       </div>
     </Link>
   );

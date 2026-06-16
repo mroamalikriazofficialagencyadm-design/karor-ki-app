@@ -1,17 +1,32 @@
 /**
- * YouTubePlayer — enhanced YouTube iFrame player with:
- *  - YouTube IFrame Player API integration for quality control
- *  - Adaptive Bitrate (ABR): auto-detects bandwidth on mount
- *  - Manual quality selector (settings gear)
- *  - Smart TV / 4K / mobile responsive scaling
- *  - Transparent click-guard overlay (policy: no click-through to YouTube UI)
+ * YouTubePlayer — 100% in-app retention player.
+ *
+ * Key architecture:
+ *  z-0  → YouTube iFrame (created by YT.Player API, `controls=0`)
+ *  z-10 → Click-guard (transparent, pointer-events:auto) — absorbs ALL clicks,
+ *          no click can reach YouTube's "Watch on YouTube" / end-card links
+ *  z-20 → PlayerOverlay (custom Play/Pause, Progress, Buffer spinner, Quality selector)
+ *          container pointer-events:none, individual controls pointer-events:auto
+ *
+ * YouTube embed params:
+ *  controls=0          hide native YouTube controls
+ *  rel=0               no related videos from other channels
+ *  modestbranding=1    minimal YouTube wordmark
+ *  showinfo=0          no video title bar
+ *  iv_load_policy=3    hide annotations
+ *  disablekb=1         disable YouTube keyboard shortcuts
+ *  fs=0                disable YouTube's own fullscreen button
+ *  playsinline=1       inline play on iOS (no system player)
+ *  origin=<host>       locked to our domain
  */
-import { useEffect, useRef, useState, useCallback, useId } from "react";
-import { QualitySelector } from "./QualitySelector";
+import {
+  useEffect, useRef, useState, useCallback, useId,
+} from "react";
+import { PlayerOverlay, type YTPlayerFull } from "./PlayerOverlay";
 import { detectBandwidth, type StreamQuality, type BandwidthResult } from "@/lib/bandwidth";
 import { cn } from "@/lib/utils";
 
-// ── YouTube IFrame API loader (singleton) ─────────────────────────────────
+// ── YouTube IFrame API singleton loader ───────────────────────────────────────
 let ytApiReady = false;
 let ytApiLoading = false;
 const ytReadyCallbacks: Array<() => void> = [];
@@ -21,7 +36,6 @@ function loadYouTubeApi(onReady: () => void) {
   ytReadyCallbacks.push(onReady);
   if (ytApiLoading) return;
   ytApiLoading = true;
-
   const prev = (window as any).onYouTubeIframeAPIReady;
   (window as any).onYouTubeIframeAPIReady = () => {
     ytApiReady = true;
@@ -30,25 +44,16 @@ function loadYouTubeApi(onReady: () => void) {
     ytReadyCallbacks.length = 0;
     if (prev) prev();
   };
-
-  const script = document.createElement("script");
-  script.src = "https://www.youtube.com/iframe_api";
-  script.async = true;
-  document.head.appendChild(script);
-}
-
-// ── Types ─────────────────────────────────────────────────────────────────
-interface YTPlayer {
-  setPlaybackQuality(quality: string): void;
-  getPlaybackQuality(): string;
-  getAvailableQualityLevels(): string[];
-  destroy(): void;
+  const s = document.createElement("script");
+  s.src = "https://www.youtube.com/iframe_api";
+  s.async = true;
+  document.head.appendChild(s);
 }
 
 declare global {
   interface Window {
     YT: {
-      Player: new (el: HTMLElement | string, opts: object) => YTPlayer;
+      Player: new (el: HTMLElement | string, opts: object) => YTPlayerFull;
       PlayerState: Record<string, number>;
     };
   }
@@ -56,120 +61,122 @@ declare global {
 
 interface YouTubePlayerProps {
   videoId: string;
-  /** Whether the pre-roll ad has finished (delay iFrame load until ad is done) */
   adDone?: boolean;
   className?: string;
 }
 
 export function YouTubePlayer({ videoId, adDone = true, className }: YouTubePlayerProps) {
-  const uid = useId().replace(/:/g, "");
+  const uid       = useId().replace(/:/g, "");
   const containerId = `yt-player-${uid}`;
-  const playerRef = useRef<YTPlayer | null>(null);
-  const [quality, setQuality] = useState<StreamQuality>("auto");
-  const [bandwidth, setBandwidth] = useState<BandwidthResult | null>(null);
-  const [isDetecting, setIsDetecting] = useState(false);
-  const [apiReady, setApiReady] = useState(false);
-  const [availableQualities, setAvailableQualities] = useState<string[]>([]);
+  const playerRef = useRef<YTPlayerFull | null>(null);
 
-  // ── Load YouTube IFrame API ─────────────────────────────────────────────
-  useEffect(() => {
-    loadYouTubeApi(() => setApiReady(true));
-  }, []);
+  const [quality,      setQuality]      = useState<StreamQuality>("auto");
+  const [bandwidth,    setBandwidth]    = useState<BandwidthResult | null>(null);
+  const [isDetecting,  setIsDetecting]  = useState(false);
+  const [apiReady,     setApiReady]     = useState(false);
+  const [playerReady,  setPlayerReady]  = useState(false);
 
-  // ── Detect bandwidth on mount ───────────────────────────────────────────
+  // ── Load YouTube IFrame API ───────────────────────────────────────────────
+  useEffect(() => { loadYouTubeApi(() => setApiReady(true)); }, []);
+
+  // ── Detect bandwidth ──────────────────────────────────────────────────────
   useEffect(() => {
     if (!adDone) return;
     setIsDetecting(true);
-    detectBandwidth().then((result) => {
-      setBandwidth(result);
-      setQuality("auto"); // let YouTube decide; we store the hint
+    detectBandwidth().then((r) => {
+      setBandwidth(r);
+      setQuality("auto");
       setIsDetecting(false);
     });
   }, [adDone, videoId]);
 
-  // ── Create / recreate YT.Player when API is ready and adDone ───────────
+  // ── Create / destroy YT.Player ────────────────────────────────────────────
   useEffect(() => {
     if (!apiReady || !adDone) return;
 
-    let player: YTPlayer | null = null;
+    setPlayerReady(false);
+    let player: YTPlayerFull | null = null;
 
-    const initPlayer = () => {
+    const init = () => {
       player = new window.YT.Player(containerId, {
         videoId,
         playerVars: {
-          autoplay: 1,
-          controls: 0,
-          rel: 0,
-          modestbranding: 1,
-          showinfo: 0,
-          iv_load_policy: 3,
-          fs: 1,
-          playsinline: 1,
+          autoplay:       1,
+          controls:       0,   // hide ALL native YouTube UI
+          rel:            0,   // no recommendations to other channels
+          modestbranding: 1,   // no YouTube logo
+          showinfo:       0,   // no title bar
+          iv_load_policy: 3,   // no annotations
+          disablekb:      1,   // our keyboard handling only
+          fs:             0,   // no YouTube fullscreen button
+          playsinline:    1,   // inline on iOS
+          origin:         window.location.origin,
         },
         events: {
-          onReady: (e: { target: YTPlayer }) => {
+          onReady: (e: { target: YTPlayerFull }) => {
             playerRef.current = e.target;
-            const levels = e.target.getAvailableQualityLevels();
-            setAvailableQualities(levels);
-          },
-          onPlaybackQualityChange: (e: { data: string }) => {
-            // Reflect actual quality YouTube chose
-            if (quality === "auto") {
-              setBandwidth((prev) => prev ? { ...prev, autoLabel: labelForYtQuality(e.data) } : prev);
+            setPlayerReady(true);
+            // Apply initial quality hint from ABR
+            if (bandwidth && bandwidth.recommendedQuality !== "auto") {
+              try { e.target.setPlaybackQuality(bandwidth.recommendedQuality); } catch { /* ok */ }
             }
           },
+          onPlaybackQualityChange: (e: { data: string }) => {
+            if (quality === "auto") {
+              setBandwidth((prev) => prev ? { ...prev, autoLabel: ytQualityLabel(e.data) } : prev);
+            }
+          },
+          onError: () => { /* surface nothing — video unavailable handled by YT's own UI */ },
         },
       });
       playerRef.current = player;
     };
 
-    // Small delay so the DOM element is mounted
-    const t = setTimeout(initPlayer, 100);
-
+    const t = setTimeout(init, 80);
     return () => {
       clearTimeout(t);
-      try { player?.destroy(); } catch (_) { /* ignore */ }
+      setPlayerReady(false);
+      try { player?.destroy(); } catch { /* ok */ }
       playerRef.current = null;
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiReady, adDone, videoId]);
 
-  // ── Apply quality when user picks one ──────────────────────────────────
+  // ── Apply quality when user picks one ────────────────────────────────────
   const handleQualityChange = useCallback((q: StreamQuality) => {
     setQuality(q);
-    if (!playerRef.current) return;
-    if (q === "auto") {
-      // Reset to auto — YouTube will choose
-      playerRef.current.setPlaybackQuality("default");
-    } else {
-      playerRef.current.setPlaybackQuality(q);
-    }
+    const p = playerRef.current;
+    if (!p) return;
+    try {
+      p.setPlaybackQuality(q === "auto" ? "default" : q);
+    } catch { /* ok */ }
   }, []);
 
-  // ── Screen class for responsive scaling ────────────────────────────────
+  // ── Responsive device class ───────────────────────────────────────────────
   const screenW = typeof window !== "undefined" ? window.screen.width : 1280;
   const isTV = screenW >= 1920;
 
+  const bwLabel = bandwidth?.mbps != null
+    ? `${bandwidth.mbps.toFixed(1)} Mbps · ${isTV ? "TV" : screenW >= 1280 ? "Desktop" : "Mobile"}`
+    : undefined;
+
   return (
     <div
-      className={cn(
-        "relative w-full bg-black",
-        isTV && "shadow-[0_0_80px_rgba(0,0,0,0.9)]",
-        className
-      )}
+      className={cn("relative w-full bg-black select-none", isTV && "shadow-[0_0_80px_rgba(0,0,0,0.9)]", className)}
       data-testid="youtube-player-wrapper"
     >
-      {/* 16:9 aspect ratio container */}
+      {/* 16:9 aspect ratio box */}
       <div style={{ position: "relative", paddingBottom: "56.25%", height: 0 }}>
+
         {adDone ? (
-          /* YT.Player mounts here — we provide a div, not an iframe, so the API controls it */
+          /* YT.Player API mounts an iframe inside this div */
           <div
             id={containerId}
             style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%" }}
             data-testid="yt-player-mount"
           />
         ) : (
-          /* Placeholder while ad is running */
+          /* Placeholder while pre-roll ad plays */
           <div
             style={{ position: "absolute", inset: 0 }}
             className="bg-zinc-950 flex items-center justify-center"
@@ -178,48 +185,37 @@ export function YouTubePlayer({ videoId, adDone = true, className }: YouTubePlay
           </div>
         )}
 
-        {/* Click-guard: transparent div over the player prevents all click-throughs */}
+        {/* ─── z-10: Click-guard ───────────────────────────────────────────
+            pointer-events:auto + transparent background = absorbs every click,
+            so nothing in the YouTube iframe can ever fire (no "Watch on YouTube").
+            Our PlayerOverlay controls at z-20 sit above this and intercept first. */}
         <div
-          style={{ position: "absolute", inset: 0, zIndex: 10, background: "transparent" }}
+          style={{ position: "absolute", inset: 0, zIndex: 10, background: "transparent", cursor: "default" }}
           data-testid="overlay-clickguard"
         />
 
-        {/* Quality selector — rendered OUTSIDE the iframe, bottom-right of the player area */}
+        {/* ─── z-20: Custom overlay controls ──────────────────────────── */}
         {adDone && (
-          <div
-            style={{ position: "absolute", bottom: 12, right: 12, zIndex: 20 }}
-            data-testid="quality-selector-anchor"
-          >
-            <QualitySelector
-              currentQuality={quality}
-              autoLabel={bandwidth?.autoLabel ?? "HD"}
-              onQualityChange={handleQualityChange}
-              isDetecting={isDetecting}
-            />
-          </div>
-        )}
-
-        {/* Device + bandwidth info badge (bottom-left, dev/info) */}
-        {adDone && bandwidth && (
-          <div
-            style={{ position: "absolute", bottom: 12, left: 12, zIndex: 20 }}
-            className="px-2 py-1 rounded bg-black/60 border border-white/10 text-[10px] font-mono text-white/30 pointer-events-none"
-            data-testid="bandwidth-badge"
-          >
-            {bandwidth.mbps != null ? `${bandwidth.mbps.toFixed(1)} Mbps` : bandwidth.effectiveType ?? "—"}
-            {isTV ? " · TV" : screenW >= 1280 ? " · Desktop" : " · Mobile"}
-          </div>
+          <PlayerOverlay
+            playerRef={playerRef}
+            isPlayerReady={playerReady}
+            quality={quality}
+            autoLabel={bandwidth?.autoLabel ?? "HD"}
+            isDetecting={isDetecting}
+            onQualityChange={handleQualityChange}
+            bandwidthLabel={bwLabel}
+          />
         )}
       </div>
     </div>
   );
 }
 
-function labelForYtQuality(q: string): string {
-  const map: Record<string, string> = {
+function ytQualityLabel(q: string): string {
+  const m: Record<string, string> = {
     highres: "8K", hd2160: "4K", hd1440: "2K",
     hd1080: "1080p", hd720: "720p", large: "480p",
     medium: "360p", small: "240p", tiny: "144p",
   };
-  return map[q] ?? q;
+  return m[q] ?? q;
 }

@@ -8,6 +8,8 @@
  *  - Region-aware: fetches reels for the user's detected country
  *  - Fallback to mock data on API error (100% uptime)
  *  - AdMob video-switch interstitial wired via AdMobContext
+ *  - 100% in-app: click-guard blocks "Watch on YouTube" button
+ *  - Country flags auto-generated for all 195 countries
  */
 import {
   useState, useEffect, useRef, useCallback,
@@ -22,6 +24,7 @@ import {
 } from "@workspace/api-client-react";
 import type { VideoItem } from "@workspace/api-client-react";
 import { formatViewCount } from "@/lib/format";
+import { getCountryFlag, getCountryName } from "@/lib/country-flags";
 import {
   ChevronUp, ChevronDown, Heart, Share2,
   ArrowLeft, Loader2, Volume2, VolumeX,
@@ -30,7 +33,6 @@ import { cn } from "@/lib/utils";
 import { adMobManager } from "@/lib/admob";
 import { AdMobCountdown } from "@/components/video/AdMobCountdown";
 
-// How many reels to load per page
 const PAGE_SIZE = 12;
 
 export default function Reels() {
@@ -170,7 +172,7 @@ export default function Reels() {
         ))}
       </div>
 
-      {/* Nav arrows — centre edges */}
+      {/* Nav arrows */}
       {activeIndex > 0 && (
         <button
           onClick={() => scrollTo(activeIndex - 1)}
@@ -237,6 +239,36 @@ const ReelItem = forwardRef<HTMLDivElement, ReelItemProps>(
     const thumb = video.thumbnails.high ?? video.thumbnails.medium ?? video.thumbnails.default;
     const likeNum = video.likeCount ? parseInt(video.likeCount, 10) : null;
 
+    const flag = getCountryFlag(video.regionCode);
+    const countryName = getCountryName(video.regionCode);
+
+    // Maximally hidden YouTube iframe params:
+    //  controls=0       — no native YouTube controls bar
+    //  rel=0            — no recommendations from other channels
+    //  modestbranding=1 — no YouTube logo
+    //  showinfo=0       — no title overlay
+    //  iv_load_policy=3 — no annotations
+    //  disablekb=1      — disable YouTube keyboard shortcuts
+    //  fs=0             — no YouTube fullscreen button
+    //  playsinline=1    — inline on iOS
+    //  loop=1           — loop the short
+    const iframeSrc = [
+      `https://www.youtube.com/embed/${video.id}`,
+      `?autoplay=1`,
+      `&controls=0`,
+      `&rel=0`,
+      `&modestbranding=1`,
+      `&showinfo=0`,
+      `&iv_load_policy=3`,
+      `&disablekb=1`,
+      `&fs=0`,
+      `&loop=1`,
+      `&playlist=${video.id}`,
+      `&mute=${muted ? 1 : 0}`,
+      `&playsinline=1`,
+      `&origin=${encodeURIComponent(window.location.origin)}`,
+    ].join("");
+
     return (
       <div
         ref={ref}
@@ -260,18 +292,17 @@ const ReelItem = forwardRef<HTMLDivElement, ReelItemProps>(
           style={{ maxWidth: "min(100vw, calc(100vh * 9/16))" }}
         >
           {isActive ? (
-            /* Active reel: load the iframe */
+            /* Active reel: load the iframe with all YouTube UI hidden */
             <iframe
               key={`reel-${video.id}-active`}
-              src={`https://www.youtube.com/embed/${video.id}?autoplay=1&controls=0&rel=0&modestbranding=1&showinfo=0&iv_load_policy=3&loop=1&playlist=${video.id}&mute=${muted ? 1 : 0}&playsinline=1`}
+              src={iframeSrc}
               className="w-full h-full border-0"
-              allow="autoplay; encrypted-media; fullscreen"
-              allowFullScreen
+              allow="autoplay; encrypted-media"
               title={video.title}
               data-testid={`reel-iframe-${video.id}`}
             />
           ) : (
-            /* Inactive reel: show thumbnail only (no iframe = no background audio) */
+            /* Inactive reel: thumbnail only (no iframe = no background audio) */
             <div className="w-full h-full flex items-center justify-center">
               {thumb && (
                 <img
@@ -285,22 +316,41 @@ const ReelItem = forwardRef<HTMLDivElement, ReelItemProps>(
             </div>
           )}
 
-          {/* Click-guard overlay */}
-          <div className="absolute inset-0 z-10 bg-transparent pointer-events-none" />
+          {/* ── Click-guard ──────────────────────────────────────────────
+              pointer-events:auto + transparent bg blocks every click from
+              reaching the iframe. Prevents "Watch on YouTube" redirect.
+              Action buttons at z-20 sit above and remain interactive. */}
+          <div
+            className="absolute inset-0 z-10 bg-transparent"
+            style={{ pointerEvents: "auto" }}
+            data-testid="reel-clickguard"
+          />
 
           {/* Bottom info overlay */}
           <div className="absolute bottom-0 left-0 right-16 p-4 z-20 bg-gradient-to-t from-black/90 via-black/40 to-transparent pointer-events-none">
-            <p className="text-xs font-semibold text-white/60 mb-1">@{video.channelTitle}</p>
+            {/* Channel + country flag */}
+            <div className="flex items-center gap-1.5 mb-1">
+              <span className="text-base leading-none">{flag}</span>
+              <p className="text-xs font-semibold text-white/60">@{video.channelTitle}</p>
+            </div>
             <h3 className="text-sm font-bold text-white line-clamp-2 leading-snug mb-2">
               {video.title}
             </h3>
             <div className="flex items-center gap-3 text-[11px] text-white/40">
               {video.viewCount && <span>{formatViewCount(video.viewCount)} views</span>}
-              {video.regionCode && <span>· {video.regionCode}</span>}
+              {video.regionCode && (
+                <span
+                  className="flex items-center gap-1"
+                  title={countryName}
+                >
+                  <span className="text-xs">{flag}</span>
+                  <span>{countryName}</span>
+                </span>
+              )}
             </div>
           </div>
 
-          {/* Right action bar */}
+          {/* Right action bar — z-20 so they are above the click-guard */}
           <div className="absolute right-0 bottom-20 flex flex-col items-center gap-5 p-3 z-20">
             <button
               onClick={onLike}
@@ -331,6 +381,7 @@ const ReelItem = forwardRef<HTMLDivElement, ReelItemProps>(
               <span className="text-[10px] text-white/50 font-medium">Share</span>
             </button>
 
+            {/* In-app open — navigates within our app, never to YouTube.com */}
             <Link
               href={`/watch/${video.id}`}
               className="flex flex-col items-center gap-1"
