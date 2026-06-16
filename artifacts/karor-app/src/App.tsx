@@ -29,6 +29,7 @@ const Sports       = lazy(() => import("@/pages/sports"));
 const SportsWatch  = lazy(() => import("@/pages/sports-watch"));
 const FreeTV       = lazy(() => import("@/pages/free-tv"));
 const FreeMovies   = lazy(() => import("@/pages/free-movies"));
+const Shopping     = lazy(() => import("@/pages/shopping"));
 const NotFound     = lazy(() => import("@/pages/not-found"));
 
 // ── TanStack Query — optimised cache + GC settings ───────────────────────────
@@ -86,6 +87,7 @@ function Router() {
         <Route path="/sports/watch/:channelId" component={SportsWatch} />
         <Route path="/free-tv"               component={FreeTV} />
         <Route path="/free-movies"           component={FreeMovies} />
+        <Route path="/shopping"             component={Shopping} />
         <Route                               component={NotFound} />
       </Switch>
     </Suspense>
