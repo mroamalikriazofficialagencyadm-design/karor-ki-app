@@ -168,9 +168,6 @@ function MediaCard({ item, onClick }: { item: MediaItem; onClick: () => void }) 
           <span className="text-white/40 text-[11px]">{getLangName(item.language)}</span>
           {item.year && <span className="text-white/20 text-[11px]">· {item.year}</span>}
         </div>
-        <p className="text-purple-400/70 text-[10px] font-medium mt-1.5 tracking-wide">
-          Malik Riaz Godra
-        </p>
       </div>
     </motion.div>
   );
