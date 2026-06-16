@@ -10,11 +10,10 @@ import {
   getHealthCheckQueryKey
 } from "@workspace/api-client-react";
 import { Shell } from "@/components/layout/Shell";
-import { VideoCard } from "@/components/video/VideoCard";
 import { VideoGrid } from "@/components/video/VideoGrid";
+import { HeroBanner } from "@/components/home/HeroBanner";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Film, PlayCircle, Radio, TrendingUp, AlertTriangle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Film, PlayCircle, Radio, TrendingUp } from "lucide-react";
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState("trending");
@@ -72,25 +71,17 @@ export default function Home() {
     }
   );
 
-  const featuredVideo = trendingFeed?.items?.[0];
-  const gridVideos = trendingFeed?.items?.slice(1) || [];
+  const gridVideos = trendingFeed?.items || [];
 
   return (
     <Shell>
-      {/* Hero Section */}
-      <section className="relative w-full pt-6 pb-12 px-4 sm:px-6 lg:px-8 max-w-[2000px] mx-auto">
-        {featuredVideo ? (
-          <VideoCard video={featuredVideo} featured />
-        ) : isLoadingTrending ? (
-          <div className="w-full aspect-[21/9] rounded-2xl bg-white/5 animate-pulse border border-white/10" />
-        ) : trendingError ? (
-          <div className="w-full aspect-[21/9] rounded-2xl bg-destructive/10 border border-destructive/20 flex flex-col items-center justify-center text-center p-8">
-            <AlertTriangle className="w-12 h-12 text-destructive mb-4" />
-            <h2 className="text-xl font-bold text-white mb-2">Service Unavailable</h2>
-            <p className="text-white/60">We're having trouble loading the cinematic experience right now.</p>
-            {health?.status && <p className="text-xs text-white/40 mt-4 font-mono">System Status: {health.status}</p>}
-          </div>
-        ) : null}
+      {/* ── Hero / Featured Banner ───────────────────────────────────────────── */}
+      <section className="w-full pt-6 pb-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto">
+        <HeroBanner
+          creatorName="Karor Ki App"
+          creatorLabel="Official Creator · Trending Now"
+          ctaHref="/reels"
+        />
       </section>
 
       {/* Tabs & Content */}
