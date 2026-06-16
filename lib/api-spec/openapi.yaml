@@ -3,13 +3,17 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Karor Ki App - Global Video & Movie Module
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: videos
+    description: Video feed and player operations
+  - name: region
+    description: Region and geolocation operations
 paths:
   /healthz:
     get:
@@ -24,6 +28,214 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /region:
+    get:
+      operationId: detectRegion
+      tags: [region]
+      summary: Detect user region from IP
+      description: Returns the user's country code, name, and preferred language based on IP geolocation
+      responses:
+        "200":
+          description: Region information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegionInfo"
+
+  /categories:
+    get:
+      operationId: getCategories
+      tags: [videos]
+      summary: Get video categories for a region
+      parameters:
+        - in: query
+          name: regionCode
+          schema:
+            type: string
+          description: ISO 3166-1 alpha-2 country code (e.g. US, PK, IN)
+        - in: query
+          name: hl
+          schema:
+            type: string
+          description: Language code for category labels (e.g. en, ur, hi)
+      responses:
+        "200":
+          description: List of video categories
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/VideoCategory"
+
+  /videos/feed:
+    get:
+      operationId: getVideoFeed
+      tags: [videos]
+      summary: Get region-aware, safe video feed
+      description: Returns a safe, filtered video feed for the user's region and selected category
+      parameters:
+        - in: query
+          name: regionCode
+          schema:
+            type: string
+          description: ISO 3166-1 alpha-2 country code
+        - in: query
+          name: categoryId
+          schema:
+            type: string
+          description: YouTube video category ID
+        - in: query
+          name: feedType
+          schema:
+            type: string
+            enum: [movies, reels, live, trending]
+          description: Type of feed to return
+        - in: query
+          name: pageToken
+          schema:
+            type: ["string", "null"]
+          description: Pagination token for next page
+        - in: query
+          name: hl
+          schema:
+            type: string
+          description: Language code for results
+      responses:
+        "200":
+          description: Paged video feed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoFeed"
+
+  /videos/trending:
+    get:
+      operationId: getTrendingVideos
+      tags: [videos]
+      summary: Get trending videos for a region
+      parameters:
+        - in: query
+          name: regionCode
+          schema:
+            type: string
+          description: ISO 3166-1 alpha-2 country code
+        - in: query
+          name: categoryId
+          schema:
+            type: string
+          description: Optional category filter
+        - in: query
+          name: maxResults
+          schema:
+            type: integer
+          description: Max number of results (default 20)
+      responses:
+        "200":
+          description: Trending videos list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoFeed"
+
+  /videos/search:
+    get:
+      operationId: searchVideos
+      tags: [videos]
+      summary: Search videos with strict safe-search enforcement
+      parameters:
+        - in: query
+          name: q
+          required: true
+          schema:
+            type: string
+          description: Search query
+        - in: query
+          name: regionCode
+          schema:
+            type: string
+          description: ISO 3166-1 alpha-2 country code
+        - in: query
+          name: pageToken
+          schema:
+            type: ["string", "null"]
+          description: Pagination token
+        - in: query
+          name: feedType
+          schema:
+            type: string
+            enum: [movies, reels, live, any]
+          description: Filter by content type
+        - in: query
+          name: hl
+          schema:
+            type: string
+          description: Language code for results
+      responses:
+        "200":
+          description: Safe search results
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoFeed"
+
+  /videos/{videoId}:
+    get:
+      operationId: getVideoById
+      tags: [videos]
+      summary: Get video details by ID
+      parameters:
+        - in: path
+          name: videoId
+          required: true
+          schema:
+            type: string
+          description: YouTube video ID
+      responses:
+        "200":
+          description: Video details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoItem"
+        "404":
+          description: Video not found or blocked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /videos/related:
+    get:
+      operationId: getRelatedVideos
+      tags: [videos]
+      summary: Get safe related videos for a given video
+      parameters:
+        - in: query
+          name: videoId
+          required: true
+          schema:
+            type: string
+          description: YouTube video ID
+        - in: query
+          name: regionCode
+          schema:
+            type: string
+          description: ISO 3166-1 alpha-2 country code
+        - in: query
+          name: maxResults
+          schema:
+            type: integer
+          description: Max number of results (default 10)
+      responses:
+        "200":
+          description: Safe related videos
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoFeed"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +246,132 @@ components:
       required:
         - status
 
+    RegionInfo:
+      type: object
+      properties:
+        countryCode:
+          type: string
+          description: ISO 3166-1 alpha-2 country code (e.g. US, PK, IN)
+        countryName:
+          type: string
+          description: Human-readable country name
+        language:
+          type: string
+          description: BCP-47 language code (e.g. en, ur, hi)
+        timezone:
+          type: ["string", "null"]
+          description: IANA timezone string
+      required:
+        - countryCode
+        - countryName
+        - language
+
+    VideoCategory:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        assignable:
+          type: boolean
+      required:
+        - id
+        - title
+        - assignable
+
+    Thumbnail:
+      type: object
+      properties:
+        url:
+          type: string
+        width:
+          type: ["integer", "null"]
+        height:
+          type: ["integer", "null"]
+      required:
+        - url
+
+    VideoItem:
+      type: object
+      properties:
+        id:
+          type: string
+          description: YouTube video ID
+        title:
+          type: string
+        description:
+          type: string
+        channelId:
+          type: string
+        channelTitle:
+          type: string
+        publishedAt:
+          type: string
+          format: date-time
+        thumbnails:
+          type: object
+          properties:
+            default:
+              $ref: "#/components/schemas/Thumbnail"
+            medium:
+              $ref: "#/components/schemas/Thumbnail"
+            high:
+              $ref: "#/components/schemas/Thumbnail"
+          required:
+            - default
+        duration:
+          type: ["string", "null"]
+          description: ISO 8601 duration string (e.g. PT4M13S)
+        viewCount:
+          type: ["string", "null"]
+        likeCount:
+          type: ["string", "null"]
+        categoryId:
+          type: ["string", "null"]
+        regionCode:
+          type: ["string", "null"]
+        liveStatus:
+          type: ["string", "null"]
+          description: none | live | upcoming
+        feedType:
+          type: ["string", "null"]
+          description: movies | reels | live | trending
+      required:
+        - id
+        - title
+        - description
+        - channelId
+        - channelTitle
+        - publishedAt
+        - thumbnails
+
+    VideoFeed:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/VideoItem"
+        nextPageToken:
+          type: ["string", "null"]
+        prevPageToken:
+          type: ["string", "null"]
+        totalResults:
+          type: ["integer", "null"]
+        regionCode:
+          type: string
+        feedType:
+          type: string
+      required:
+        - items
+        - regionCode
+        - feedType
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+        - error

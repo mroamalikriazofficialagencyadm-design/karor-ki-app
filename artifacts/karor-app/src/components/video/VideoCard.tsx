@@ -1,0 +1,75 @@
+import { Link } from "wouter";
+import type { VideoItem } from "@workspace/api-client-react";
+import { formatDistanceToNow } from "date-fns";
+import { Play } from "lucide-react";
+import { formatViewCount, parseDuration } from "@/lib/format";
+
+interface VideoCardProps {
+  video: VideoItem;
+  featured?: boolean;
+}
+
+export function VideoCard({ video, featured = false }: VideoCardProps) {
+  const thumbnail = featured 
+    ? (video.thumbnails.high || video.thumbnails.medium || video.thumbnails.default)
+    : (video.thumbnails.medium || video.thumbnails.high || video.thumbnails.default);
+
+  return (
+    <Link href={`/watch/${video.id}`} className={`block group relative ${featured ? 'w-full' : 'w-full flex flex-col gap-3'}`}>
+      <div className={`relative overflow-hidden rounded-xl bg-card border border-white/5 transition-all duration-300 group-hover:border-primary/50 group-hover:shadow-[0_8px_30px_rgba(0,0,0,0.5)] group-hover:shadow-primary/20 ${featured ? 'aspect-[21/9]' : 'aspect-video'}`}>
+        {thumbnail && (
+          <img
+            src={thumbnail.url}
+            alt={video.title}
+            className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+            loading="lazy"
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent opacity-60 group-hover:opacity-80 transition-opacity" />
+        
+        <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-300 scale-90 group-hover:scale-100">
+          <div className="w-16 h-16 rounded-full bg-primary/90 flex items-center justify-center text-primary-foreground shadow-[0_0_30px_rgba(255,193,7,0.6)] backdrop-blur-sm">
+            <Play className="w-8 h-8 ml-1" fill="currentColor" />
+          </div>
+        </div>
+
+        {video.duration && (
+          <div className="absolute bottom-2 right-2 px-2 py-1 rounded bg-black/80 backdrop-blur-md text-xs font-medium text-white border border-white/10">
+            {parseDuration(video.duration)}
+          </div>
+        )}
+        
+        {video.liveStatus === "live" && (
+          <div className="absolute top-2 left-2 px-2 py-1 rounded bg-red-600/90 backdrop-blur-md text-xs font-bold text-white uppercase tracking-wider flex items-center gap-1.5 shadow-[0_0_10px_rgba(220,38,38,0.5)]">
+            <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
+            LIVE
+          </div>
+        )}
+      </div>
+
+      <div className={`flex flex-col ${featured ? 'absolute bottom-0 left-0 right-0 p-8 bg-gradient-to-t from-black via-black/80 to-transparent' : 'px-1'}`}>
+        <h3 className={`font-semibold line-clamp-2 text-foreground group-hover:text-primary transition-colors ${featured ? 'text-3xl mb-2' : 'text-sm'}`}>
+          {video.title}
+        </h3>
+        
+        <div className={`flex items-center text-muted-foreground ${featured ? 'text-sm gap-4' : 'text-xs gap-2 flex-wrap'}`}>
+          <span className="font-medium text-white/80 hover:text-white transition-colors">{video.channelTitle}</span>
+          <span className="w-1 h-1 rounded-full bg-white/30" />
+          {video.viewCount && (
+            <>
+              <span>{formatViewCount(video.viewCount)} views</span>
+              <span className="w-1 h-1 rounded-full bg-white/30" />
+            </>
+          )}
+          <span>{formatDistanceToNow(new Date(video.publishedAt), { addSuffix: true })}</span>
+        </div>
+        
+        {featured && video.description && (
+          <p className="mt-4 text-white/70 line-clamp-2 max-w-3xl text-sm leading-relaxed">
+            {video.description}
+          </p>
+        )}
+      </div>
+    </Link>
+  );
+}

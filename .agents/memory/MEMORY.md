@@ -1,0 +1,1 @@
+- [Orval path+query param collision](orval-path-query-collision.md) — operations with BOTH path params AND query params cause TS2308; use query-only params instead
