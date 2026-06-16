@@ -6,6 +6,7 @@ import { logger } from "./lib/logger";
 import { startPatrolBot }    from "./lib/moderation.js";
 import { startLinkPatrol }   from "./lib/link-patrol.js";
 import { startDiscoveryBot } from "./lib/sports-discovery.js";
+import { cdnHeaders }        from "./middleware/cdn-headers.js";
 
 const app: Express = express();
 
@@ -31,6 +32,9 @@ app.use(
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// CDN-compatible cache headers on all GET responses (ETag, Cache-Control, SWR)
+app.use(cdnHeaders());
 
 app.use("/api", router);
 

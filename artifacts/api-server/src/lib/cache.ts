@@ -1,23 +1,76 @@
+/**
+ * TTL Cache with stale-while-revalidate support + stats.
+ *
+ * SWR pattern: every entry has two timestamps:
+ *   expiresAt  — return fresh value until here (no upstream call needed)
+ *   staleUntil — return stale value until here (trigger background refresh)
+ *
+ * get()      → returns fresh value or null (caller must revalidate)
+ * getStale() → returns any value if not fully expired (for SWR serve-then-refresh)
+ *
+ * Cache stats exported for the /api/healthz monitoring endpoint.
+ */
 interface CacheEntry<T> {
-  value: T;
-  expiresAt: number;
+  value:      T;
+  expiresAt:  number;
+  staleUntil: number;   // serve stale until this time (default: expiresAt * 2)
+  createdAt:  number;
+  hits:       number;
 }
+
+let statHits   = 0;
+let statMisses = 0;
+let statStale  = 0;
 
 class TTLCache {
   private store = new Map<string, CacheEntry<unknown>>();
 
-  set<T>(key: string, value: T, ttlMs: number): void {
-    this.store.set(key, { value, expiresAt: Date.now() + ttlMs });
+  /**
+   * Store a value with a TTL.
+   * @param staleFactor  How much longer to serve stale (default 2×).
+   *                     E.g. TTL=5min, staleFactor=2 → serve stale for 10min.
+   */
+  set<T>(key: string, value: T, ttlMs: number, staleFactor = 2): void {
+    this.store.set(key, {
+      value,
+      expiresAt:  Date.now() + ttlMs,
+      staleUntil: Date.now() + ttlMs * staleFactor,
+      createdAt:  Date.now(),
+      hits:       0,
+    });
   }
 
+  /** Returns fresh value or null. Does NOT return stale values. */
   get<T>(key: string): T | null {
     const entry = this.store.get(key) as CacheEntry<T> | undefined;
-    if (!entry) return null;
+    if (!entry) { statMisses++; return null; }
     if (Date.now() > entry.expiresAt) {
-      this.store.delete(key);
+      // Expired — clean up if also beyond stale window
+      if (Date.now() > entry.staleUntil) this.store.delete(key);
+      statMisses++;
       return null;
     }
+    entry.hits++;
+    statHits++;
     return entry.value;
+  }
+
+  /**
+   * Returns a value even if fresh TTL has expired, as long as staleUntil
+   * hasn't passed. Used by stale-while-revalidate patterns.
+   */
+  getStale<T>(key: string): { value: T; isStale: boolean } | null {
+    const entry = this.store.get(key) as CacheEntry<T> | undefined;
+    if (!entry) { statMisses++; return null; }
+    if (Date.now() > entry.staleUntil) {
+      this.store.delete(key);
+      statMisses++;
+      return null;
+    }
+    const isStale = Date.now() > entry.expiresAt;
+    if (isStale) statStale++; else statHits++;
+    entry.hits++;
+    return { value: entry.value, isStale };
   }
 
   has(key: string): boolean {
@@ -31,15 +84,42 @@ class TTLCache {
   size(): number {
     return this.store.size;
   }
+
+  /** Evict all entries fully past their stale window. */
+  evictExpired(): number {
+    const now = Date.now();
+    let evicted = 0;
+    for (const [k, v] of this.store) {
+      if (now > v.staleUntil) {
+        this.store.delete(k);
+        evicted++;
+      }
+    }
+    return evicted;
+  }
+
+  stats() {
+    return {
+      size:      this.store.size,
+      hits:      statHits,
+      misses:    statMisses,
+      stale:     statStale,
+      hitRate:   statHits + statMisses > 0
+        ? `${((statHits / (statHits + statMisses)) * 100).toFixed(1)}%`
+        : "0%",
+    };
+  }
 }
 
+// Run eviction every 10 minutes to prevent unbounded memory growth
 export const cache = new TTLCache();
+setInterval(() => cache.evictExpired(), 10 * 60 * 1000);
 
 export const TTL = {
   VIDEO_DETAIL: 30 * 60 * 1000,
-  FEED: 5 * 60 * 1000,
-  TRENDING: 5 * 60 * 1000,
-  SEARCH: 3 * 60 * 1000,
-  CATEGORIES: 60 * 60 * 1000,
-  REGION: 60 * 60 * 1000,
+  FEED:         5  * 60 * 1000,
+  TRENDING:     5  * 60 * 1000,
+  SEARCH:       3  * 60 * 1000,
+  CATEGORIES:   60 * 60 * 1000,
+  REGION:       60 * 60 * 1000,
 } as const;
