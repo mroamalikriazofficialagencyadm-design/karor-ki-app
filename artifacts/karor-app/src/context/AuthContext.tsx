@@ -130,14 +130,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsLoading(false);
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_e, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
       const u = session?.user ?? null;
       setUser(u);
-      if (u) {
+      if (u && session) {
         const metaVerified = u.user_metadata?.["is_verified"] === true;
         if (metaVerified) {
           setIsVerified(true);
+        } else if (event === "SIGNED_IN") {
+          // Auto-verify social OAuth users (Google, Facebook, Apple) the moment they land back
+          // from the OAuth redirect. Email/phone OTP providers mark themselves verified explicitly.
+          const provider = u.app_metadata?.["provider"] as string | undefined;
+          const isSocial = ["google", "facebook", "apple"].includes(provider ?? "");
+          if (isSocial) {
+            await upsertVerifiedProfile({
+              provider: provider as "google" | "facebook" | "apple",
+              identifier: u.email ?? undefined,
+              token: session.access_token,
+            });
+            await supabase!.auth.updateUser({ data: { is_verified: true } });
+            setIsVerified(true);
+          } else {
+            const dbVerified = await fetchIsVerified(u.id);
+            setIsVerified(dbVerified);
+          }
         } else {
+          // TOKEN_REFRESHED / USER_UPDATED — read existing DB state, don't write
           const dbVerified = await fetchIsVerified(u.id);
           setIsVerified(dbVerified);
         }
