@@ -1,9 +1,18 @@
 /**
- * Watch page — upgraded with YouTubePlayer (IFrame API + quality selector + ABR)
- * and full AdMob policy-compliant ad system.
+ * Watch page — full AdMob policy-compliant ad system + binge-watch auto-play.
+ *
+ * Ad lifecycle per video:
+ *   1. Pre-roll countdown (5 s, skippable)  — skipped when ?autoplay=1 (after auto-episode)
+ *   2. Frequency-cap interstitial (every 15 min of watch time)
+ *   3. Between-episode interstitial (at natural ENDED break, before auto-play countdown)
+ *
+ * Auto-play flow:
+ *   video ENDED  →  detect next episode  →  episode-end interstitial (5 s)
+ *     →  NextEpisodeOverlay countdown (5 s, cancellable)
+ *     →  navigate to /watch/<id>?autoplay=1 (skips pre-roll on next video)
  */
 import { useState, useEffect, useCallback, useRef } from "react";
-import { useParams } from "wouter";
+import { useParams, useLocation } from "wouter";
 import {
   useGetVideoById,
   useGetRelatedVideos,
@@ -14,6 +23,7 @@ import {
 } from "@workspace/api-client-react";
 import { Shell } from "@/components/layout/Shell";
 import { YouTubePlayer } from "@/components/video/YouTubePlayer";
+import { NextEpisodeOverlay, type NextVideoInfo } from "@/components/video/NextEpisodeOverlay";
 import { AdMobCountdown } from "@/components/video/AdMobCountdown";
 import { AdPreWarning } from "@/components/ads/AdPreWarning";
 import { AdInterstitial } from "@/components/ads/AdInterstitial";
@@ -24,23 +34,32 @@ import {
   type AdCreative,
   FREQUENCY_CAP_MS,
 } from "@/lib/admob";
+import { findNextEpisode, detectEpisode } from "@/lib/episode-detect";
 import { formatDistanceToNow } from "date-fns";
 import { formatViewCount, parseDuration } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Globe, Eye, ThumbsUp, Clock } from "lucide-react";
+import { Globe, Eye, ThumbsUp, Clock, PlayCircle } from "lucide-react";
 import { useAdMob } from "@/contexts/AdMobContext";
 
 type FrequencyPhase = "idle" | "warning" | "ad";
+type AutoPlayPhase  = "idle" | "inter-ad" | "countdown";
 
 export default function Watch() {
-  const params = useParams();
+  const params  = useParams();
   const videoId = params.videoId!;
+  const [, navigate] = useLocation();
   const { interceptNavigation } = useAdMob();
 
-  const [preRollDone, setPreRollDone] = useState(false);
-  const [freqPhase, setFreqPhase] = useState<FrequencyPhase>("idle");
+  // ── Pre-roll + frequency-cap state ───────────────────────────────────────
+  const [preRollDone,  setPreRollDone]  = useState(false);
+  const [freqPhase,    setFreqPhase]    = useState<FrequencyPhase>("idle");
   const [freqCreative, setFreqCreative] = useState<AdCreative | null>(null);
   const freqTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // ── Auto-play state ───────────────────────────────────────────────────────
+  const [autoPlayPhase,    setAutoPlayPhase]    = useState<AutoPlayPhase>("idle");
+  const [nextEpisode,      setNextEpisode]      = useState<NextVideoInfo | null>(null);
+  const [autoPlayCreative, setAutoPlayCreative] = useState<AdCreative | null>(null);
 
   const { data: region } = useDetectRegion({
     query: { queryKey: getDetectRegionQueryKey(), staleTime: Infinity },
@@ -103,31 +122,100 @@ export default function Watch() {
   }, []);
 
   // ── Reset on video change ───────────────────────────────────────────────
+  // Check for ?autoplay=1 — set by auto-play navigation to skip pre-roll
+  // since we already showed a between-episode interstitial.
   useEffect(() => {
+    const skipPreRoll = new URLSearchParams(window.location.search).get("autoplay") === "1";
     adMobManager.reset();
-    setPreRollDone(false);
+    setPreRollDone(skipPreRoll);
     setFreqPhase("idle");
     setFreqCreative(null);
+    setAutoPlayPhase("idle");
+    setNextEpisode(null);
+    setAutoPlayCreative(null);
     return () => {
       adMobManager.pausePlayback();
       if (freqTimerRef.current) clearInterval(freqTimerRef.current);
     };
   }, [videoId]);
 
+  // ── Auto-play: video ended handler ─────────────────────────────────────
+  const handleVideoEnded = useCallback(() => {
+    if (!related?.items?.length) return;
+
+    const next = findNextEpisode(video?.title ?? "", related.items);
+    if (!next) return;
+
+    const thumbnailUrl =
+      (next.thumbnails.medium?.url) ||
+      (next.thumbnails.default?.url) ||
+      "";
+
+    setNextEpisode({
+      id:           next.id,
+      title:        next.title,
+      channelTitle: next.channelTitle,
+      thumbnailUrl,
+    });
+    setAutoPlayCreative(pickAdCreative());
+    adMobManager.pausePlayback();
+    setAutoPlayPhase("inter-ad");
+  }, [video, related]);
+
+  // Called after the between-episode interstitial completes
+  const handleBetweenEpisodeAdDone = useCallback(() => {
+    setAutoPlayPhase("countdown");
+  }, []);
+
+  // Called when user confirms auto-play (countdown reaches 0 or clicks next)
+  const handleAutoPlayConfirm = useCallback(() => {
+    if (!nextEpisode) return;
+    const id = nextEpisode.id;
+    setAutoPlayPhase("idle");
+    setNextEpisode(null);
+    setAutoPlayCreative(null);
+    navigate(`/watch/${id}?autoplay=1`);
+  }, [nextEpisode, navigate]);
+
+  // Called when user cancels auto-play
+  const handleAutoPlayCancel = useCallback(() => {
+    setAutoPlayPhase("idle");
+    setNextEpisode(null);
+    setAutoPlayCreative(null);
+    adMobManager.startPlayback();
+  }, []);
+
+  // ── Detect next episode ID for sidebar badge ───────────────────────────
+  const nextEpisodeId = nextEpisode?.id ?? (() => {
+    if (!related?.items?.length || !video?.title) return null;
+    const n = findNextEpisode(video.title, related.items);
+    return n?.id ?? null;
+  })();
+
   return (
     <Shell>
+      {/* ── Frequency-cap overlays ─────────────────────────────────────── */}
       {freqPhase === "warning" && <AdPreWarning onComplete={handleFreqWarningDone} />}
       {freqPhase === "ad" && freqCreative && (
         <AdInterstitial creative={freqCreative} trigger="frequency-cap" onComplete={handleFreqAdDone} />
       )}
 
+      {/* ── Between-episode interstitial (at natural video-end break) ─── */}
+      {autoPlayPhase === "inter-ad" && autoPlayCreative && (
+        <AdInterstitial
+          creative={autoPlayCreative}
+          trigger="episode-end"
+          onComplete={handleBetweenEpisodeAdDone}
+        />
+      )}
+
       <div className="container mx-auto px-4 py-6 max-w-7xl">
         <div className="flex flex-col lg:flex-row gap-8">
 
-          {/* ── Main column ────────────────────────────────────────────── */}
+          {/* ── Main column ──────────────────────────────────────────────── */}
           <div className="flex-1 w-full min-w-0">
 
-            {/* ── Player (pre-roll covers it until adDone) ─────────────── */}
+            {/* ── Player (pre-roll covers it until adDone) ──────────────── */}
             <div className="w-full rounded-2xl overflow-hidden border border-white/5 relative">
               {/* Pre-roll */}
               {!preRollDone && (
@@ -136,8 +224,22 @@ export default function Watch() {
                 </div>
               )}
 
-              {/* Enhanced YouTubePlayer with quality selector + ABR */}
-              <YouTubePlayer videoId={videoId} adDone={preRollDone} />
+              {/* YouTube player with auto-play ended callback */}
+              <YouTubePlayer
+                videoId={videoId}
+                adDone={preRollDone}
+                onEnded={handleVideoEnded}
+              />
+
+              {/* Next episode countdown overlay — shown after between-episode ad */}
+              {autoPlayPhase === "countdown" && nextEpisode && (
+                <NextEpisodeOverlay
+                  nextVideo={nextEpisode}
+                  countdownSec={5}
+                  onConfirm={handleAutoPlayConfirm}
+                  onCancel={handleAutoPlayCancel}
+                />
+              )}
             </div>
 
             {/* ── Video metadata ─────────────────────────────────────────── */}
@@ -150,6 +252,19 @@ export default function Watch() {
                 </div>
               ) : video ? (
                 <>
+                  {/* Episode badge */}
+                  {(() => {
+                    const ep = detectEpisode(video.title);
+                    return ep ? (
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 mb-3 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold">
+                        <PlayCircle className="w-3 h-3" />
+                        {ep.seasonNum
+                          ? `Season ${ep.seasonNum} · Episode ${ep.episodeNum}`
+                          : `Episode ${ep.episodeNum}`}
+                      </div>
+                    ) : null;
+                  })()}
+
                   <h1 className="text-2xl sm:text-3xl font-bold text-white mb-3 leading-tight" data-testid="text-video-title">
                     {video.title}
                   </h1>
@@ -193,13 +308,14 @@ export default function Watch() {
                     </p>
                   </div>
 
-                  {/* Banner ad — below description, no overlap with controls */}
+                  {/* Banner ad — below description, never overlapping controls */}
                   <AdBanner />
 
-                  {/* Dev: frequency cap indicator */}
+                  {/* Dev: ad/auto-play debug indicator */}
                   {import.meta.env.DEV && (
-                    <div className="mt-3 px-3 py-2 rounded bg-white/5 border border-white/5 text-[11px] text-white/30 font-mono">
-                      AdMob · Playback: {Math.round(adMobManager.getPlaybackMs() / 1000)}s / {Math.round(FREQUENCY_CAP_MS / 1000)}s · phase: {freqPhase}
+                    <div className="mt-3 px-3 py-2 rounded bg-white/5 border border-white/5 text-[11px] text-white/30 font-mono space-y-0.5">
+                      <div>AdMob · Playback: {Math.round(adMobManager.getPlaybackMs() / 1000)}s / {Math.round(FREQUENCY_CAP_MS / 1000)}s · freqPhase: {freqPhase}</div>
+                      <div>AutoPlay · phase: {autoPlayPhase} · next: {nextEpisode?.id ?? "—"}</div>
                     </div>
                   )}
                 </>
@@ -209,7 +325,7 @@ export default function Watch() {
             </div>
           </div>
 
-          {/* ── Sidebar ──────────────────────────────────────────────────── */}
+          {/* ── Sidebar — Up Next ─────────────────────────────────────────── */}
           <div className="w-full lg:w-[380px] flex-shrink-0">
             <div className="flex items-center gap-2 mb-5">
               <div className="w-1.5 h-5 bg-primary rounded-sm" />
@@ -228,39 +344,64 @@ export default function Watch() {
                   </div>
                 ))
               ) : (
-                related?.items?.map((item) => (
-                  <a
-                    key={item.id}
-                    href={`/watch/${item.id}`}
-                    onClick={(e) => { e.preventDefault(); interceptNavigation(`/watch/${item.id}`); }}
-                    className="group flex gap-3 p-2 -mx-2 rounded-xl hover:bg-white/5 transition-colors cursor-pointer"
-                    data-testid={`card-related-${item.id}`}
-                  >
-                    <div className="w-[140px] aspect-video rounded-lg overflow-hidden shrink-0 relative border border-white/5 group-hover:border-primary/30 transition-colors">
-                      <img
-                        src={item.thumbnails.medium?.url || item.thumbnails.default.url}
-                        alt={item.title}
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                        loading="lazy"
-                      />
-                      <div className="absolute inset-0 bg-black/20 group-hover:bg-transparent transition-colors" />
-                      {item.duration && item.duration !== "P0D" && (
-                        <div className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-medium text-white">
-                          {parseDuration(item.duration)}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0 py-0.5">
-                      <h4 className="text-sm font-semibold text-white/90 line-clamp-2 group-hover:text-primary transition-colors leading-tight mb-1">
-                        {item.title}
-                      </h4>
-                      <p className="text-xs text-muted-foreground line-clamp-1 mb-1">{item.channelTitle}</p>
-                      {item.viewCount && (
-                        <div className="text-[11px] text-white/40">{formatViewCount(item.viewCount)} views</div>
-                      )}
-                    </div>
-                  </a>
-                ))
+                related?.items?.map((item) => {
+                  const isNext = item.id === nextEpisodeId;
+                  const epInfo = detectEpisode(item.title);
+                  return (
+                    <a
+                      key={item.id}
+                      href={`/watch/${item.id}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        interceptNavigation(`/watch/${item.id}`);
+                      }}
+                      className={[
+                        "group flex gap-3 p-2 -mx-2 rounded-xl transition-colors cursor-pointer",
+                        isNext
+                          ? "bg-primary/5 border border-primary/15 hover:bg-primary/10"
+                          : "hover:bg-white/5",
+                      ].join(" ")}
+                      data-testid={`card-related-${item.id}`}
+                    >
+                      <div className="w-[140px] aspect-video rounded-lg overflow-hidden shrink-0 relative border border-white/5 group-hover:border-primary/30 transition-colors">
+                        <img
+                          src={item.thumbnails.medium?.url || item.thumbnails.default.url}
+                          alt={item.title}
+                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          loading="lazy"
+                        />
+                        <div className="absolute inset-0 bg-black/20 group-hover:bg-transparent transition-colors" />
+                        {item.duration && item.duration !== "P0D" && (
+                          <div className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-medium text-white">
+                            {parseDuration(item.duration)}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0 py-0.5">
+                        {/* Next-episode badge */}
+                        {isNext && (
+                          <div className="inline-flex items-center gap-1 px-1.5 py-0.5 mb-1 rounded bg-primary/20 border border-primary/30 text-primary text-[10px] font-bold">
+                            <PlayCircle className="w-2.5 h-2.5" />
+                            Auto-Play Next
+                          </div>
+                        )}
+                        {/* Episode badge for series */}
+                        {!isNext && epInfo && (
+                          <div className="inline-flex items-center gap-1 px-1.5 py-0.5 mb-1 rounded bg-white/5 border border-white/10 text-white/40 text-[10px] font-semibold">
+                            EP {epInfo.episodeNum}
+                          </div>
+                        )}
+                        <h4 className="text-sm font-semibold text-white/90 line-clamp-2 group-hover:text-primary transition-colors leading-tight mb-1">
+                          {item.title}
+                        </h4>
+                        <p className="text-xs text-muted-foreground line-clamp-1 mb-1">{item.channelTitle}</p>
+                        {item.viewCount && (
+                          <div className="text-[11px] text-white/40">{formatViewCount(item.viewCount)} views</div>
+                        )}
+                      </div>
+                    </a>
+                  );
+                })
               )}
               {!isRelatedLoading && !related?.items?.length && (
                 <div className="py-8 text-center text-white/30 text-sm">No related videos found.</div>

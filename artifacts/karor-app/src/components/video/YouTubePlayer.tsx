@@ -63,9 +63,11 @@ interface YouTubePlayerProps {
   videoId: string;
   adDone?: boolean;
   className?: string;
+  /** Called once when the video reaches the ENDED state */
+  onEnded?: () => void;
 }
 
-export function YouTubePlayer({ videoId, adDone = true, className }: YouTubePlayerProps) {
+export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: YouTubePlayerProps) {
   const uid       = useId().replace(/:/g, "");
   const containerId = `yt-player-${uid}`;
   const playerRef = useRef<YTPlayerFull | null>(null);
@@ -204,6 +206,8 @@ export function YouTubePlayer({ videoId, adDone = true, className }: YouTubePlay
             isDetecting={isDetecting}
             onQualityChange={handleQualityChange}
             bandwidthLabel={bwLabel}
+            onEnded={onEnded}
+            hideReplay={!!onEnded}
           />
         )}
       </div>

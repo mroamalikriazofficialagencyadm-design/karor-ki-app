@@ -14,7 +14,7 @@ import { type AdCreative, INTERSTITIAL_SEC } from "@/lib/admob";
 interface AdInterstitialProps {
   creative: AdCreative;
   onComplete: () => void;
-  trigger: "frequency-cap" | "video-switch" | "pre-roll";
+  trigger: "frequency-cap" | "video-switch" | "pre-roll" | "episode-end";
 }
 
 export function AdInterstitial({ creative: ad, onComplete, trigger }: AdInterstitialProps) {
@@ -66,7 +66,14 @@ export function AdInterstitial({ creative: ad, onComplete, trigger }: AdIntersti
 
         {/* Trigger label — top centre */}
         <div className="absolute top-4 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded bg-white/5 border border-white/5 text-[10px] text-white/30 uppercase tracking-widest select-none">
-          {trigger === "frequency-cap" ? "Scheduled break" : trigger === "video-switch" ? "Loading next video" : "Pre-roll"}
+          {trigger === "frequency-cap"
+            ? "Scheduled break"
+            : trigger === "video-switch"
+            ? "Loading next video"
+            : trigger === "episode-end"
+            ? "Up next episode"
+            : "Pre-roll"
+          }
         </div>
 
         {/* Mute — top right, far from skip which is at bottom right */}

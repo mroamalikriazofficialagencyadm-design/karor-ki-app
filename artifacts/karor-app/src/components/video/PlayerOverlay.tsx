@@ -63,6 +63,13 @@ interface PlayerOverlayProps {
   onQualityChange: (q: StreamQuality) => void;
   /** Shown in the bottom-left bandwidth badge */
   bandwidthLabel?: string;
+  /** Called once when the player reaches the ENDED state */
+  onEnded?: () => void;
+  /**
+   * When true the built-in "Replay" button is suppressed — the parent will
+   * render its own NextEpisodeOverlay / auto-play UI instead.
+   */
+  hideReplay?: boolean;
 }
 
 export function PlayerOverlay({
@@ -73,6 +80,8 @@ export function PlayerOverlay({
   isDetecting,
   onQualityChange,
   bandwidthLabel,
+  onEnded,
+  hideReplay = false,
 }: PlayerOverlayProps) {
   const [playerState, setPlayerState] = useState(YT_STATE.UNSTARTED);
   const [currentTime, setCurrentTime] = useState(0);
@@ -104,6 +113,18 @@ export function PlayerOverlay({
     }, 500);
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   }, [isPlayerReady, playerRef]);
+
+  // ── Fire onEnded once when video reaches ENDED state ─────────────────────
+  const endedFiredRef = useRef(false);
+  useEffect(() => {
+    if (playerState === YT_STATE.ENDED && !endedFiredRef.current && onEnded) {
+      endedFiredRef.current = true;
+      onEnded();
+    }
+    if (playerState !== YT_STATE.ENDED) {
+      endedFiredRef.current = false; // reset for replay / next video
+    }
+  }, [playerState, onEnded]);
 
   // ── Controls auto-hide ────────────────────────────────────────────────────
   const showAndResetHide = useCallback(() => {
@@ -183,7 +204,7 @@ export function PlayerOverlay({
         )}
 
         {/* Replay button when ended */}
-        {isEnded && !flashIcon && (
+        {isEnded && !flashIcon && !hideReplay && (
           <div className="w-16 h-16 rounded-full bg-black/70 border border-white/20 backdrop-blur-sm flex items-center justify-center cursor-pointer hover:scale-110 transition-transform">
             <RotateCcw className="w-7 h-7 text-white" />
           </div>
