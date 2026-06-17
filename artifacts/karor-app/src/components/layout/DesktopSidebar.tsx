@@ -13,7 +13,7 @@
 import { Link, useLocation } from "wouter";
 import {
   Film, PlayCircle, Radio, Trophy,
-  Tv2, ShoppingBag, GraduationCap, TrendingUp, MessageSquare,
+  Tv2, ShoppingBag, GraduationCap, MessageSquare,
   Clapperboard, Upload, Star, Globe, User, LogIn, LayoutGrid,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -48,7 +48,6 @@ const SECTIONS = [
     label: "Engage",
     items: [
       { href: "/shopping", label: "Shopping",    Icon: ShoppingBag,    live: false },
-      { href: "/trading",  label: "Trading",     Icon: TrendingUp,     live: false },
       { href: "/malik",    label: "Malik Chat",  Icon: MessageSquare,  live: false },
     ],
   },
