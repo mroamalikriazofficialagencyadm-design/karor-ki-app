@@ -25,7 +25,6 @@ import {
   runAllBotsOnce,
 } from "./media-bot.js";
 import { runTmdbBot } from "./tmdb-bot.js";
-import { runArchiveBot, runArchiveBotInitial } from "./archive-bot.js";
 
 // ── DB Pruner ─────────────────────────────────────────────────────────────────
 // Removes records that are older than PRUNE_DAYS days. Because bots use
@@ -64,7 +63,6 @@ const BOTS: Record<string, BotEntry> = {
   clip:    { section:"clip",    intervalMs:  6 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   live:    { section:"live",    intervalMs: 30 * 60 * 1000,       lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   tmdb:    { section:"tmdb",    intervalMs:  6 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  archive: { section:"archive", intervalMs:  2 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   pruner:  { section:"pruner",  intervalMs: 24 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
 };
 
@@ -74,7 +72,6 @@ const RUNNERS: Record<string, () => Promise<void>> = {
   clip:    runClipBot,
   live:    runLiveBot,
   tmdb:    runTmdbBot,
-  archive: runArchiveBot,
   pruner:  runDbPruner,
 };
 
@@ -106,9 +103,9 @@ let started = false;
 export function startBotScheduler(): void {
   if (started) return;
   started = true;
-  logger.info("BotScheduler: starting — Archive(2h) Movie(24h) Drama(24h) Clip(6h) Live(30m) TMDB(6h) Pruner(24h)");
+  logger.info("BotScheduler: starting — Movie(24h) Drama(24h) Clip(6h) Live(30m) TMDB(6h) Pruner(24h)");
 
-  // Run legacy bots once on startup (movie/drama/clip/live)
+  // Run bots once on startup (movie/drama/clip/live)
   void runAllBotsOnce().then(() => {
     logger.info("BotScheduler: initial population run complete");
     const now = Date.now();
@@ -117,11 +114,6 @@ export function startBotScheduler(): void {
       bot.nextRunAt = new Date(now + bot.intervalMs);
     }
   });
-
-  // Archive bot: kick off large initial population in background (non-blocking)
-  void runArchiveBotInitial().catch((err) =>
-    logger.error({ err }, "BotScheduler: archive initial population error"),
-  );
 
   // Schedule periodic runs
   for (const key of Object.keys(BOTS)) {
