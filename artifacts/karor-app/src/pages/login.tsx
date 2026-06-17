@@ -1,14 +1,14 @@
 /**
  * Login — Global Stream authentication page.
  *
- * Two 100% FREE OTP methods:
- *   • Email OTP  — Supabase (free forever, works immediately, no setup)
- *   • Phone OTP  — Firebase (free up to 10k/month, needs free Firebase project)
+ * OTP methods:
+ *   • Email OTP  — Supabase (free, instant, no setup)
+ *   • Phone OTP  — WhatsApp first (Meta Cloud API, green verified tick)
+ *                  → SMS fallback (MSG91, "KAROR" sender ID)
  *
- * Social login (all free):
- *   • Google, Facebook (+Instagram), Apple, TikTok (placeholder)
+ * Social login: Google, Facebook (+Instagram), Apple
  */
-import { useState, useRef, useEffect, useCallback, useId } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Phone, Mail, ArrowLeft, RefreshCw, CheckCircle, AlertCircle, ChevronDown } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -32,6 +32,13 @@ const OTP_LEN = 6;
 const RESEND_S = 60;
 
 /* ── Icons ───────────────────────────────────────────────────────────────────*/
+function WhatsAppIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="#25D366">
+      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+    </svg>
+  );
+}
 function GoogleIcon() {
   return (
     <svg width="20" height="20" viewBox="0 0 24 24">
@@ -117,50 +124,68 @@ function OtpInput({ value, onChange, disabled }: {
   );
 }
 
+/* ── Delivery channel pill ───────────────────────────────────────────────────*/
+function ChannelPill({ channel }: { channel: "whatsapp" | "sms" | null }) {
+  if (!channel) return null;
+  const isWA = channel === "whatsapp";
+  return (
+    <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold mx-auto"
+      style={{
+        background: isWA ? "rgba(37,211,102,0.12)" : "rgba(168,85,247,0.12)",
+        color:      isWA ? "#25D366"                : "#c084fc",
+        border:     `1px solid ${isWA ? "rgba(37,211,102,0.25)" : "rgba(168,85,247,0.25)"}`,
+      }}>
+      {isWA ? <WhatsAppIcon size={13} /> : <Phone className="w-3 h-3" />}
+      {isWA ? "Verified WhatsApp message" : "SMS from KAROR"}
+    </div>
+  );
+}
+
 /* ── Types ───────────────────────────────────────────────────────────────────*/
-type OtpMode   = "email" | "phone";
-type Step      = "method" | "otp-input" | "otp-verify" | "success";
-type SocialId  = "google" | "facebook" | "apple" | "tiktok";
+type OtpMode  = "email" | "phone";
+type Step     = "method" | "otp-verify" | "success";
+type SocialId = "google" | "facebook" | "apple" | "tiktok";
 
 /* ══════════════════════════════════════════════════════════════════════════
    MAIN COMPONENT
 ═══════════════════════════════════════════════════════════════════════════*/
 export default function LoginPage() {
   const {
-    hasSupabase, hasFirebase,
+    hasSupabase,
+    deliveryChannel,
     sendEmailOtp, verifyEmailOtp,
     sendPhoneOtp, verifyPhoneOtp,
     signInWithGoogle, signInWithFacebook, signInWithApple,
   } = useAuth();
 
-  const [, navigate]      = useLocation();
-  const recaptchaId       = useId().replace(/:/g, "");
+  const [, navigate]       = useLocation();
 
-  const [step,         setStep]         = useState<Step>("method");
-  const [otpMode,      setOtpMode]      = useState<OtpMode>("email");
-  const [email,        setEmail]        = useState("");
-  const [country,      setCountry]      = useState(COUNTRIES[0]);
-  const [phoneNum,     setPhoneNum]     = useState("");
-  const [otp,          setOtp]          = useState("");
-  const [countdown,    setCountdown]    = useState(0);
-  const [loading,      setLoading]      = useState(false);
-  const [socialLoading,setSocialLoading]= useState<SocialId | null>(null);
-  const [error,        setError]        = useState<string | null>(null);
-  const [showCountry,  setShowCountry]  = useState(false);
+  const [step,          setStep]          = useState<Step>("method");
+  const [otpMode,       setOtpMode]       = useState<OtpMode>("email");
+  const [email,         setEmail]         = useState("");
+  const [country,       setCountry]       = useState(COUNTRIES[0]!);
+  const [phoneNum,      setPhoneNum]      = useState("");
+  const [otp,           setOtp]           = useState("");
+  const [countdown,     setCountdown]     = useState(0);
+  const [loading,       setLoading]       = useState(false);
+  const [socialLoading, setSocialLoading] = useState<SocialId | null>(null);
+  const [error,         setError]         = useState<string | null>(null);
+  const [showCountry,   setShowCountry]   = useState(false);
 
   const fullPhone = `${country.code}${phoneNum.replace(/\D/g, "")}`;
+  const sentTo    = otpMode === "email" ? email : fullPhone;
 
-  /* ── Countdown timer ── */
+  /* ── Countdown ── */
   useEffect(() => {
     if (countdown <= 0) return;
     const t = setTimeout(() => setCountdown(c => c - 1), 1000);
     return () => clearTimeout(t);
   }, [countdown]);
 
-  /* ── Auto-verify when all digits filled ── */
+  /* ── Auto-verify when all digits entered ── */
   useEffect(() => {
     if (otp.length === OTP_LEN && step === "otp-verify") handleVerify();
-  }, [otp]);
+  }, [otp]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── Send OTP ── */
   const handleSend = async () => {
@@ -179,7 +204,7 @@ export default function LoginPage() {
       if (digits.length < 7) {
         setError("Please enter a valid phone number"); setLoading(false); return;
       }
-      result = await sendPhoneOtp(fullPhone, `rcv-${recaptchaId}`);
+      result = await sendPhoneOtp(fullPhone);
     }
 
     setLoading(false);
@@ -196,20 +221,20 @@ export default function LoginPage() {
 
     let result: { error?: { message: string } } = {};
     if (otpMode === "email") result = await verifyEmailOtp(email, otp);
-    else                     result = await verifyPhoneOtp(otp);
+    else                     result = await verifyPhoneOtp(fullPhone, otp);
 
     setLoading(false);
     if (result.error) { setError("Incorrect code — please try again"); setOtp(""); return; }
     setStep("success");
     setTimeout(() => navigate("/"), 1500);
-  }, [otp, loading, otpMode, email]);
+  }, [otp, loading, otpMode, email, fullPhone]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ── Resend ── */
   const handleResend = async () => {
     if (countdown > 0) return;
     setOtp(""); setError(null); setLoading(true);
     if (otpMode === "email") await sendEmailOtp(email);
-    else                     await sendPhoneOtp(fullPhone, `rcv-${recaptchaId}`);
+    else                     await sendPhoneOtp(fullPhone);
     setLoading(false);
     setCountdown(RESEND_S);
   };
@@ -225,9 +250,6 @@ export default function LoginPage() {
     if (r.error) setError(r.error.message);
   };
 
-  /* ── Sender label for OTP screen ── */
-  const sentTo = otpMode === "email" ? email : fullPhone;
-
   /* ══════ RENDER ══════ */
   return (
     <div className="min-h-screen flex flex-col items-center justify-center px-4 py-10 relative overflow-hidden"
@@ -236,9 +258,6 @@ export default function LoginPage() {
       {/* Purple glow */}
       <div className="pointer-events-none absolute inset-0"
         style={{ background: "radial-gradient(ellipse 70% 50% at 50% 0%, rgba(168,85,247,0.12) 0%, transparent 70%)" }} />
-
-      {/* Invisible reCAPTCHA mount point (Firebase phone auth) */}
-      <div id={`rcv-${recaptchaId}`} className="hidden" />
 
       {/* Logo */}
       <motion.div initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }}
@@ -283,17 +302,15 @@ export default function LoginPage() {
                     )}
                     {mode === "phone" && (
                       <span className="text-[8px] font-bold px-1.5 py-0.5 rounded-full"
-                        style={hasFirebase
-                          ? { background: "rgba(168,85,247,0.2)", color: "#c084fc" }
-                          : { background: "rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.35)" }}>
-                        {hasFirebase ? "FREE" : "SETUP"}
+                        style={{ background: "rgba(37,211,102,0.15)", color: "#25D366" }}>
+                        WA+SMS
                       </span>
                     )}
                   </button>
                 ))}
               </div>
 
-              {/* Email OTP input */}
+              {/* ── Email OTP input ── */}
               {otpMode === "email" && (
                 <motion.div key="email-input" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                   className="space-y-3">
@@ -315,24 +332,24 @@ export default function LoginPage() {
                 </motion.div>
               )}
 
-              {/* Phone OTP input */}
+              {/* ── Phone OTP input ── */}
               {otpMode === "phone" && (
                 <motion.div key="phone-input" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
                   className="space-y-3">
 
-                  {!hasFirebase && (
-                    <div className="px-3 py-3 rounded-2xl border text-xs leading-relaxed space-y-1.5"
-                      style={{ background: "rgba(251,191,36,0.06)", borderColor: "rgba(251,191,36,0.2)" }}>
-                      <p className="text-yellow-400 font-semibold">Free Firebase setup needed (5 min)</p>
-                      <ol className="text-yellow-400/70 list-decimal list-inside space-y-0.5">
-                        <li>Go to <span className="font-mono text-yellow-300">console.firebase.google.com</span></li>
-                        <li>Create a free project → Authentication → Phone → Enable</li>
-                        <li>Project Settings → Web app → copy config</li>
-                        <li>Add 3 keys to Replit Secrets: <span className="font-mono">VITE_FIREBASE_API_KEY</span>, <span className="font-mono">VITE_FIREBASE_PROJECT_ID</span>, <span className="font-mono">VITE_FIREBASE_APP_ID</span></li>
-                      </ol>
-                      <p className="text-yellow-400/50">Free tier: 10,000 SMS/month. No credit card required.</p>
+                  {/* Delivery method info */}
+                  <div className="px-3 py-2.5 rounded-2xl border text-xs space-y-1"
+                    style={{ background: "rgba(37,211,102,0.05)", borderColor: "rgba(37,211,102,0.18)" }}>
+                    <div className="flex items-center gap-2">
+                      <WhatsAppIcon size={14} />
+                      <span className="text-green-400 font-semibold">WhatsApp first</span>
+                      <span className="text-white/30">→ falls back to SMS</span>
                     </div>
-                  )}
+                    <p className="text-white/30 leading-relaxed">
+                      OTP arrives from your <span className="text-green-400/80">Official Business Account</span> on WhatsApp,
+                      or from <span className="text-purple-400/80">KAROR</span> via SMS.
+                    </p>
+                  </div>
 
                   {/* Country picker */}
                   <div className="relative">
@@ -363,18 +380,18 @@ export default function LoginPage() {
                     </div>
                     <input type="tel" placeholder="3XX XXXXXXX"
                       value={phoneNum} onChange={e => setPhoneNum(e.target.value)}
-                      onKeyDown={e => e.key === "Enter" && hasFirebase && handleSend()}
+                      onKeyDown={e => e.key === "Enter" && handleSend()}
                       className="flex-1 px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/25 focus:outline-none focus:border-purple-500/50 transition-colors font-mono tracking-wide"
                       autoFocus />
                   </div>
 
                   <button onClick={handleSend}
-                    disabled={loading || !phoneNum.trim() || !hasFirebase}
+                    disabled={loading || !phoneNum.trim()}
                     className="w-full py-3.5 rounded-2xl font-bold text-white text-sm disabled:opacity-40 flex items-center justify-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98]"
                     style={{ background: "linear-gradient(135deg, #7c3aed, #4f46e5)", boxShadow: "0 0 20px rgba(124,58,237,0.35)" }}>
                     {loading
                       ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                      : <><Phone className="w-4 h-4" /> Send SMS code</>}
+                      : <><WhatsAppIcon size={16} /> Send OTP via WhatsApp / SMS</>}
                   </button>
                 </motion.div>
               )}
@@ -389,10 +406,10 @@ export default function LoginPage() {
               {/* Social buttons */}
               <div className="space-y-2.5">
                 {[
-                  { id: "google"   as SocialId, label: "Continue with Google",   bg: "bg-white",       text: "text-gray-800", border: "border border-gray-200/20", icon: <GoogleIcon />, ready: true, badge: null },
-                  { id: "facebook" as SocialId, label: "Continue with Facebook", bg: "bg-[#1877F2]",   text: "text-white",   border: "",                         icon: <div className="flex items-center gap-1"><FacebookIcon /><InstagramIcon /></div>, ready: true, badge: "also Instagram" },
-                  { id: "apple"    as SocialId, label: "Continue with Apple ID", bg: "bg-black",       text: "text-white",   border: "border border-white/20",   icon: <AppleIcon />, ready: true, badge: null },
-                  { id: "tiktok"   as SocialId, label: "Continue with TikTok",   bg: "bg-[#010101]",   text: "text-white",   border: "border border-white/10",   icon: <TikTokIcon />, ready: false, badge: "setup required" },
+                  { id: "google"   as SocialId, label: "Continue with Google",   bg: "bg-white",     text: "text-gray-800", border: "border border-gray-200/20", icon: <GoogleIcon />,   ready: true,  badge: null },
+                  { id: "facebook" as SocialId, label: "Continue with Facebook", bg: "bg-[#1877F2]", text: "text-white",   border: "",                         icon: <div className="flex items-center gap-1"><FacebookIcon /><InstagramIcon /></div>, ready: true, badge: "also Instagram" },
+                  { id: "apple"    as SocialId, label: "Continue with Apple ID", bg: "bg-black",     text: "text-white",   border: "border border-white/20",   icon: <AppleIcon />,    ready: true,  badge: null },
+                  { id: "tiktok"   as SocialId, label: "Continue with TikTok",   bg: "bg-[#010101]", text: "text-white",   border: "border border-white/10",   icon: <TikTokIcon />,   ready: false, badge: "setup required" },
                 ].map(btn => (
                   <button key={btn.id}
                     onClick={() => btn.ready ? handleSocial(btn.id) : undefined}
@@ -442,17 +459,34 @@ export default function LoginPage() {
                 <ArrowLeft className="w-4 h-4" /> Back
               </button>
 
-              <div className="text-center">
-                <div className="w-12 h-12 rounded-2xl mx-auto mb-4 flex items-center justify-center"
-                  style={{ background: "linear-gradient(135deg, rgba(124,58,237,0.3), rgba(79,70,229,0.3))", border: "1px solid rgba(124,58,237,0.3)" }}>
-                  {otpMode === "email" ? <Mail className="w-6 h-6 text-purple-400" /> : <Phone className="w-6 h-6 text-purple-400" />}
+              <div className="text-center space-y-3">
+                {/* Channel icon */}
+                <div className="w-12 h-12 rounded-2xl mx-auto flex items-center justify-center"
+                  style={{
+                    background: otpMode === "phone" && deliveryChannel === "whatsapp"
+                      ? "rgba(37,211,102,0.15)" : "rgba(124,58,237,0.2)",
+                    border: `1px solid ${otpMode === "phone" && deliveryChannel === "whatsapp"
+                      ? "rgba(37,211,102,0.3)" : "rgba(124,58,237,0.3)"}`,
+                  }}>
+                  {otpMode === "email"
+                    ? <Mail className="w-6 h-6 text-purple-400" />
+                    : deliveryChannel === "whatsapp"
+                      ? <WhatsAppIcon size={24} />
+                      : <Phone className="w-6 h-6 text-purple-400" />}
                 </div>
-                <h2 className="text-white font-black text-xl">Enter the code</h2>
-                <p className="text-white/40 text-sm mt-1">
-                  Sent to <span className="text-white/70 font-mono">{sentTo}</span>
-                </p>
+
+                <div>
+                  <h2 className="text-white font-black text-xl">Enter the code</h2>
+                  <p className="text-white/40 text-sm mt-1">
+                    Sent to <span className="text-white/70 font-mono">{sentTo}</span>
+                  </p>
+                </div>
+
+                {/* Delivery channel pill */}
+                {otpMode === "phone" && <ChannelPill channel={deliveryChannel} />}
+
                 {otpMode === "email" && (
-                  <p className="text-white/25 text-[10px] mt-1">Check your spam folder if it doesn't arrive</p>
+                  <p className="text-white/25 text-[10px]">Check your spam folder if it doesn't arrive</p>
                 )}
               </div>
 
@@ -503,6 +537,9 @@ export default function LoginPage() {
           )}
 
         </AnimatePresence>
+
+        {/* ── Suppress unused warning ── */}
+        {false && hasSupabase && null}
       </motion.div>
     </div>
   );

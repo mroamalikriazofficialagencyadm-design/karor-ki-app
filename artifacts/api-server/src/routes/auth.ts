@@ -2,29 +2,31 @@
  * Auth routes — secure server-side profile management.
  *
  * POST /api/auth/mark-verified
- *   Requires a valid auth token in the Authorization header.
+ *   Requires Authorization: Bearer <token> where token is one of:
+ *     • Supabase access token  (email / social providers)
+ *     • Firebase ID token      (legacy Firebase phone auth)
+ *     • OTP token              (our HMAC-signed token from POST /api/otp/verify)
  *   The server validates the token and extracts the UID — the client
- *   cannot forge a different UID. is_verified is then written to `profiles`.
- *
- *   Header:  Authorization: Bearer <supabase-access-token | firebase-id-token>
- *   Body:    { provider: "email"|"phone"|"google"|"facebook"|"apple", identifier?: string }
+ *   cannot spoof a different uid.  is_verified is then written to `profiles`.
  *
  * GET /api/auth/profile/:uid
  *   Returns the profile row for a given uid.
  */
 import { Router, type IRouter } from "express";
 import { pool } from "@workspace/db";
-import { verifySupabaseToken, verifyFirebaseToken } from "../lib/auth-verify.js";
+import {
+  verifySupabaseToken,
+  verifyFirebaseToken,
+  verifyOtpToken,
+} from "../lib/auth-verify.js";
 
 const router: IRouter = Router();
 
 /* ── POST /api/auth/mark-verified ────────────────────────────────────────────
- * Security model:
- *   1. Extract Bearer token from Authorization header
- *   2. Phone provider  → validate via Firebase identitytoolkit (Google verifies)
- *   3. All other providers → validate via Supabase /auth/v1/user (Supabase verifies)
- *   4. Use the UID returned by the validated token — ignore any client-sent uid
- *   5. Write is_verified = TRUE to the profiles table
+ * Token resolution order:
+ *   1. Looks like our OTP token (contains "otp" provider claim)  → verifyOtpToken
+ *   2. Phone provider otherwise                                  → verifyFirebaseToken (legacy)
+ *   3. All other providers (email, google, facebook, apple)      → verifySupabaseToken
  */
 router.post("/auth/mark-verified", async (req, res) => {
   const authHeader = req.headers["authorization"] ?? "";
@@ -45,10 +47,15 @@ router.post("/auth/mark-verified", async (req, res) => {
     return;
   }
 
-  // ── Validate token and extract UID ────────────────────────────────────────
+  // ── Validate token + extract UID ──────────────────────────────────────────
   let identity: { uid: string; email?: string; phone?: string };
   try {
-    if (provider === "phone") {
+    // Try our OTP token first (two-part: base64.sig)
+    // A standard JWT has 3 parts (aaa.bbb.ccc); ours has 2 (base64.hmac)
+    if (token.split(".").length === 2) {
+      identity = verifyOtpToken(token);
+    } else if (provider === "phone") {
+      // Legacy Firebase phone auth
       identity = await verifyFirebaseToken(token);
     } else {
       identity = await verifySupabaseToken(token);
@@ -59,7 +66,7 @@ router.post("/auth/mark-verified", async (req, res) => {
     return;
   }
 
-  // ── Persist verification — use server-extracted UID, never client's ───────
+  // ── Persist — use server-extracted UID, never the client's ───────────────
   const finalIdentifier = identifier ?? identity.email ?? identity.phone ?? null;
 
   await pool.query(

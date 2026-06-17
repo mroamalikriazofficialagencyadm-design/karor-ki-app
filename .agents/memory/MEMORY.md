@@ -1,5 +1,1 @@
-- [Orval path+query param collision](orval-path-query-collision.md) — operations with BOTH path params AND query params cause TS2308; use query-only params instead
-- [Malik WebRTC signaling](malik-ws.md) — WS at /api/malik/ws; Supabase Realtime Broadcast is primary signaling transport; WS is fallback
-- [Supabase Malik integration](supabase-malik.md) — free tier auth+DB+Realtime; VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY; SQL at supabase/migrations/001_malik_init.sql
-- [Supabase RLS self-reference fix](supabase-rls-recursion.md) — RLS policy on table A that queries table A = infinite recursion; fix with SECURITY DEFINER helper function
-- [AuthContext pattern](auth-context.md) — useAuth() always returns userId (Supabase UUID or localStorage fallback); isGuest=true when no Supabase session
+- [Phone OTP architecture](phone-otp.md) — server-side WhatsApp→SMS fallback replaces Firebase; HMAC token signed with SESSION_SECRET
