@@ -65,7 +65,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <div className="w-8 h-8 rounded bg-primary/20 flex items-center justify-center text-primary font-bold text-xs">MRG</div>
             <span className="font-semibold text-white/80">Karor Ki App</span>
           </div>
-          <p className="text-center">© {new Date().getFullYear()} Global Stream · 195 Countries · All rights reserved.</p>
+          <div className="flex items-center gap-4 flex-wrap justify-center">
+            <p>© {new Date().getFullYear()} Karor Ki App · 195 Countries · All rights reserved.</p>
+            <a href="/legal" className="underline hover:text-white/70 transition-colors whitespace-nowrap">Legal &amp; DMCA</a>
+          </div>
         </div>
       </footer>
 

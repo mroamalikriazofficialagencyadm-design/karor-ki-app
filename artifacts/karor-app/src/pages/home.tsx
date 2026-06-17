@@ -17,7 +17,7 @@ import { Shell } from "@/components/layout/Shell";
 import { HeroBanner } from "@/components/home/HeroBanner";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
-  Film, PlayCircle, TrendingUp, Sparkles, Loader2, X,
+  Film, PlayCircle, TrendingUp, Sparkles, Loader2, X, Flag,
 } from "lucide-react";
 import {
   useInfiniteDiscover, useInfiniteCatalog, type CatalogItem,
@@ -25,6 +25,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { useLocation } from "wouter";
+import { ReportVideoModal } from "@/components/video/ReportVideoModal";
 
 // ── URL helpers ───────────────────────────────────────────────────────────────
 function youtubeId(url: string): string | null {
@@ -145,6 +146,7 @@ function CatalogCard({
   onPlay: (item: CatalogItem) => void;
 }) {
   const [, navigate] = useLocation();
+  const [reportOpen, setReportOpen] = useState(false);
   const ytId   = youtubeId(item.videoUrl);
   const archId = archiveId(item.videoUrl);
   const thumb  = item.thumbnailUrl
@@ -222,8 +224,27 @@ function CatalogCard({
           {item.year     && <span>{item.year}</span>}
           {item.genre    && <span>· {item.genre.split(",")[0]}</span>}
           {item.language && <span>· {item.language.toUpperCase()}</span>}
+          <button
+            className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity duration-200 p-1 rounded hover:bg-red-500/15 text-white/25 hover:text-red-400"
+            title="Report Copyright"
+            onClick={(e) => {
+              e.stopPropagation();
+              setReportOpen(true);
+            }}
+          >
+            <Flag className="w-3 h-3" />
+          </button>
         </div>
       </div>
+
+      {reportOpen && (
+        <ReportVideoModal
+          videoId={item.id}
+          videoTitle={item.title}
+          videoUrl={item.videoUrl}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
     </motion.div>
   );
 }
