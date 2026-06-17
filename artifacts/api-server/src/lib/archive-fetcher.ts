@@ -110,6 +110,19 @@ const HARD_BLOCKLIST = [
   // Animation / kids (user explicitly blocked cartoons/digimon)
   "animation", "animated", "anime", "manga",
   "kids", "children", "nursery",
+  // Reviews, podcasts, gaming, meta-content — not actual content
+  "review",           // catches "movie review", "album review", "trailer review"
+  "podcast", "commentary", "reaction video", "fan dub",
+  "behind the scenes", "making of",
+  "gaming", "gameplay", "video game", "video games",
+  "previews",         // trailer/preview compilations
+  // Investigative journalism / political news
+  "investigates", "investigation report",
+  "scandal", "federal investigation",
+  "proud boys", "oath keepers",
+  "brian ross",
+  // Sports commentary / non-drama
+  "sportscast", "sport commentary",
 ];
 
 /**
@@ -128,6 +141,11 @@ function isItemSafe(title: string, subjects: string[], year: number | null): boo
 
   // Gate 2 — year (reject pre-2000 content)
   if (year !== null && year < 2000) return false;
+
+  // Gate 2b — year embedded IN the title e.g. "(1984)" or "[1975]"
+  // Archive.org year field = upload year, not production year — titles reveal the truth
+  const titleYearMatch = titleLow.match(/[\(\[](19\d{2})[\)\]]/);
+  if (titleYearMatch) return false;
 
   // Gate 3 — whitelist: must have at least one approved genre
   const hasWhitelist = [...WHITELIST_SUBJECTS].some(w => fullHay.includes(w));
