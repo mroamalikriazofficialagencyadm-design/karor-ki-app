@@ -12,10 +12,10 @@
 
 import { db } from "@workspace/db";
 import { mediaLibrary } from "@workspace/db";
-import { sql } from "drizzle-orm";
+import { sql, eq } from "drizzle-orm";
 import { logger } from "./logger.js";
 import {
-  fetchArchiveInitialBatch,
+  fetchArchivePage,
   fetchArchiveIncremental,
   ARCHIVE_QUERIES,
 } from "./archive-fetcher.js";
@@ -52,43 +52,90 @@ async function insertBatch(items: InsertMedia[]): Promise<number> {
 
 // ── Initial populate ───────────────────────────────────────────────────────────
 
+// Number of archive.org pages to fetch per query on fresh install
+const INITIAL_PAGES_PER_QUERY = 4;
+const INITIAL_ROWS_PER_PAGE   = 500;
+
 /**
- * First-time population: fetch pagesPerQuery pages per query (default 2 = ~1,000
- * items per query × 38 queries = ~38,000 items). Runs once per server process.
+ * First-time population: iterates every query in ARCHIVE_QUERIES, fetches
+ * INITIAL_PAGES_PER_QUERY pages each, and inserts results into the DB
+ * *immediately after each query* — so content appears in the app within
+ * seconds of startup rather than waiting for all network calls to finish.
+ *
+ * Skips if the DB already contains content (guard against re-flooding on
+ * server restart when the DB is healthy).
  */
 export async function runArchiveBotInitial(): Promise<void> {
   if (initialDone) return;
 
-  // Skip bulk population when the DB already has content — prevents re-flooding
-  // after a manual truncation followed by server restart.
+  // Only count archive-sourced rows — other bots (live, media-bot) may have
+  // already seeded a few records; those should not block the archive populate.
   const [{ existing }] = await db
     .select({ existing: sql<number>`count(*)::int` })
-    .from(mediaLibrary);
+    .from(mediaLibrary)
+    .where(eq(mediaLibrary.source, "archive"));
 
   if (existing > 0) {
     initialDone = true;
-    logger.info({ existing }, "ArchiveBot: DB already populated — skipping initial bulk");
+    logger.info({ existing }, "ArchiveBot: DB already has archive content — skipping initial bulk");
     return;
   }
 
   initialDone = true;
+  logger.info(
+    { queries: ARCHIVE_QUERIES.length, pagesPerQuery: INITIAL_PAGES_PER_QUERY },
+    "ArchiveBot: starting progressive initial population",
+  );
 
-  logger.info("ArchiveBot: starting initial bulk population");
+  let totalInserted = 0;
 
-  try {
-    const items    = await fetchArchiveInitialBatch(4, 500);
-    const inserted = await insertBatch(items);
+  for (let qi = 0; qi < ARCHIVE_QUERIES.length; qi++) {
+    const query     = ARCHIVE_QUERIES[qi]!;
+    const pageItems: InsertMedia[] = [];
 
-    const [{ total }] = await db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(mediaLibrary);
+    for (let p = 0; p < INITIAL_PAGES_PER_QUERY; p++) {
+      try {
+        const items = await fetchArchivePage(
+          query,
+          p * INITIAL_ROWS_PER_PAGE,
+          INITIAL_ROWS_PER_PAGE,
+        );
+        pageItems.push(...items);
+      } catch (err) {
+        logger.warn({ err, qi, page: p, label: query.label },
+          "ArchiveBot: page fetch failed — skipping");
+      }
+      // Brief pause between pages to avoid hammering the archive.org API
+      if (p < INITIAL_PAGES_PER_QUERY - 1) {
+        await new Promise<void>(r => setTimeout(r, 250));
+      }
+    }
 
-    logger.info({ fetched: items.length, inserted, total },
-      "ArchiveBot: initial population complete");
-  } catch (err) {
-    logger.error({ err }, "ArchiveBot: initial population failed");
-    initialDone = false; // allow retry
+    if (pageItems.length > 0) {
+      const inserted = await insertBatch(pageItems);
+      totalInserted += inserted;
+    }
+
+    // Log progress every 10 queries and on the final query
+    if ((qi + 1) % 10 === 0 || qi === ARCHIVE_QUERIES.length - 1) {
+      const [{ total }] = await db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(mediaLibrary);
+      logger.info(
+        { queryNum: qi + 1, totalQueries: ARCHIVE_QUERIES.length, totalInserted, dbTotal: total },
+        "ArchiveBot: initial population progress",
+      );
+    }
+
+    // Pause between queries
+    await new Promise<void>(r => setTimeout(r, 300));
   }
+
+  const [{ total }] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(mediaLibrary);
+
+  logger.info({ totalInserted, dbTotal: total }, "ArchiveBot: initial population complete");
 }
 
 // ── Incremental run ────────────────────────────────────────────────────────────
