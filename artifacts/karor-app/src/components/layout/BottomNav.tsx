@@ -3,7 +3,7 @@
  * Visible only on screens smaller than `md` (768 px).
  * Covers all 7 primary routes so every section is one tap away.
  */
-import { Film, PlayCircle, Tv2, MessageSquare, Globe, LayoutGrid, Clapperboard } from "lucide-react";
+import { Film, PlayCircle, Tv2, MessageSquare, Globe, LayoutGrid, TrendingUp } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +13,7 @@ const TABS = [
   { href: "/catalog",    label: "Catalog",  Icon: LayoutGrid,      live: false },
   { href: "/stream",     label: "Stream",   Icon: Globe,           live: false },
   { href: "/free-tv",    label: "Free TV",  Icon: Tv2,             live: true  },
-  { href: "/studio",     label: "Studio",   Icon: Clapperboard,    live: false },
+  { href: "/trading",    label: "Trade",    Icon: TrendingUp,      live: false },
   { href: "/malik",      label: "Malik",    Icon: MessageSquare,   live: false },
 ] as const;
 

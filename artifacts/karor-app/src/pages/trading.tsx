@@ -24,6 +24,7 @@ import {
   BookOpen, ChevronRight, Flame, BarChart3,
   Shield, RefreshCw, Clock, Users, Globe2,
   GraduationCap, Zap, ArrowUpRight, BadgeCheck,
+  Copy, Gift, CheckCircle2, Share2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWebView } from "@/context/WebViewContext";
@@ -349,6 +350,155 @@ function GuideCard({ guide }: { guide: Guide }) {
   );
 }
 
+// ── Referral Cashback Section ─────────────────────────────────────────────────
+
+const REFERRAL_CODE = "KAROR10";
+const REFERRAL_LINK = "https://karor.app/ref/KAROR10";
+
+function ReferralCashbackSection() {
+  const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+
+  const copyCode = () => {
+    void navigator.clipboard.writeText(REFERRAL_CODE);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const copyLink = () => {
+    void navigator.clipboard.writeText(REFERRAL_LINK);
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 2000);
+  };
+
+  const shareLink = () => {
+    if (navigator.share) {
+      void navigator.share({
+        title: "Join Karor Ki App — Get 10% Cashback on Trading",
+        text: "Sign up via my referral and start trading with 10% cashback on every broker commission!",
+        url: REFERRAL_LINK,
+      });
+    } else {
+      copyLink();
+    }
+  };
+
+  return (
+    <section>
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="rounded-2xl overflow-hidden border border-yellow-500/25"
+        style={{ background: "linear-gradient(145deg, #1a1100 0%, #221800 50%, #120d00 100%)" }}
+      >
+        {/* Header stripe */}
+        <div
+          className="px-5 py-4 flex items-center gap-3 border-b border-yellow-500/15"
+          style={{ background: "linear-gradient(90deg, rgba(212,175,55,0.12), rgba(255,215,0,0.06))" }}
+        >
+          <div className="w-10 h-10 rounded-xl bg-yellow-500/20 border border-yellow-500/30 flex items-center justify-center flex-shrink-0">
+            <Gift className="w-5 h-5 text-yellow-400" />
+          </div>
+          <div>
+            <h3 className="text-white font-bold text-base leading-tight">10% Referral Cashback</h3>
+            <p className="text-yellow-400/70 text-xs mt-0.5">Flat rate · Every broker · Instant</p>
+          </div>
+          <div className="ml-auto px-3 py-1.5 rounded-full text-xs font-black text-black"
+            style={{ background: "linear-gradient(135deg, #D4AF37, #FFD700)" }}>
+            10% BACK
+          </div>
+        </div>
+
+        <div className="p-5 space-y-5">
+          {/* How it works */}
+          <div className="space-y-2.5">
+            {[
+              { icon: "🔗", title: "Share your referral link",   desc: "Send it to friends, family, or post it anywhere" },
+              { icon: "✅", title: "They sign up via your link",  desc: "They register on any broker through Karor Ki App" },
+              { icon: "💰", title: "You earn 10% cashback",       desc: "Flat 10% of every broker commission — paid to you" },
+            ].map(({ icon, title, desc }) => (
+              <div key={title} className="flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-white/6 border border-white/8 flex items-center justify-center text-base flex-shrink-0">
+                  {icon}
+                </div>
+                <div>
+                  <p className="text-white font-semibold text-sm">{title}</p>
+                  <p className="text-white/40 text-xs leading-snug">{desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Referral code */}
+          <div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 p-4 space-y-3">
+            <p className="text-yellow-300/60 text-xs font-semibold uppercase tracking-wider">Your Referral Code</p>
+            <div className="flex items-center gap-3">
+              <div className="flex-1 rounded-lg bg-black/40 border border-white/10 px-4 py-3">
+                <p className="text-yellow-400 font-black text-xl tracking-[0.2em]">{REFERRAL_CODE}</p>
+              </div>
+              <button
+                onClick={copyCode}
+                className={cn(
+                  "flex items-center gap-1.5 px-4 py-3 rounded-lg text-xs font-bold transition-all",
+                  copied
+                    ? "bg-emerald-500/20 border border-emerald-500/30 text-emerald-400"
+                    : "bg-white/8 border border-white/12 text-white/70 hover:bg-white/12"
+                )}
+              >
+                {copied ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copied ? "Copied!" : "Copy"}
+              </button>
+            </div>
+          </div>
+
+          {/* Referral link */}
+          <div className="space-y-2">
+            <p className="text-white/40 text-xs font-semibold uppercase tracking-wider">Your Referral Link</p>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 rounded-lg bg-black/30 border border-white/8 px-3 py-2.5 overflow-hidden">
+                <p className="text-white/50 text-xs truncate font-mono">{REFERRAL_LINK}</p>
+              </div>
+              <button
+                onClick={copyLink}
+                className={cn(
+                  "flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-bold transition-all flex-shrink-0",
+                  linkCopied
+                    ? "bg-emerald-500/20 border border-emerald-500/30 text-emerald-400"
+                    : "bg-white/8 border border-white/10 text-white/60 hover:bg-white/12"
+                )}
+              >
+                {linkCopied ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {linkCopied ? "Copied!" : "Copy"}
+              </button>
+              <button
+                onClick={shareLink}
+                className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-bold bg-white/8 border border-white/10 text-white/60 hover:bg-white/12 transition-all flex-shrink-0"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                Share
+              </button>
+            </div>
+          </div>
+
+          {/* Stats */}
+          <div className="grid grid-cols-3 gap-3">
+            {[
+              { label: "Cashback Rate", value: "10%",    color: "text-yellow-400" },
+              { label: "Brokers",       value: "6+",     color: "text-blue-400"   },
+              { label: "Payout",        value: "Flat",   color: "text-emerald-400"},
+            ].map(({ label, value, color }) => (
+              <div key={label} className="rounded-xl bg-white/4 border border-white/8 p-3 text-center">
+                <p className={cn("font-black text-xl", color)}>{value}</p>
+                <p className="text-white/35 text-[10px] mt-0.5">{label}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </motion.div>
+    </section>
+  );
+}
+
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function TradingPage() {
@@ -472,13 +622,6 @@ export default function TradingPage() {
         </div>
       </section>
 
-      {/* ── Disclaimer Banner ────────────────────────────────────────────── */}
-      <div className="mx-4 mt-4 px-4 py-3 rounded-xl border border-yellow-500/20 bg-yellow-500/6 flex items-start gap-3">
-        <AlertTriangle className="w-4 h-4 text-yellow-400 flex-shrink-0 mt-0.5" />
-        <p className="text-yellow-300/70 text-xs leading-relaxed">
-          <strong className="text-yellow-300">Not Financial Advice.</strong> This section provides market information and links to licensed external trading platforms only. We are not a broker, financial advisor, or regulated entity. Trading involves significant risk of capital loss. Only invest money you can afford to lose.
-        </p>
-      </div>
 
       <div className="max-w-3xl mx-auto px-4 space-y-10 mt-8">
 
@@ -583,33 +726,8 @@ export default function TradingPage() {
           </div>
         </section>
 
-        {/* ── Passive Income Explainer ───────────────────────────────────── */}
-        <section
-          className="rounded-2xl border border-yellow-500/15 overflow-hidden"
-          style={{ background: "linear-gradient(135deg, #1a1400, #2a2000, #1a1000)" }}
-        >
-          <div className="p-5">
-            <div className="flex items-center gap-2 mb-3">
-              <Zap className="w-5 h-5 text-yellow-400" />
-              <h3 className="text-white font-bold">How Our Referral Model Works</h3>
-            </div>
-            <div className="space-y-3">
-              {[
-                { step: "1", text: "Tap any broker card → registers on their platform via our referral link" },
-                { step: "2", text: "When you trade, the platform pays us a commission (1–60% of their fee revenue)" },
-                { step: "3", text: "You pay the same trading fees as direct sign-up — no surcharge, ever" },
-                { step: "4", text: "Your commission supports Karor Ki App's free content for 195 countries" },
-              ].map(({ step, text }) => (
-                <div key={step} className="flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-yellow-500/20 border border-yellow-500/30 flex items-center justify-center text-yellow-400 text-xs font-bold flex-shrink-0">
-                    {step}
-                  </div>
-                  <p className="text-white/55 text-sm leading-relaxed">{text}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
+        {/* ── 10% Referral Cashback ──────────────────────────────────────── */}
+        <ReferralCashbackSection />
 
         {/* ── Full Risk Disclaimer ───────────────────────────────────────── */}
         <section className="rounded-2xl border border-white/6 bg-white/2 p-5 text-white/25 text-xs leading-relaxed space-y-2">
