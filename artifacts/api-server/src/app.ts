@@ -9,8 +9,9 @@ import { startPatrolBot }    from "./lib/moderation.js";
 import { startLinkPatrol }   from "./lib/link-patrol.js";
 import { startDiscoveryBot } from "./lib/sports-discovery.js";
 import { cdnHeaders }        from "./middleware/cdn-headers.js";
-import { startContentRobot }  from "./lib/content-robot.js";
-import { startBotScheduler }  from "./lib/bot-scheduler.js";
+import { startContentRobot }        from "./lib/content-robot.js";
+import { startBotScheduler }        from "./lib/bot-scheduler.js";
+import { startSelfHealingScheduler } from "./lib/self-healing/scheduler.js";
 
 const app: Express = express();
 
@@ -110,5 +111,9 @@ startContentRobot();
 // Start the Media Bot scheduler
 // (Movie/Drama: every 24h, Clips: every 6h, Live: every 30m)
 startBotScheduler();
+
+// Start the Self-Healing Scheduler
+// (YouTube video health checks every 10min, app route pings every 2min)
+startSelfHealingScheduler();
 
 export default app;

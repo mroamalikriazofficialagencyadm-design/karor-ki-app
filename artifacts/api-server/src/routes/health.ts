@@ -17,6 +17,8 @@ import { Router, type IRouter } from "express";
 import { pool } from "@workspace/db";
 import { cache } from "../lib/cache.js";
 import { coalescerStats } from "../lib/request-coalescer.js";
+import { selfHealingState } from "../lib/self-healing/scheduler.js";
+import { getLatestAppHealth } from "../lib/self-healing/app-monitor.js";
 
 const router: IRouter = Router();
 
@@ -112,6 +114,47 @@ router.get("/health/status", async (_req, res) => {
       heapTotal: toMB(mem.heapTotal),
       external:  toMB(mem.external),
     },
+    time: new Date().toISOString(),
+  });
+});
+
+// ── GET /api/health/self-healing — self-healing monitor status ───────────────
+router.get("/health/self-healing", async (_req, res) => {
+  const appRoutes = await getLatestAppHealth().catch(() => selfHealingState.appRoutes.map((r) => ({
+    name: r.name, url: "", status: r.status, latencyMs: r.latencyMs, httpCode: null, error: null,
+  })));
+
+  const overallStatus = (() => {
+    if (selfHealingState.videosInactive > selfHealingState.videosTotal * 0.3) return "critical";
+    if (appRoutes.some((r) => r.status === "down"))     return "degraded";
+    if (appRoutes.some((r) => r.status === "degraded")) return "degraded";
+    return "healthy";
+  })();
+
+  res.json({
+    status: overallStatus,
+    selfHealing: {
+      started:          selfHealingState.started,
+      lastVideoCheckAt: selfHealingState.lastVideoCheckAt?.toISOString() ?? null,
+      lastAppCheckAt:   selfHealingState.lastAppCheckAt?.toISOString()   ?? null,
+    },
+    videos: {
+      total:    selfHealingState.videosTotal,
+      active:   selfHealingState.videosActive,
+      inactive: selfHealingState.videosInactive,
+      replaced: selfHealingState.videosReplaced,
+    },
+    appRoutes: appRoutes.map((r) => ({
+      name:      r.name,
+      status:    r.status,
+      latencyMs: r.latencyMs,
+      httpCode:  r.httpCode,
+    })),
+    recentEvents: selfHealingState.recentEvents.slice(0, 20).map((e) => ({
+      type:  e.type,
+      label: e.label,
+      at:    e.at.toISOString(),
+    })),
     time: new Date().toISOString(),
   });
 });
