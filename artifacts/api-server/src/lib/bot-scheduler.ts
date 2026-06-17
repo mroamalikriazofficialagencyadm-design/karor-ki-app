@@ -19,6 +19,7 @@ import {
   runAllBotsOnce,
 } from "./media-bot.js";
 import { runTmdbBot } from "./tmdb-bot.js";
+import { runArchiveBot, runArchiveBotInitial } from "./archive-bot.js";
 
 interface BotEntry {
   section:          string;
@@ -30,19 +31,21 @@ interface BotEntry {
 }
 
 const BOTS: Record<string, BotEntry> = {
-  movie: { section:"movie", intervalMs: 24 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  drama: { section:"drama", intervalMs: 24 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  clip:  { section:"clip",  intervalMs:  6 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  live:  { section:"live",  intervalMs: 30 * 60 * 1000,       lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  tmdb:  { section:"tmdb",  intervalMs:  6 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  movie:   { section:"movie",   intervalMs: 24 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  drama:   { section:"drama",   intervalMs: 24 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  clip:    { section:"clip",    intervalMs:  6 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  live:    { section:"live",    intervalMs: 30 * 60 * 1000,       lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  tmdb:    { section:"tmdb",    intervalMs:  6 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  archive: { section:"archive", intervalMs:  2 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
 };
 
 const RUNNERS: Record<string, () => Promise<void>> = {
-  movie: runMovieBot,
-  drama: runDramaBot,
-  clip:  runClipBot,
-  live:  runLiveBot,
-  tmdb:  runTmdbBot,
+  movie:   runMovieBot,
+  drama:   runDramaBot,
+  clip:    runClipBot,
+  live:    runLiveBot,
+  tmdb:    runTmdbBot,
+  archive: runArchiveBot,
 };
 
 function scheduleBot(key: string): void {
@@ -75,7 +78,7 @@ export function startBotScheduler(): void {
   started = true;
   logger.info("BotScheduler: starting — Movie(24h) Drama(24h) Clip(6h) Live(30m) TMDB(6h)");
 
-  // Run all bots immediately on startup to populate DB
+  // Run legacy bots once on startup (movie/drama/clip/live)
   void runAllBotsOnce().then(() => {
     logger.info("BotScheduler: initial population run complete");
     const now = Date.now();
@@ -84,6 +87,11 @@ export function startBotScheduler(): void {
       bot.nextRunAt = new Date(now + bot.intervalMs);
     }
   });
+
+  // Archive bot: kick off large initial population in background (non-blocking)
+  void runArchiveBotInitial().catch((err) =>
+    logger.error({ err }, "BotScheduler: archive initial population error"),
+  );
 
   // Schedule periodic runs
   for (const key of Object.keys(BOTS)) {
@@ -126,7 +134,7 @@ export interface BotStatus {
 
 export function getBotSchedulerStatus(): BotStatus[] {
   const labels: Record<string, string> = {
-    movie:"Every 24h", drama:"Every 24h", clip:"Every 6h", live:"Every 30m", tmdb:"Every 6h",
+    movie:"Every 24h", drama:"Every 24h", clip:"Every 6h", live:"Every 30m", tmdb:"Every 6h", archive:"Every 2h",
   };
   return Object.entries(BOTS).map(([key, b]) => ({
     section:      b.section,

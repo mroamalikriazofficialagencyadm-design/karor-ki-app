@@ -36,6 +36,12 @@ function youtubeId(url: string): string | null {
   return m?.[1] ?? null;
 }
 function ytThumb(id: string) { return `https://i.ytimg.com/vi/${id}/mqdefault.jpg`; }
+
+function archiveId(url: string): string | null {
+  const m = url.match(/archive\.org\/embed\/([^/?#]+)/);
+  return m?.[1] ?? null;
+}
+function archiveThumb(id: string) { return `https://archive.org/services/img/${id}`; }
 function fmtDur(s: number) {
   if (s === 0) return "LIVE";
   const m = Math.floor(s / 60);
@@ -61,7 +67,8 @@ const TYPE_BADGE: Record<string, string> = {
 
 // ── Video modal for non-YouTube URLs ─────────────────────────────────────────
 function VideoModal({ item, onClose }: { item: CatalogItem; onClose: () => void }) {
-  const ytId = youtubeId(item.videoUrl);
+  const ytId   = youtubeId(item.videoUrl);
+  const archId = archiveId(item.videoUrl);
   return (
     <motion.div
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -78,6 +85,11 @@ function VideoModal({ item, onClose }: { item: CatalogItem; onClose: () => void 
             <iframe className="absolute inset-0 w-full h-full"
               src={`https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1`}
               allow="autoplay; fullscreen" allowFullScreen title={item.title} />
+          ) : archId ? (
+            <iframe className="absolute inset-0 w-full h-full"
+              src={`https://archive.org/embed/${archId}?autoplay=1`}
+              allow="autoplay; fullscreen" allowFullScreen title={item.title}
+              sandbox="allow-scripts allow-same-origin allow-presentation allow-popups" />
           ) : (
             <video className="absolute inset-0 w-full h-full" controls autoPlay>
               <source src={item.videoUrl} />
@@ -117,7 +129,10 @@ function VideoModal({ item, onClose }: { item: CatalogItem; onClose: () => void 
 // ── Media card ────────────────────────────────────────────────────────────────
 function MediaCard({ item, onClick }: { item: CatalogItem; onClick: () => void }) {
   const ytId  = youtubeId(item.videoUrl);
-  const thumb = item.thumbnailUrl ?? (ytId ? ytThumb(ytId) : null)
+  const archId = archiveId(item.videoUrl);
+  const thumb = item.thumbnailUrl
+    ?? (ytId   ? ytThumb(ytId)         : null)
+    ?? (archId ? archiveThumb(archId)  : null)
     ?? (item.posterPath ? `https://image.tmdb.org/t/p/w500${item.posterPath}` : null);
   const isLive = item.type === "live";
 

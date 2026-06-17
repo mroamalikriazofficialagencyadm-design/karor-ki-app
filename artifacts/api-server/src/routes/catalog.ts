@@ -112,7 +112,7 @@ router.get("/catalog", async (req: Request, res: Response) => {
   const limit    = Math.min(100, Math.max(1, parseInt(String(req.query["limit"] ?? "24"), 10)));
 
   const validTypes   = ["movie", "drama", "clip", "live"];
-  const validSources = ["tmdb", "pool", "admin"];
+  const validSources = ["tmdb", "pool", "admin", "archive"];
 
   try {
     const conditions = [eq(mediaLibrary.isActive, true)];

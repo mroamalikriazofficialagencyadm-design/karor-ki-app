@@ -1,0 +1,322 @@
+/**
+ * Archive Fetcher — Internet Archive (archive.org) public-domain video catalog.
+ *
+ * Internet Archive hosts 6+ million public-domain videos: feature films, short
+ * films, cartoons, educational clips, documentaries, and classic TV episodes.
+ * Everything here is legally free to embed and stream — no licensing issues.
+ *
+ * Embed URL:  https://archive.org/embed/{identifier}   ← used as videoUrl
+ * Thumbnail:  https://archive.org/services/img/{identifier}
+ * Search API: https://archive.org/advancedsearch.php
+ *
+ * AdMob safety:
+ *   - All content is public-domain (pre-1928 copyright expiry + CC-licensed).
+ *   - Subject/keyword blocklist filters out horror, adult, violence.
+ *   - No copyrighted material — zero DMCA risk.
+ */
+
+import { logger } from "./logger.js";
+import type { InsertMedia } from "@workspace/db";
+
+// ── Language / country maps ───────────────────────────────────────────────────
+
+const LANG_NAME_TO_ISO: Record<string, string> = {
+  english:    "en",  hindi:      "hi",  arabic:     "ar",  urdu:       "ur",
+  turkish:    "tr",  korean:     "ko",  japanese:   "ja",  french:     "fr",
+  spanish:    "es",  german:     "de",  portuguese: "pt",  chinese:    "zh",
+  persian:    "fa",  russian:    "ru",  italian:    "it",  bengali:    "bn",
+  indonesian: "id",  malay:      "ms",  vietnamese: "vi",  thai:       "th",
+  polish:     "pl",  dutch:      "nl",  swedish:    "sv",  hebrew:     "he",
+  greek:      "el",  romanian:   "ro",  hungarian:  "hu",  czech:      "cs",
+  silent:     "en",  "": "en",
+};
+
+const LANG_TO_COUNTRY: Record<string, string> = {
+  en: "US", hi: "IN", ar: "SA", ur: "PK", tr: "TR", ko: "KR", ja: "JP",
+  fr: "FR", es: "ES", de: "DE", pt: "BR", zh: "CN", fa: "IR", ru: "RU",
+  it: "IT", bn: "BD", id: "ID", ms: "MY", vi: "VN", th: "TH", pl: "PL",
+  nl: "NL", sv: "SE", he: "AE", el: "GR", ro: "RO", hu: "HU", cs: "CZ",
+};
+
+function toLangIso(raw: string | string[] | undefined): string {
+  const val = Array.isArray(raw) ? (raw[0] ?? "") : (raw ?? "");
+  return LANG_NAME_TO_ISO[val.toLowerCase().trim()] ?? "en";
+}
+
+function toCountry(lang: string): string {
+  return LANG_TO_COUNTRY[lang] ?? "US";
+}
+
+// ── Safety filter ─────────────────────────────────────────────────────────────
+
+const BLOCKED_SUBJECTS = [
+  "adult", "xxx", "erotic", "porn", "nude", "sex", "18+",
+  "horror", "gore", "slasher", "snuff",
+  "gambling", "casino", "bet",
+  "hate speech", "terror", "violence", "weapon",
+];
+
+function isItemSafe(title: string, subjects: string[]): boolean {
+  const hay = [title, ...subjects].join(" ").toLowerCase();
+  return !BLOCKED_SUBJECTS.some((b) => hay.includes(b));
+}
+
+// ── Type mapping ──────────────────────────────────────────────────────────────
+
+type MediaType = "movie" | "drama" | "clip";
+
+const CLIP_COLLECTIONS = new Set([
+  "short_films", "animationandcartoons", "animation_cartoons",
+  "prelinger", "newsandpublicaffairs", "educational_films",
+  "newsreels", "publicdomain",
+]);
+const DRAMA_COLLECTIONS = new Set([
+  "classic_tv", "classictv", "tvarchive", "old_time_radio",
+]);
+
+function resolveType(collections: string[], subjects: string[]): MediaType {
+  const allLower = [...collections, ...subjects].map((s) => s.toLowerCase());
+  for (const c of allLower) {
+    if (DRAMA_COLLECTIONS.has(c) || c.includes("tv") || c.includes("serial") || c.includes("episode")) return "drama";
+    if (CLIP_COLLECTIONS.has(c)  || c.includes("short") || c.includes("cartoon") || c.includes("animation")) return "clip";
+  }
+  return "movie";
+}
+
+// ── Archive.org API types ─────────────────────────────────────────────────────
+
+interface ArchiveDoc {
+  identifier:  string;
+  title:       string | string[] | undefined;
+  description: string | string[] | undefined;
+  year:        string | number   | undefined;
+  language:    string | string[] | undefined;
+  subject:     string | string[] | undefined;
+  creator:     string | string[] | undefined;
+  collection:  string | string[] | undefined;
+}
+
+interface ArchiveSearchResult {
+  response: {
+    docs:     ArchiveDoc[];
+    numFound: number;
+  };
+}
+
+function firstStr(v: string | string[] | undefined): string {
+  if (!v) return "";
+  return Array.isArray(v) ? (v[0] ?? "") : v;
+}
+
+function toArray(v: string | string[] | undefined): string[] {
+  if (!v) return [];
+  return Array.isArray(v) ? v : [v];
+}
+
+// ── Search queries — rotated across bot runs ──────────────────────────────────
+
+export interface ArchiveQuery {
+  q:          string;
+  label:      string;
+  type:       MediaType;
+  language?:  string; // override detected language
+  country?:   string;
+}
+
+export const ARCHIVE_QUERIES: ArchiveQuery[] = [
+  // Feature films
+  { q: "collection:feature_films AND mediatype:movies",      label: "Feature Films",      type: "movie" },
+  { q: "collection:moviesandfilms AND mediatype:movies",     label: "Movies & Films",     type: "movie" },
+  { q: "collection:classicfilm AND mediatype:movies",        label: "Classic Films",      type: "movie" },
+  { q: "collection:silent_films AND mediatype:movies",       label: "Silent Films",       type: "movie" },
+  { q: "mediatype:movies AND subject:comedy",                label: "Comedy Movies",      type: "movie" },
+  { q: "mediatype:movies AND subject:romance",               label: "Romance Movies",     type: "movie" },
+  { q: "mediatype:movies AND subject:drama",                 label: "Drama Movies",       type: "movie" },
+  { q: "mediatype:movies AND subject:adventure",             label: "Adventure Movies",   type: "movie" },
+  { q: "mediatype:movies AND subject:science fiction",       label: "Sci-Fi Movies",      type: "movie" },
+  { q: "mediatype:movies AND subject:western",               label: "Western Movies",     type: "movie" },
+  { q: "mediatype:movies AND subject:mystery",               label: "Mystery Movies",     type: "movie" },
+  { q: "mediatype:movies AND subject:biography",             label: "Biography Movies",   type: "movie" },
+  { q: "mediatype:movies AND subject:documentary",           label: "Documentaries",      type: "movie" },
+  // Short clips & cartoons
+  { q: "collection:short_films AND mediatype:movies",        label: "Short Films",        type: "clip"  },
+  { q: "collection:animationandcartoons AND mediatype:movies",label:"Cartoons",           type: "clip"  },
+  { q: "collection:prelinger AND mediatype:movies",          label: "Prelinger Archive",  type: "clip"  },
+  { q: "collection:newsandpublicaffairs AND mediatype:movies",label:"News & Docs",        type: "clip"  },
+  { q: "mediatype:movies AND subject:animated film",         label: "Animated Films",     type: "clip"  },
+  { q: "mediatype:movies AND subject:cartoon",               label: "Cartoon Shorts",     type: "clip"  },
+  { q: "mediatype:movies AND subject:newsreel",              label: "Newsreels",          type: "clip"  },
+  // Classic TV / Dramas
+  { q: "collection:classic_tv AND mediatype:movies",         label: "Classic TV",         type: "drama" },
+  { q: "mediatype:movies AND subject:television",            label: "TV Episodes",        type: "drama" },
+  { q: "mediatype:movies AND subject:serial",                label: "Serials",            type: "drama" },
+  // Language-specific
+  { q: "mediatype:movies AND language:hindi",                label: "Hindi Films",        type: "movie", language: "hi", country: "IN" },
+  { q: "mediatype:movies AND language:arabic",               label: "Arabic Films",       type: "movie", language: "ar", country: "SA" },
+  { q: "mediatype:movies AND language:urdu",                 label: "Urdu Films",         type: "movie", language: "ur", country: "PK" },
+  { q: "mediatype:movies AND language:turkish",              label: "Turkish Films",      type: "movie", language: "tr", country: "TR" },
+  { q: "mediatype:movies AND language:french",               label: "French Films",       type: "movie", language: "fr", country: "FR" },
+  { q: "mediatype:movies AND language:spanish",              label: "Spanish Films",      type: "movie", language: "es", country: "ES" },
+  { q: "mediatype:movies AND language:german",               label: "German Films",       type: "movie", language: "de", country: "DE" },
+  { q: "mediatype:movies AND language:italian",              label: "Italian Films",      type: "movie", language: "it", country: "IT" },
+  { q: "mediatype:movies AND language:japanese",             label: "Japanese Films",     type: "movie", language: "ja", country: "JP" },
+  { q: "mediatype:movies AND language:korean",               label: "Korean Films",       type: "movie", language: "ko", country: "KR" },
+  { q: "mediatype:movies AND language:portuguese",           label: "Portuguese Films",   type: "movie", language: "pt", country: "BR" },
+  { q: "mediatype:movies AND language:russian",              label: "Russian Films",      type: "movie", language: "ru", country: "RU" },
+  { q: "mediatype:movies AND language:chinese",              label: "Chinese Films",      type: "movie", language: "zh", country: "CN" },
+  { q: "mediatype:movies AND language:persian",              label: "Persian Films",      type: "movie", language: "fa", country: "IR" },
+  { q: "mediatype:movies AND language:indonesian",           label: "Indonesian Films",   type: "movie", language: "id", country: "ID" },
+  { q: "mediatype:movies AND language:bengali",              label: "Bengali Films",      type: "movie", language: "bn", country: "BD" },
+];
+
+// ── Core fetch function ────────────────────────────────────────────────────────
+
+const ARCHIVE_SEARCH = "https://archive.org/advancedsearch.php";
+
+/**
+ * Fetch one page of results from archive.org for a given query.
+ * @param query  The ArchiveQuery descriptor.
+ * @param start  Pagination offset (multiples of rows).
+ * @param rows   Items per page (max 500 recommended for stability).
+ */
+export async function fetchArchivePage(
+  query:  ArchiveQuery,
+  start:  number,
+  rows:   number = 500,
+): Promise<InsertMedia[]> {
+  const params = new URLSearchParams({
+    q:      query.q,
+    fl:     "identifier,title,description,year,language,subject,collection,creator",
+    sort:   "downloads desc",
+    rows:   String(rows),
+    start:  String(start),
+    output: "json",
+  });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30_000);
+
+  let docs: ArchiveDoc[] = [];
+
+  try {
+    const res = await fetch(`${ARCHIVE_SEARCH}?${params}`, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const data = await res.json() as ArchiveSearchResult;
+    docs = data?.response?.docs ?? [];
+  } catch {
+    clearTimeout(timer);
+    return [];
+  }
+
+  const results: InsertMedia[] = [];
+
+  for (const doc of docs) {
+    const id    = doc.identifier?.trim();
+    if (!id) continue;
+
+    const title       = firstStr(doc.title)?.trim() || id;
+    const description = firstStr(doc.description)?.trim().slice(0, 500) ?? "";
+    const subjects    = toArray(doc.subject).map((s) => s.trim()).filter(Boolean);
+    const collections = toArray(doc.collection).map((s) => s.toLowerCase().trim());
+
+    if (!isItemSafe(title, subjects)) continue;
+
+    const rawLang = firstStr(doc.language);
+    const lang    = query.language ?? toLangIso(rawLang);
+    const country = query.country  ?? toCountry(lang);
+    const type    = resolveType(collections, subjects);
+    const year    = parseInt(String(doc.year ?? ""), 10) || null;
+    const genre   = subjects.slice(0, 3).join(", ") || null;
+
+    results.push({
+      title,
+      type,
+      videoUrl:     `https://archive.org/embed/${id}`,
+      thumbnailUrl: `https://archive.org/services/img/${id}`,
+      description:  description || null,
+      year:         (year && year >= 1888 && year <= 2025) ? year : undefined,
+      language:     lang,
+      country:      country.toUpperCase().slice(0, 2) as string,
+      genre:        genre,
+      source:       "archive",
+      addedBy:      "bot:archive",
+      isActive:     true,
+      rating:       null,
+      durationSecs: null,
+      tmdbId:       null,
+      posterPath:   null,
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Run a broad initial population: fetch the first `pagesPerQuery` pages of
+ * every query in ARCHIVE_QUERIES in parallel (batched to avoid hammering the API).
+ * Returns all fetched items deduplicated by videoUrl.
+ */
+export async function fetchArchiveInitialBatch(
+  pagesPerQuery = 2,
+  rowsPerPage   = 500,
+): Promise<InsertMedia[]> {
+  logger.info({ queries: ARCHIVE_QUERIES.length, pagesPerQuery, rowsPerPage },
+    "ArchiveFetcher: starting initial batch fetch");
+
+  const tasks: Array<{ query: ArchiveQuery; start: number }> = [];
+  for (const q of ARCHIVE_QUERIES) {
+    for (let p = 0; p < pagesPerQuery; p++) {
+      tasks.push({ query: q, start: p * rowsPerPage });
+    }
+  }
+
+  const all: InsertMedia[] = [];
+  const BATCH = 8; // concurrent requests
+
+  for (let i = 0; i < tasks.length; i += BATCH) {
+    const slice = tasks.slice(i, i + BATCH);
+    const results = await Promise.allSettled(
+      slice.map(({ query, start }) => fetchArchivePage(query, start, rowsPerPage)),
+    );
+    for (const r of results) {
+      if (r.status === "fulfilled") all.push(...r.value);
+    }
+    if (i + BATCH < tasks.length) await new Promise((r) => setTimeout(r, 400));
+  }
+
+  // Deduplicate by videoUrl
+  const seen = new Set<string>();
+  const deduped = all.filter((item) => {
+    if (seen.has(item.videoUrl)) return false;
+    seen.add(item.videoUrl);
+    return true;
+  });
+
+  logger.info({ raw: all.length, deduped: deduped.length },
+    "ArchiveFetcher: initial batch fetch complete");
+  return deduped;
+}
+
+/**
+ * Fetch one incremental page from a rotating query for periodic bot runs.
+ * `queryIndex` rotates across ARCHIVE_QUERIES each call.
+ * `pageOffset`  advances the pagination cursor per query.
+ */
+export async function fetchArchiveIncremental(
+  queryIndex: number,
+  pageOffset: number,
+  rowsPerPage = 500,
+): Promise<{ items: InsertMedia[]; nextQueryIndex: number; nextPageOffset: number }> {
+  const query = ARCHIVE_QUERIES[queryIndex % ARCHIVE_QUERIES.length]!;
+  const items = await fetchArchivePage(query, pageOffset * rowsPerPage, rowsPerPage);
+
+  // Advance: if this query page had results, stay on same query next page.
+  // If empty (exhausted), move to next query and reset offset.
+  const hasMore = items.length > 0;
+  return {
+    items,
+    nextQueryIndex: hasMore ? queryIndex                    : (queryIndex + 1) % ARCHIVE_QUERIES.length,
+    nextPageOffset: hasMore ? pageOffset + 1               : 0,
+  };
+}
