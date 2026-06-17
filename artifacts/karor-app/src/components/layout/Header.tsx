@@ -141,13 +141,15 @@ export function Header() {
           </button>
 
           {/* Sign In — always visible */}
-          <Button
-            variant="default"
-            size="sm"
-            className="rounded-full font-semibold text-xs sm:text-sm px-3 sm:px-4 shadow-[0_0_20px_rgba(255,193,7,0.3)] hover:shadow-[0_0_30px_rgba(255,193,7,0.5)] transition-shadow"
-          >
-            Sign In
-          </Button>
+          <Link href="/login">
+            <Button
+              variant="default"
+              size="sm"
+              className="rounded-full font-semibold text-xs sm:text-sm px-3 sm:px-4 shadow-[0_0_20px_rgba(255,193,7,0.3)] hover:shadow-[0_0_30px_rgba(255,193,7,0.5)] transition-shadow"
+            >
+              Sign In
+            </Button>
+          </Link>
         </div>
       </div>
     </header>

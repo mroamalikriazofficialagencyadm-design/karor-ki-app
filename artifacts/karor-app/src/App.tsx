@@ -39,6 +39,7 @@ const Trading      = lazy(() => import("@/pages/trading"));
 const Malik        = lazy(() => import("@/pages/malik"));
 const VIP          = lazy(() => import("@/pages/vip"));
 const Auth         = lazy(() => import("@/pages/auth"));
+const Login        = lazy(() => import("@/pages/login"));
 const MediaBrowse  = lazy(() => import("@/pages/media-browse"));
 const AdminContent = lazy(() => import("@/pages/admin-content"));
 const AdminBots    = lazy(() => import("@/pages/admin-bots"));
@@ -106,6 +107,7 @@ function Router() {
         <Route path="/malik"                 component={Malik} />
         <Route path="/vip"                   component={VIP} />
         <Route path="/auth"                  component={Auth} />
+        <Route path="/login"                 component={Login} />
         <Route path="/stream"               component={MediaBrowse} />
         <Route path="/admin/content"        component={AdminContent} />
         <Route path="/admin/bots"           component={AdminBots} />

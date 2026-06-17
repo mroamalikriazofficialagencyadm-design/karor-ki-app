@@ -1,18 +1,14 @@
 /**
- * AuthContext — Supabase authentication state for the Malik module.
+ * AuthContext — Supabase authentication for the entire app.
  *
- * Provides:
- *   • user         — Supabase User object (null if signed out)
- *   • userId       — UUID string (Supabase user.id or fallback localStorage UUID)
- *   • displayName  — user's display name
- *   • isLoading    — true while session is being restored
- *   • isGuest      — using anonymous localStorage identity (no Supabase auth)
- *   • signInWithEmail / signUpWithEmail / signInWithGoogle / signOut
+ * Supported providers:
+ *   • Email / Password
+ *   • Google OAuth
+ *   • Facebook OAuth  (needs FACEBOOK_APP_ID in Supabase dashboard)
+ *   • Apple OAuth     (needs Apple credentials in Supabase dashboard)
+ *   • Phone OTP       (needs Twilio SID+Token in Supabase dashboard)
  *
- * Degradation:
- *   When VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY are not set, the hook
- *   returns guest mode automatically (localStorage UUID). This lets the app
- *   work in development without Supabase credentials.
+ * Gracefully degrades to Guest Mode when Supabase is not yet configured.
  */
 import {
   createContext, useContext, useEffect, useState, useCallback,
@@ -20,8 +16,6 @@ import {
 } from "react";
 import type { User } from "@supabase/supabase-js";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
-
-// ── Types ─────────────────────────────────────────────────────────────────────
 
 interface AuthError { message: string }
 
@@ -33,13 +27,15 @@ interface AuthCtx {
   isGuest:       boolean;
   isConfigured:  boolean;
   setGuestName:  (name: string) => void;
-  signInWithEmail:  (email: string, password: string) => Promise<{ error?: AuthError }>;
-  signUpWithEmail:  (email: string, password: string, name: string) => Promise<{ error?: AuthError }>;
-  signInWithGoogle: () => Promise<{ error?: AuthError }>;
-  signOut:          () => Promise<void>;
+  signInWithEmail:    (email: string, password: string) => Promise<{ error?: AuthError }>;
+  signUpWithEmail:    (email: string, password: string, name: string) => Promise<{ error?: AuthError }>;
+  signInWithGoogle:   () => Promise<{ error?: AuthError }>;
+  signInWithFacebook: () => Promise<{ error?: AuthError }>;
+  signInWithApple:    () => Promise<{ error?: AuthError }>;
+  sendPhoneOtp:       (phone: string) => Promise<{ error?: AuthError }>;
+  verifyPhoneOtp:     (phone: string, token: string) => Promise<{ error?: AuthError }>;
+  signOut:            () => Promise<void>;
 }
-
-// ── Guest ID helpers ──────────────────────────────────────────────────────────
 
 function getGuestId(): string {
   let id = localStorage.getItem("malik_user_id");
@@ -48,8 +44,6 @@ function getGuestId(): string {
 }
 function getGuestName(): string { return localStorage.getItem("malik_display_name") ?? ""; }
 
-// ── Context ───────────────────────────────────────────────────────────────────
-
 const AuthContext = createContext<AuthCtx | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -57,26 +51,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(isSupabaseConfigured);
   const [guestName, setGuestNameState] = useState<string>(getGuestName);
 
-  // ── Restore session on mount ──────────────────────────────────────────────
   useEffect(() => {
-    if (!isSupabaseConfigured || !supabase) {
-      setIsLoading(false);
-      return;
-    }
-
+    if (!isSupabaseConfigured || !supabase) { setIsLoading(false); return; }
     supabase.auth.getSession().then(({ data }) => {
       setUser(data.session?.user ?? null);
       setIsLoading(false);
     });
-
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setUser(session?.user ?? null);
     });
-
     return () => subscription.unsubscribe();
   }, []);
-
-  // ── Auth actions ──────────────────────────────────────────────────────────
 
   const signInWithEmail = useCallback(async (email: string, password: string) => {
     if (!supabase) return { error: { message: "Supabase not configured" } };
@@ -97,8 +82,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!supabase) return { error: { message: "Supabase not configured" } };
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: window.location.origin + "/malik" },
+      options: { redirectTo: window.location.origin + "/" },
     });
+    return error ? { error: { message: error.message } } : {};
+  }, []);
+
+  const signInWithFacebook = useCallback(async () => {
+    if (!supabase) return { error: { message: "Supabase not configured" } };
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "facebook",
+      options: { redirectTo: window.location.origin + "/" },
+    });
+    return error ? { error: { message: error.message } } : {};
+  }, []);
+
+  const signInWithApple = useCallback(async () => {
+    if (!supabase) return { error: { message: "Supabase not configured" } };
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "apple",
+      options: { redirectTo: window.location.origin + "/" },
+    });
+    return error ? { error: { message: error.message } } : {};
+  }, []);
+
+  const sendPhoneOtp = useCallback(async (phone: string) => {
+    if (!supabase) return { error: { message: "Supabase not configured" } };
+    const { error } = await supabase.auth.signInWithOtp({ phone });
+    return error ? { error: { message: error.message } } : {};
+  }, []);
+
+  const verifyPhoneOtp = useCallback(async (phone: string, token: string) => {
+    if (!supabase) return { error: { message: "Supabase not configured" } };
+    const { error } = await supabase.auth.verifyOtp({ phone, token, type: "sms" });
     return error ? { error: { message: error.message } } : {};
   }, []);
 
@@ -112,19 +127,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setGuestNameState(trimmed);
   }, []);
 
-  // ── Derived state ─────────────────────────────────────────────────────────
-  const isGuest      = !user;
-  const userId       = user?.id ?? getGuestId();
-  const displayName  = user?.user_metadata?.["display_name"] as string
-                     ?? user?.email?.split("@")[0]
-                     ?? guestName;
+  const isGuest     = !user;
+  const userId      = user?.id ?? getGuestId();
+  const displayName = user?.user_metadata?.["display_name"] as string
+                    ?? user?.email?.split("@")[0]
+                    ?? user?.phone
+                    ?? guestName;
 
   return (
     <AuthContext.Provider value={{
       user, userId, displayName, isLoading,
       isGuest, isConfigured: isSupabaseConfigured,
       setGuestName,
-      signInWithEmail, signUpWithEmail, signInWithGoogle, signOut,
+      signInWithEmail, signUpWithEmail,
+      signInWithGoogle, signInWithFacebook, signInWithApple,
+      sendPhoneOtp, verifyPhoneOtp,
+      signOut,
     }}>
       {children}
     </AuthContext.Provider>
