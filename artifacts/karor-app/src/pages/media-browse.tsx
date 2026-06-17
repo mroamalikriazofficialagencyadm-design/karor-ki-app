@@ -2,7 +2,7 @@
  * Global Stream — Media Library Browser (Infinite Scroll Edition)
  *
  * Architecture: ZERO server load on video playback.
- * - All video files are served by YouTube's CDN (via iFrame embed).
+ * - All video files are served by archive.org / YouTube CDN (via iFrame embed).
  * - This server returns only lightweight JSON metadata (~2 KB per 24 items).
  * - Discovery Algorithm: language-affinity × rating × SIN(id×seed) ordering.
  *

@@ -28,6 +28,9 @@ const LANG_NAME_TO_ISO: Record<string, string> = {
   indonesian: "id",  malay:      "ms",  vietnamese: "vi",  thai:       "th",
   polish:     "pl",  dutch:      "nl",  swedish:    "sv",  hebrew:     "he",
   greek:      "el",  romanian:   "ro",  hungarian:  "hu",  czech:      "cs",
+  punjabi:    "pa",  pashto:     "ps",  sindhi:     "sd",  tamil:      "ta",
+  telugu:     "te",  malayalam:  "ml",  kannada:    "kn",  gujarati:   "gu",
+  marathi:    "mr",  nepali:     "ne",  sinhala:    "si",
   silent:     "en",  "": "en",
 };
 
@@ -36,6 +39,8 @@ const LANG_TO_COUNTRY: Record<string, string> = {
   fr: "FR", es: "ES", de: "DE", pt: "BR", zh: "CN", fa: "IR", ru: "RU",
   it: "IT", bn: "BD", id: "ID", ms: "MY", vi: "VN", th: "TH", pl: "PL",
   nl: "NL", sv: "SE", he: "AE", el: "GR", ro: "RO", hu: "HU", cs: "CZ",
+  pa: "IN", ps: "PK", sd: "PK", ta: "IN", te: "IN", ml: "IN", kn: "IN",
+  gu: "IN", mr: "IN", ne: "NP", si: "LK",
 };
 
 function toLangIso(raw: string | string[] | undefined): string {
@@ -220,6 +225,35 @@ export const ARCHIVE_QUERIES: ArchiveQuery[] = [
   { q: "mediatype:movies AND language:persian",              label: "Persian Films",      type: "movie", language: "fa", country: "IR" },
   { q: "mediatype:movies AND language:indonesian",           label: "Indonesian Films",   type: "movie", language: "id", country: "ID" },
   { q: "mediatype:movies AND language:bengali",              label: "Bengali Films",      type: "movie", language: "bn", country: "BD" },
+  // India — dedicated collections
+  { q: "collection:bollywood_films AND mediatype:movies",    label: "Bollywood Movies",   type: "movie", language: "hi", country: "IN" },
+  { q: "collection:hindi_films AND mediatype:movies",        label: "Hindi Films",        type: "movie", language: "hi", country: "IN" },
+  { q: "collection:punjabi_films AND mediatype:movies",      label: "Punjabi Films",      type: "movie", language: "pa", country: "IN" },
+  { q: "collection:bengali_films AND mediatype:movies",      label: "Bengali Films (IN)", type: "movie", language: "bn", country: "IN" },
+  { q: "mediatype:movies AND subject:Bollywood",             label: "Bollywood",          type: "movie", language: "hi", country: "IN" },
+  { q: "mediatype:movies AND subject:(Indian cinema)",       label: "Indian Cinema",      type: "movie", language: "hi", country: "IN" },
+  { q: "mediatype:movies AND subject:(classic Hindi film)",  label: "Classic Hindi",      type: "movie", language: "hi", country: "IN" },
+  { q: "mediatype:movies AND language:tamil",                label: "Tamil Films",        type: "movie", language: "ta", country: "IN" },
+  { q: "mediatype:movies AND language:telugu",               label: "Telugu Films",       type: "movie", language: "te", country: "IN" },
+  { q: "mediatype:movies AND language:malayalam",            label: "Malayalam Films",    type: "movie", language: "ml", country: "IN" },
+  { q: "mediatype:movies AND language:kannada",              label: "Kannada Films",      type: "movie", language: "kn", country: "IN" },
+  { q: "mediatype:movies AND language:gujarati",             label: "Gujarati Films",     type: "movie", language: "gu", country: "IN" },
+  { q: "mediatype:movies AND language:marathi",              label: "Marathi Films",      type: "movie", language: "mr", country: "IN" },
+  { q: "mediatype:movies AND language:punjabi",              label: "Punjabi Films",      type: "movie", language: "pa", country: "IN" },
+  // Pakistan — dedicated searches
+  { q: "mediatype:movies AND subject:(Pakistani cinema)",    label: "Pakistani Cinema",   type: "movie", language: "ur", country: "PK" },
+  { q: "mediatype:movies AND subject:Lollywood",             label: "Lollywood",          type: "movie", language: "ur", country: "PK" },
+  { q: "mediatype:movies AND subject:(Urdu film)",           label: "Urdu Films",         type: "movie", language: "ur", country: "PK" },
+  { q: "mediatype:movies AND language:pashto",               label: "Pashto Films",       type: "movie", language: "ps", country: "PK" },
+  { q: "mediatype:movies AND language:sindhi",               label: "Sindhi Films",       type: "movie", language: "sd", country: "PK" },
+  { q: "mediatype:movies AND subject:(Pakistan drama)",      label: "Pakistan Drama",     type: "drama", language: "ur", country: "PK" },
+  // India/Pakistan TV & serials
+  { q: "mediatype:movies AND subject:(Indian television)",   label: "Indian TV",          type: "drama", language: "hi", country: "IN" },
+  { q: "mediatype:movies AND subject:(Bollywood songs)",     label: "Bollywood Songs",    type: "clip",  language: "hi", country: "IN" },
+  // HD quality focused queries
+  { q: "mediatype:movies AND subject:HD AND language:hindi", label: "Hindi HD",           type: "movie", language: "hi", country: "IN" },
+  { q: "mediatype:movies AND subject:720p",                  label: "HD 720p Movies",     type: "movie" },
+  { q: "mediatype:movies AND subject:1080p",                 label: "Full HD Movies",     type: "movie" },
 ];
 
 // ── Core fetch function ────────────────────────────────────────────────────────

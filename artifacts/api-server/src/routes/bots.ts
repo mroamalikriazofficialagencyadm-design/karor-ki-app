@@ -109,7 +109,7 @@ router.post("/bots/trigger/:section", async (req, res) => {
   if (!requireAdmin(req, res)) return;
 
   const section = req.params["section"] ?? "";
-  const validSections = ["movie", "drama", "clip", "live", "all"];
+  const validSections = ["movie", "drama", "clip", "live", "archive", "all"];
 
   if (!validSections.includes(section)) {
     res.status(400).json({ error: `section must be one of: ${validSections.join(", ")}` });
@@ -120,7 +120,7 @@ router.post("/bots/trigger/:section", async (req, res) => {
 
   if (section === "all") {
     // Fire all bots in background, don't await
-    void Promise.allSettled(["movie","drama","clip","live"].map(s => triggerBot(s)));
+    void Promise.allSettled(["movie","drama","clip","live","archive"].map(s => triggerBot(s)));
     res.json({ ok: true, section: "all", message: "All bots triggered in background" });
   } else {
     const ok = await triggerBot(section);
