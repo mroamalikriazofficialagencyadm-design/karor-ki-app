@@ -11,6 +11,7 @@
  *   - YouTube URL thumbnail preview
  */
 import { useState, useEffect, useCallback } from "react";
+import { useWebView } from "@/context/WebViewContext";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Lock, Plus, Pencil, Trash2, X, Check, ExternalLink,
@@ -264,6 +265,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export default function AdminContentPage() {
+  const { openWebView } = useWebView();
   const [secret,    setSecret]    = useState(() => sessionStorage.getItem(SS_KEY) ?? "");
   const [secretIn,  setSecretIn]  = useState("");
   const [authErr,   setAuthErr]   = useState("");
@@ -470,10 +472,11 @@ export default function AdminContentPage() {
 
                 {/* Actions */}
                 <div className="flex items-center gap-1.5 flex-shrink-0">
-                  <a href={item.videoUrl} target="_blank" rel="noopener noreferrer"
+                  <button
+                    onClick={() => openWebView({ url: item.videoUrl, title: item.title, type: "browser" })}
                     className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors">
                     <ExternalLink className="w-3.5 h-3.5 text-white/35" />
-                  </a>
+                  </button>
                   <button onClick={() => { setEditing(item); setShowAdd(false); }}
                     className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center hover:bg-blue-500/15 hover:border hover:border-blue-500/20 transition-all">
                     <Pencil className="w-3.5 h-3.5 text-white/35 hover:text-blue-300" />

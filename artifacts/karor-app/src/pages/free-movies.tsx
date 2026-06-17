@@ -11,6 +11,7 @@ import {
   Search, Loader2, AlertCircle, ExternalLink,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useWebView } from "@/context/WebViewContext";
 
 interface Movie {
   id:           number;
@@ -117,6 +118,7 @@ function MovieCard({ movie, onClick }: { movie: Movie; onClick: () => void }) {
 // ── Movie Player Modal ────────────────────────────────────────────────────────
 
 function MoviePlayer({ movie, onClose }: { movie: Movie; onClose: () => void }) {
+  const { openWebView } = useWebView();
   return (
     <motion.div
       initial={{ opacity: 0 }}
@@ -139,11 +141,12 @@ function MoviePlayer({ movie, onClose }: { movie: Movie; onClose: () => void }) 
             <p className="text-white/40 text-xs">{movie.year} · {catMeta(movie.category).label} · Internet Archive</p>
           </div>
           {movie.pageUrl && (
-            <a href={movie.pageUrl} target="_blank" rel="noopener noreferrer"
+            <button
+              onClick={e => { e.stopPropagation(); openWebView({ url: movie.pageUrl!, title: movie.title, type: "browser" }); }}
               className="p-1.5 text-white/30 hover:text-white/70 transition-colors"
               title="View on Archive.org">
               <ExternalLink className="w-3.5 h-3.5" />
-            </a>
+            </button>
           )}
           <button onClick={onClose} className="text-white/40 hover:text-white text-xl leading-none ml-1">✕</button>
         </div>

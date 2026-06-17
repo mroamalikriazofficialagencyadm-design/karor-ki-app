@@ -6,7 +6,7 @@
  *   • All links are official affiliate network deep-links (Amazon / AliExpress /
  *     Daraz / Noon) — zero scraping, zero copyright risk
  *   • FTC-required affiliate disclosure shown prominently
- *   • External links open via window.open (new tab) — no hidden redirects
+ *   • External links open in the in-app WebView — users never leave the app
  *
  * Commission model:
  *   • 1–10% per completed purchase (varies by platform & category)
@@ -258,6 +258,7 @@ function StoreCard({ store }: { store: Store }) {
 // ── Main Page ─────────────────────────────────────────────────────────────────
 
 export default function ShoppingPage() {
+  const { openWebView } = useWebView();
   const [products, setProducts]     = useState<Product[]>([]);
   const [stores, setStores]         = useState<Store[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -563,11 +564,11 @@ export default function ShoppingPage() {
             ].map((item) => (
               <div key={item.env} className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/8">
                 <code className="text-yellow-300 text-[10px] font-mono flex-1 truncate">{item.env}</code>
-                <a href={`https://${item.url}`} target="_blank" rel="noopener noreferrer"
-                  className="text-white/30 hover:text-white/70 transition-colors flex-shrink-0"
-                  onClick={(e) => e.stopPropagation()}>
+                <button
+                  onClick={e => { e.stopPropagation(); openWebView({ url: `https://${item.url}`, title: item.platform, type: "browser" }); }}
+                  className="text-white/30 hover:text-white/70 transition-colors flex-shrink-0">
                   <ArrowRight className="w-3 h-3" />
-                </a>
+                </button>
               </div>
             ))}
           </div>
