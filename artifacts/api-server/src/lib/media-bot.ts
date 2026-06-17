@@ -199,9 +199,9 @@ export async function runLiveBot(): Promise<void> {
       return;
     }
 
-    // Soft-delete previous live entries (they're stale)
-    await db.update(mediaLibrary)
-      .set({ isActive: false, updatedAt: new Date() })
+    // Hard-delete previous live entries so fresh ones can be re-inserted
+    // (soft-delete + re-insert would silently conflict on the videoUrl UNIQUE index)
+    await db.delete(mediaLibrary)
       .where(and(eq(mediaLibrary.type, "live"), eq(mediaLibrary.addedBy, "bot:live")));
 
     // Generate fresh live matches

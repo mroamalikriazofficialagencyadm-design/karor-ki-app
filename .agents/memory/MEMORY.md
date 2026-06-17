@@ -1,3 +1,5 @@
 - [Phone OTP architecture](phone-otp.md) — server-side WhatsApp→SMS fallback replaces Firebase; HMAC token signed with SESSION_SECRET
 - [Drizzle push TTY workaround](drizzle-push-tty.md) — drizzle-kit push always needs TTY; use executeSql() pre-registered code_execution callback for schema changes instead.
 - [TMDB bot gating](tmdb-bot-gating.md) — TMDB bot silently skips when TMDB_API_KEY absent; set the secret to activate 20-language content aggregation across movies + dramas.
+- [LiveBot DELETE vs soft-delete](livebot-delete-fix.md) — LiveBot must DELETE old live rows before re-inserting; soft-delete + ON CONFLICT DO NOTHING silently drops every re-insert.
+- [Content pools bootstrap](content-pools-bootstrap.md) — pools were empty after ArchiveBot disabled; populated with 38 curated drama/movie/clip YT IDs; self-healing oEmbed validates without API key.
