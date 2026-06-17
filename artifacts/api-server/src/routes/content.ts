@@ -2,6 +2,7 @@
  * Content Robot API Routes — /content/*
  *
  * GET  /content/channels           — active auto-fetched IPTV channels
+ * GET  /content/channels/countries — distinct countries that have active channels
  * GET  /content/movies             — active public-domain movies
  * GET  /content/robot/status       — robot health, last run times, counts
  * POST /content/robot/refresh      — manual trigger (admin)
@@ -11,7 +12,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { contentChannels, contentMovies, contentHealthLog } from "@workspace/db";
-import { eq, desc, and, sql, ilike } from "drizzle-orm";
+import { eq, desc, and, sql, ilike, isNotNull, ne } from "drizzle-orm";
 import { getRobotStatus, triggerManualRefresh } from "../lib/content-robot.js";
 import { logger } from "../lib/logger.js";
 
@@ -51,6 +52,38 @@ router.get("/content/channels", async (req, res) => {
   } catch (err) {
     logger.error({ err }, "content/channels failed");
     res.status(500).json({ error: "Failed to fetch channels" });
+  }
+});
+
+// ── GET /content/channels/countries ──────────────────────────────────────────
+// Returns every country that has ≥1 active channel, sorted by channel count desc.
+router.get("/content/channels/countries", async (_req, res) => {
+  try {
+    const rows = await db
+      .select({
+        country: contentChannels.country,
+        count:   sql<number>`count(*)`,
+      })
+      .from(contentChannels)
+      .where(
+        and(
+          eq(contentChannels.isActive, true),
+          isNotNull(contentChannels.country),
+          ne(contentChannels.country, ""),
+        ),
+      )
+      .groupBy(contentChannels.country)
+      .orderBy(sql`count(*) desc`);
+
+    res.json({
+      countries: rows.map((r) => ({
+        code:  r.country!,
+        count: Number(r.count),
+      })),
+    });
+  } catch (err) {
+    logger.error({ err }, "content/channels/countries failed");
+    res.status(500).json({ error: "Failed to fetch countries" });
   }
 });
 

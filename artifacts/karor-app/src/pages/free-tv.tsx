@@ -52,72 +52,108 @@ interface RobotStatus {
   };
 }
 
-// ── Country name ↔ code mapping ───────────────────────────────────────────────
+// ── Country helpers ───────────────────────────────────────────────────────────
 
-/** Map of country display name → ISO 2-letter code (lowercase for API) */
-const COUNTRY_NAME_TO_CODE: Record<string, string> = {
-  pakistan:             "pk",
-  india:                "in",
-  bangladesh:           "bd",
-  "saudi arabia":       "sa",
-  ksa:                  "sa",
-  "united arab emirates": "ae",
-  uae:                  "ae",
-  emirates:             "ae",
-  turkey:               "tr",
-  türkiye:              "tr",
-  egypt:                "eg",
-  iraq:                 "iq",
-  afghanistan:          "af",
-  indonesia:            "id",
-  nigeria:              "ng",
-  kenya:                "ke",
-  morocco:              "ma",
-  "united states":      "us",
-  usa:                  "us",
-  america:              "us",
-  "united kingdom":     "gb",
-  uk:                   "gb",
-  britain:              "gb",
-  england:              "gb",
-  germany:              "de",
-  france:               "fr",
-  "south korea":        "kr",
-  korea:                "kr",
-  china:                "cn",
-  iran:                 "ir",
+/** Comprehensive ISO 3166-1 alpha-2 → country name map */
+const ISO2_TO_NAME: Record<string, string> = {
+  AF: "Afghanistan",    AL: "Albania",        DZ: "Algeria",        AD: "Andorra",
+  AO: "Angola",        AR: "Argentina",      AM: "Armenia",        AU: "Australia",
+  AT: "Austria",       AZ: "Azerbaijan",     BS: "Bahamas",        BH: "Bahrain",
+  BD: "Bangladesh",    BY: "Belarus",        BE: "Belgium",        BZ: "Belize",
+  BJ: "Benin",         BT: "Bhutan",         BO: "Bolivia",        BA: "Bosnia",
+  BW: "Botswana",      BR: "Brazil",         BN: "Brunei",         BG: "Bulgaria",
+  BF: "Burkina Faso",  BI: "Burundi",        KH: "Cambodia",       CM: "Cameroon",
+  CA: "Canada",        CV: "Cape Verde",     CF: "C. African Rep.",TD: "Chad",
+  CL: "Chile",         CN: "China",          CO: "Colombia",       KM: "Comoros",
+  CD: "Dem. Rep. Congo",CG: "Congo",         CR: "Costa Rica",     HR: "Croatia",
+  CU: "Cuba",          CY: "Cyprus",         CZ: "Czech Republic", DK: "Denmark",
+  DJ: "Djibouti",      DO: "Dominican Rep.", EC: "Ecuador",        EG: "Egypt",
+  SV: "El Salvador",   GQ: "Eq. Guinea",     ER: "Eritrea",        EE: "Estonia",
+  ET: "Ethiopia",      FJ: "Fiji",           FI: "Finland",        FR: "France",
+  GA: "Gabon",         GM: "Gambia",         GE: "Georgia",        DE: "Germany",
+  GH: "Ghana",         GR: "Greece",         GT: "Guatemala",      GN: "Guinea",
+  GW: "Guinea-Bissau", GY: "Guyana",         HT: "Haiti",          HN: "Honduras",
+  HU: "Hungary",       IS: "Iceland",        IN: "India",          ID: "Indonesia",
+  IR: "Iran",          IQ: "Iraq",           IE: "Ireland",        IL: "Israel",
+  IT: "Italy",         JM: "Jamaica",        JP: "Japan",          JO: "Jordan",
+  KZ: "Kazakhstan",    KE: "Kenya",          KP: "North Korea",    KR: "South Korea",
+  KW: "Kuwait",        KG: "Kyrgyzstan",     LA: "Laos",           LV: "Latvia",
+  LB: "Lebanon",       LS: "Lesotho",        LR: "Liberia",        LY: "Libya",
+  LI: "Liechtenstein", LT: "Lithuania",      LU: "Luxembourg",     MG: "Madagascar",
+  MW: "Malawi",        MY: "Malaysia",       MV: "Maldives",       ML: "Mali",
+  MT: "Malta",         MR: "Mauritania",     MU: "Mauritius",      MX: "Mexico",
+  MD: "Moldova",       MC: "Monaco",         MN: "Mongolia",       ME: "Montenegro",
+  MA: "Morocco",       MZ: "Mozambique",     MM: "Myanmar",        NA: "Namibia",
+  NP: "Nepal",         NL: "Netherlands",    NZ: "New Zealand",    NI: "Nicaragua",
+  NE: "Niger",         NG: "Nigeria",        MK: "North Macedonia", NO: "Norway",
+  OM: "Oman",          PK: "Pakistan",       PA: "Panama",         PG: "Papua N.G.",
+  PY: "Paraguay",      PE: "Peru",           PH: "Philippines",    PL: "Poland",
+  PT: "Portugal",      QA: "Qatar",          RO: "Romania",        RU: "Russia",
+  RW: "Rwanda",        SA: "Saudi Arabia",   SN: "Senegal",        RS: "Serbia",
+  SL: "Sierra Leone",  SG: "Singapore",      SK: "Slovakia",       SI: "Slovenia",
+  SO: "Somalia",       ZA: "South Africa",   SS: "South Sudan",    ES: "Spain",
+  LK: "Sri Lanka",     SD: "Sudan",          SR: "Suriname",       SZ: "Eswatini",
+  SE: "Sweden",        CH: "Switzerland",    SY: "Syria",          TW: "Taiwan",
+  TJ: "Tajikistan",    TZ: "Tanzania",       TH: "Thailand",       TL: "Timor-Leste",
+  TG: "Togo",          TT: "Trinidad",       TN: "Tunisia",        TR: "Turkey",
+  TM: "Turkmenistan",  UG: "Uganda",         UA: "Ukraine",        AE: "UAE",
+  GB: "United Kingdom",US: "United States",  UY: "Uruguay",        UZ: "Uzbekistan",
+  VE: "Venezuela",     VN: "Vietnam",        YE: "Yemen",          ZM: "Zambia",
+  ZW: "Zimbabwe",      PS: "Palestine",      XK: "Kosovo",
 };
 
-/** Country code → display info for quick-filter chips */
-const COUNTRY_CHIPS = [
-  { code: "pk", flag: "🇵🇰", name: "Pakistan" },
-  { code: "in", flag: "🇮🇳", name: "India" },
-  { code: "bd", flag: "🇧🇩", name: "Bangladesh" },
-  { code: "sa", flag: "🇸🇦", name: "Saudi Arabia" },
-  { code: "ae", flag: "🇦🇪", name: "UAE" },
-  { code: "tr", flag: "🇹🇷", name: "Turkey" },
-  { code: "eg", flag: "🇪🇬", name: "Egypt" },
-  { code: "iq", flag: "🇮🇶", name: "Iraq" },
-  { code: "id", flag: "🇮🇩", name: "Indonesia" },
-  { code: "ng", flag: "🇳🇬", name: "Nigeria" },
-  { code: "us", flag: "🇺🇸", name: "USA" },
-  { code: "gb", flag: "🇬🇧", name: "UK" },
-  { code: "de", flag: "🇩🇪", name: "Germany" },
-  { code: "fr", flag: "🇫🇷", name: "France" },
-  { code: "kr", flag: "🇰🇷", name: "Korea" },
-  { code: "cn", flag: "🇨🇳", name: "China" },
-];
+/** Compute flag emoji from ISO 3166-1 alpha-2 code (works in all modern browsers). */
+function isoFlag(code: string): string {
+  return [...code.toUpperCase()]
+    .map((c) => String.fromCodePoint(0x1F1E6 - 65 + c.charCodeAt(0)))
+    .join("");
+}
+
+/** Short display name for chip (use abbreviations to keep chips compact). */
+function countryShortName(code: string): string {
+  return ISO2_TO_NAME[code.toUpperCase()] ?? code.toUpperCase();
+}
+
+/** Map of common country search keywords → ISO 2-letter code (lowercase) */
+const COUNTRY_NAME_TO_CODE: Record<string, string> = {
+  pakistan:              "pk",  india:          "in",  bangladesh:    "bd",
+  "saudi arabia":        "sa",  ksa:            "sa",  "united arab emirates": "ae",
+  uae:                   "ae",  emirates:        "ae",  turkey:         "tr",
+  türkiye:               "tr",  egypt:          "eg",  iraq:           "iq",
+  afghanistan:           "af",  indonesia:      "id",  nigeria:        "ng",
+  kenya:                 "ke",  morocco:        "ma",  "united states":"us",
+  usa:                   "us",  america:        "us",  "united kingdom":"gb",
+  uk:                    "gb",  britain:        "gb",  england:        "gb",
+  germany:               "de",  france:         "fr",  "south korea":  "kr",
+  korea:                 "kr",  china:          "cn",  iran:           "ir",
+  russia:                "ru",  japan:          "jp",  brazil:         "br",
+  mexico:                "mx",  italy:          "it",  spain:          "es",
+  australia:             "au",  canada:         "ca",  netherlands:    "nl",
+  portugal:              "pt",  poland:         "pl",  ukraine:        "ua",
+  vietnam:               "vn",  thailand:       "th",  malaysia:       "my",
+  philippines:           "ph",  ethiopia:       "et",  ghana:          "gh",
+  tanzania:              "tz",  algeria:        "dz",  sudan:          "sd",
+  senegal:               "sn",  colombia:       "co",  argentina:      "ar",
+  peru:                  "pe",  venezuela:      "ve",  chile:          "cl",
+  romania:               "ro",  qatar:          "qa",  kuwait:         "kw",
+  oman:                  "om",  jordan:         "jo",  syria:          "sy",
+  libya:                 "ly",  tunisia:        "tn",  lebanon:        "lb",
+  yemen:                 "ye",  azerbaijan:     "az",  kazakhstan:     "kz",
+  uzbekistan:            "uz",  myanmar:        "mm",  cambodia:       "kh",
+  "sri lanka":           "lk",  nepal:          "np",  "ivory coast":  "ci",
+};
 
 /** Map a user search string to a country code if it matches a country name. */
 function searchToCountryCode(q: string): string | null {
   const lower = q.toLowerCase().trim();
   if (!lower) return null;
-  // exact match first
   if (COUNTRY_NAME_TO_CODE[lower]) return COUNTRY_NAME_TO_CODE[lower];
-  // prefix match
   for (const [name, code] of Object.entries(COUNTRY_NAME_TO_CODE)) {
     if (name.startsWith(lower) || lower.startsWith(name.split(" ")[0])) return code;
   }
+  // Also try direct ISO2 match (e.g. user types "PK")
+  const up = lower.toUpperCase();
+  if (ISO2_TO_NAME[up]) return lower;
   return null;
 }
 
@@ -366,13 +402,14 @@ export default function FreeTvPage() {
   const [channels, setChannels]       = useState<Channel[]>([]);
   const [categories, setCategories]   = useState<string[]>([]);
   const [activeCategory, setCategory] = useState<string>("all");
-  const [activeCountry, setCountry]   = useState<string>("");      // ISO code e.g. "pk"
+  const [activeCountry, setCountry]   = useState<string>("");      // ISO code e.g. "PK"
   const [search, setSearch]           = useState("");
   const [loading, setLoading]         = useState(true);
   const [error, setError]             = useState(false);
   const [robotStatus, setRobotStatus] = useState<RobotStatus | null>(null);
   const [playing, setPlaying]         = useState<Channel | null>(null);
   const [refreshing, setRefreshing]   = useState(false);
+  const [countryList, setCountryList] = useState<{ code: string; count: number }[]>([]);
 
   // ── Fetch channels from server ─────────────────────────────────────────────
 
@@ -412,9 +449,20 @@ export default function FreeTvPage() {
     } catch {}
   };
 
+  const fetchCountries = async () => {
+    try {
+      const res = await fetch(buildApiUrl("/content/channels/countries"));
+      if (res.ok) {
+        const data = await res.json() as { countries: { code: string; count: number }[] };
+        setCountryList(data.countries ?? []);
+      }
+    } catch {}
+  };
+
   useEffect(() => {
     fetchChannels();
     fetchStatus();
+    fetchCountries();
     const t = setInterval(fetchStatus, 30_000);
     return () => clearInterval(t);
   }, []);
@@ -535,27 +583,36 @@ export default function FreeTvPage() {
         )}
       </div>
 
-      {/* ── Country quick-filter chips ───────────────────────────────────────── */}
-      <div className="flex gap-2 overflow-x-auto pb-2 mb-3 scrollbar-none">
-        {COUNTRY_CHIPS.map((c) => {
-          const active = activeCountry === c.code;
-          return (
-            <button
-              key={c.code}
-              onClick={() => handleCountryChange(c.code)}
-              className={cn(
-                "flex-shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap border",
-                active
-                  ? "border-primary/50 text-black"
-                  : "border-white/10 text-white/50 bg-white/4 hover:bg-white/8 hover:text-white",
-              )}
-              style={active ? { background: "linear-gradient(135deg, #D4AF37, #FFD700)" } : {}}
-            >
-              <span>{c.flag}</span> {c.name}
-            </button>
-          );
-        })}
-      </div>
+      {/* ── Country quick-filter chips (dynamic from API) ────────────────────── */}
+      {countryList.length > 0 && (
+        <div className="flex gap-2 overflow-x-auto pb-2 mb-3 scrollbar-none">
+          {countryList.map(({ code, count }) => {
+            const upper  = code.toUpperCase();
+            const active = activeCountry.toUpperCase() === upper;
+            const flag   = isoFlag(upper);
+            const name   = countryShortName(upper);
+            return (
+              <button
+                key={code}
+                onClick={() => handleCountryChange(upper)}
+                title={`${name} · ${count} channels`}
+                className={cn(
+                  "flex-shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap border",
+                  active
+                    ? "border-primary/50 text-black"
+                    : "border-white/10 text-white/50 bg-white/4 hover:bg-white/8 hover:text-white",
+                )}
+                style={active ? { background: "linear-gradient(135deg, #D4AF37, #FFD700)" } : {}}
+              >
+                <span>{flag}</span> {name}
+                <span className={cn("ml-0.5 text-[10px]", active ? "text-black/60" : "text-white/30")}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* ── Category tabs ─────────────────────────────────────────────────────── */}
       <div className="flex gap-2 overflow-x-auto pb-2 mb-5 scrollbar-none">
@@ -586,8 +643,7 @@ export default function FreeTvPage() {
           <span>Showing</span>
           {activeCountry && (
             <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/25">
-              {COUNTRY_CHIPS.find(c => c.code === activeCountry)?.flag}{" "}
-              {COUNTRY_CHIPS.find(c => c.code === activeCountry)?.name}
+              {isoFlag(activeCountry)} {countryShortName(activeCountry)}
             </span>
           )}
           {search && (
