@@ -470,7 +470,7 @@ export default function Home() {
                 value="trending"
                 className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground rounded-md px-4 sm:px-6 py-2 transition-all"
               >
-                <TrendingUp className="w-4 h-4 mr-1.5" /> Trending
+                <TrendingUp className="w-4 h-4 mr-1.5" /> Drama
               </TabsTrigger>
               <TabsTrigger
                 value="movies"
@@ -487,9 +487,10 @@ export default function Home() {
             </TabsList>
           </div>
 
-          {/* Trending — all types */}
+          {/* Drama — NetShort-style drama/romance/thriller series */}
           <TabsContent value="trending" className="mt-0 outline-none">
             <CatalogTabSection
+              type="drama"
               isActive={activeTab === "trending"}
               onPlay={handlePlay}
             />
