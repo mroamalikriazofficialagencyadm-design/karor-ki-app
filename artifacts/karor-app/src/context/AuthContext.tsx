@@ -1,14 +1,14 @@
 /**
  * AuthContext — unified authentication for the entire app.
  *
- * Two free OTP methods (no paid SMS ever):
- *   • Email OTP   — via Supabase Auth (free, works immediately, no extra setup)
- *   • Phone OTP   — via Firebase Phone Auth (free up to 10k/month, needs free Firebase project)
+ * Two free OTP methods:
+ *   • Email OTP  — Supabase Auth (free, works immediately)
+ *   • Phone OTP  — Firebase Phone Auth (free up to 10k/month)
  *
- * Social OAuth (all free):
- *   • Google, Facebook, Apple — via Supabase OAuth
- *
- * Gracefully degrades to Guest Mode when neither is configured.
+ * Verification flow (fully automated):
+ *   • On any successful OTP → profile upserted to `profiles` table with is_verified = true
+ *   • `isVerified` is derived from the profile and exposed on the context
+ *   • Blue checkmark badge renders automatically wherever useAuth().isVerified is true
  */
 import {
   createContext, useContext, useEffect, useState, useCallback, useRef,
@@ -28,22 +28,21 @@ import { firebaseAuth, isFirebaseConfigured } from "@/lib/firebase";
 export interface AuthError { message: string }
 
 interface AuthCtx {
-  /* State */
   user:         SupabaseUser | null;
   userId:       string;
   displayName:  string;
   isLoading:    boolean;
   isGuest:      boolean;
+  isVerified:   boolean;          // true after any successful OTP
 
-  /* Capabilities */
   hasSupabase:  boolean;
   hasFirebase:  boolean;
 
-  /* Email OTP (Supabase — free, works now) */
+  /* Email OTP — Supabase (free, instant) */
   sendEmailOtp:   (email: string) => Promise<{ error?: AuthError }>;
   verifyEmailOtp: (email: string, token: string) => Promise<{ error?: AuthError }>;
 
-  /* Phone OTP (Firebase — free, needs free Firebase project) */
+  /* Phone OTP — Firebase (free up to 10k/month) */
   sendPhoneOtp:   (phone: string, recaptchaContainerId: string) => Promise<{ error?: AuthError }>;
   verifyPhoneOtp: (code: string) => Promise<{ error?: AuthError }>;
 
@@ -52,8 +51,8 @@ interface AuthCtx {
   signInWithFacebook: () => Promise<{ error?: AuthError }>;
   signInWithApple:    () => Promise<{ error?: AuthError }>;
 
-  signOut:     () => Promise<void>;
-  setGuestName:(name: string) => void;
+  signOut:      () => Promise<void>;
+  setGuestName: (name: string) => void;
 }
 
 /* ── Guest helpers ───────────────────────────────────────────────────────────*/
@@ -65,36 +64,95 @@ function getGuestId(): string {
 }
 function getGuestName(): string { return localStorage.getItem("malik_display_name") ?? ""; }
 
+/* ── Profile DB helpers ──────────────────────────────────────────────────────
+ * All profile reads/writes go through the Express API server (direct pg),
+ * avoiding PostgREST schema-cache delays entirely.
+ */
+
+const BASE = import.meta.env["BASE_URL"] ?? "/";
+const API  = `${BASE.replace(/\/$/, "")}/api`;
+
+async function upsertVerifiedProfile(opts: {
+  id:       string;
+  provider: "email" | "phone" | "google" | "facebook" | "apple";
+  identifier?: string;
+}): Promise<void> {
+  try {
+    await fetch(`${API}/auth/mark-verified`, {
+      method:  "POST",
+      headers: { "Content-Type": "application/json" },
+      body:    JSON.stringify({ uid: opts.id, provider: opts.provider, identifier: opts.identifier }),
+    });
+  } catch { /* silent — verification badge is best-effort */ }
+}
+
+async function fetchIsVerified(uid: string): Promise<boolean> {
+  try {
+    const r = await fetch(`${API}/auth/profile/${encodeURIComponent(uid)}`);
+    if (!r.ok) return false;
+    const d = await r.json() as { is_verified?: boolean };
+    return d.is_verified ?? false;
+  } catch { return false; }
+}
+
 /* ── Context ─────────────────────────────────────────────────────────────────*/
 
 const AuthContext = createContext<AuthCtx | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user,      setUser]      = useState<SupabaseUser | null>(null);
-  const [isLoading, setIsLoading] = useState(isSupabaseConfigured);
-  const [guestName, setGuestNameState] = useState<string>(getGuestName);
+  const [user,       setUser]       = useState<SupabaseUser | null>(null);
+  const [isLoading,  setIsLoading]  = useState(isSupabaseConfigured);
+  const [isVerified, setIsVerified] = useState(false);
+  const [guestName,  setGuestNameState] = useState<string>(getGuestName);
 
-  // Firebase phone confirmation result (held between send → verify)
   const confirmationRef = useRef<ConfirmationResult | null>(null);
-  const recaptchaRef    = useRef<RecaptchaVerifier | null>(null);
+  const recaptchaRef    = useRef<RecaptchaVerifier   | null>(null);
+  // Firebase UID stored so we can upsert profile after phone verification
+  const firebaseUidRef  = useRef<string | null>(null);
 
   /* ── Supabase session sync ── */
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) { setIsLoading(false); return; }
-    supabase.auth.getSession().then(({ data }) => {
-      setUser(data.session?.user ?? null);
+
+    supabase.auth.getSession().then(async ({ data }) => {
+      const u = data.session?.user ?? null;
+      setUser(u);
+      if (u) {
+        // Check user_metadata first (fastest), then DB as fallback
+        const metaVerified = u.user_metadata?.["is_verified"] === true;
+        if (metaVerified) {
+          setIsVerified(true);
+        } else {
+          const dbVerified = await fetchIsVerified(u.id);
+          setIsVerified(dbVerified);
+        }
+      }
       setIsLoading(false);
     });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => {
-      setUser(session?.user ?? null);
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_e, session) => {
+      const u = session?.user ?? null;
+      setUser(u);
+      if (u) {
+        const metaVerified = u.user_metadata?.["is_verified"] === true;
+        if (metaVerified) {
+          setIsVerified(true);
+        } else {
+          const dbVerified = await fetchIsVerified(u.id);
+          setIsVerified(dbVerified);
+        }
+      } else {
+        setIsVerified(false);
+      }
     });
+
     return () => subscription.unsubscribe();
   }, []);
 
-  /* ── Email OTP — Supabase (free, works immediately) ── */
+  /* ── Email OTP — Supabase ── */
 
   const sendEmailOtp = useCallback(async (email: string) => {
-    if (!supabase) return { error: { message: "Supabase not configured — add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to Replit Secrets" } };
+    if (!supabase) return { error: { message: "Supabase not configured" } };
     const { error } = await supabase.auth.signInWithOtp({
       email,
       options: { shouldCreateUser: true },
@@ -104,32 +162,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const verifyEmailOtp = useCallback(async (email: string, token: string) => {
     if (!supabase) return { error: { message: "Supabase not configured" } };
-    const { error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
-    return error ? { error: { message: error.message } } : {};
+    const { data, error } = await supabase.auth.verifyOtp({
+      email, token, type: "email",
+    });
+    if (error) return { error: { message: error.message } };
+
+    // ── Mark verified immediately ──────────────────────────────────────────
+    const uid = data.user?.id;
+    if (uid) {
+      // 1. Update Supabase auth user_metadata (available in session instantly)
+      await supabase.auth.updateUser({ data: { is_verified: true } });
+      // 2. Upsert persistent profile row
+      await upsertVerifiedProfile({ id: uid, provider: "email", identifier: email });
+      setIsVerified(true);
+    }
+    return {};
   }, []);
 
-  /* ── Phone OTP — Firebase (free, up to 10k/month) ── */
+  /* ── Phone OTP — Firebase ── */
 
   const sendPhoneOtp = useCallback(async (phone: string, recaptchaContainerId: string) => {
     if (!isFirebaseConfigured || !firebaseAuth) {
-      return { error: { message: "Firebase not configured — see the setup guide below to activate free phone OTP" } };
+      return { error: { message: "Firebase not configured — see the free setup guide below" } };
     }
     try {
-      // Tear down any existing reCAPTCHA before creating a new one
       recaptchaRef.current?.clear();
-
       const verifier = new RecaptchaVerifier(firebaseAuth, recaptchaContainerId, {
-        size:     "invisible",
-        callback: () => { /* auto-resolved */ },
+        size: "invisible",
+        callback: () => {},
       });
       recaptchaRef.current = verifier;
-
       const result = await signInWithPhoneNumber(firebaseAuth, phone, verifier);
       confirmationRef.current = result;
       return {};
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to send OTP";
-      return { error: { message: msg } };
+      return { error: { message: err instanceof Error ? err.message : "Failed to send OTP" } };
     }
   }, []);
 
@@ -138,8 +205,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { error: { message: "No OTP session — please request a new code" } };
     }
     try {
-      await confirmationRef.current.confirm(code);
+      const credential = await confirmationRef.current.confirm(code);
       confirmationRef.current = null;
+
+      // ── Mark verified immediately ────────────────────────────────────────
+      const fbUser = credential.user;
+      firebaseUidRef.current = fbUser.uid;
+      await upsertVerifiedProfile({
+        id:         fbUser.uid,
+        provider:   "phone",
+        identifier: fbUser.phoneNumber ?? undefined,
+      });
+      setIsVerified(true);
       return {};
     } catch {
       return { error: { message: "Incorrect code — please try again" } };
@@ -179,7 +256,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await supabase?.auth.signOut();
-    confirmationRef.current = null;
+    confirmationRef.current  = null;
+    firebaseUidRef.current   = null;
+    setIsVerified(false);
   }, []);
 
   const setGuestName = useCallback((name: string) => {
@@ -188,10 +267,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setGuestNameState(trimmed);
   }, []);
 
-  /* ── Derived state ── */
+  /* ── Derived ── */
 
-  const isGuest     = !user;
-  const userId      = user?.id ?? getGuestId();
+  const isGuest     = !user && !firebaseUidRef.current;
+  const userId      = user?.id ?? firebaseUidRef.current ?? getGuestId();
   const displayName = (user?.user_metadata?.["display_name"] as string | undefined)
                    ?? user?.email?.split("@")[0]
                    ?? user?.phone
@@ -199,7 +278,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider value={{
-      user, userId, displayName, isLoading, isGuest,
+      user, userId, displayName, isLoading, isGuest, isVerified,
       hasSupabase: isSupabaseConfigured,
       hasFirebase: isFirebaseConfigured,
       sendEmailOtp, verifyEmailOtp,

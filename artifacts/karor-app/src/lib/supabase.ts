@@ -45,6 +45,17 @@ export const supabase = isSupabaseConfigured
 
 // ── Database row types ────────────────────────────────────────────────────────
 
+export interface DbProfile {
+  id:           string;          // Supabase UID (email/social) or Firebase UID (phone)
+  provider:     string;          // 'email' | 'phone' | 'google' | 'facebook' | 'apple'
+  identifier:   string | null;   // email address or phone number
+  is_verified:  boolean;
+  verified_at:  string | null;
+  display_name: string | null;
+  created_at:   string;
+  updated_at:   string;
+}
+
 export interface DbMalikRoom {
   id:         string;
   type:       "direct" | "group";

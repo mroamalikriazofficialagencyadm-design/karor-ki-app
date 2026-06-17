@@ -173,7 +173,7 @@ function ActiveCallView({ peerName, callType, callState, callSeconds, localStrea
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function MalikPage() {
-  const { userId, displayName, setGuestName, isGuest, isConfigured } = useAuth();
+  const { userId, displayName, setGuestName, isGuest, hasSupabase: isConfigured } = useAuth();
   const { features, subStatus } = useSubscription();
   const [, navigate] = useLocation();
 
