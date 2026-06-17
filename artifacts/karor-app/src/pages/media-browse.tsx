@@ -13,7 +13,7 @@ import {
   Play, X, SlidersHorizontal, ChevronLeft, ChevronRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 import { Header } from "@/components/layout/Header";
 import { BottomNav } from "@/components/layout/BottomNav";
 import {
@@ -326,17 +326,45 @@ export default function MediaBrowsePage() {
         </div>
 
         {/* Host banner */}
-        <div className="relative w-full mb-4 rounded-2xl overflow-hidden border border-yellow-500/20 shadow-[0_0_40px_rgba(212,175,55,0.1)]" style={{ maxHeight: 220 }}>
-          <img
-            src={`${import.meta.env.BASE_URL}host-banner.jpg`}
-            alt="Malik Riaz Godra"
-            className="w-full object-cover object-top"
-            style={{ height: 220 }}
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-black/60 via-transparent to-black/30 pointer-events-none" />
-          <div className="absolute bottom-4 left-4">
-            <p className="text-white font-black text-lg leading-tight drop-shadow-lg">Malik Riaz Godra</p>
-            <p className="text-yellow-400/90 text-xs font-semibold tracking-wide drop-shadow">Global Stream · 195 Countries</p>
+        <div className="mb-4">
+          {/* Photo banner */}
+          <div className="relative w-full rounded-t-2xl overflow-hidden border border-b-0 border-yellow-500/20 shadow-[0_0_40px_rgba(212,175,55,0.1)]" style={{ height: 200 }}>
+            <img
+              src={`${import.meta.env.BASE_URL}host-banner.jpg`}
+              alt="Malik Riaz Godra"
+              className="w-full h-full object-cover object-top"
+            />
+            {/* Dark gradient overlay */}
+            <div className="absolute inset-0 pointer-events-none"
+              style={{ background: "linear-gradient(to bottom, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.55) 100%)" }} />
+            {/* Text overlay */}
+            <div className="absolute bottom-4 left-4">
+              <p className="text-white font-black text-xl leading-tight drop-shadow-lg"
+                style={{ textShadow: "0 2px 8px rgba(0,0,0,0.8)" }}>
+                Malik Riaz Godra
+              </p>
+              <p className="text-yellow-400 text-xs font-semibold tracking-widest mt-0.5 drop-shadow"
+                style={{ textShadow: "0 1px 4px rgba(0,0,0,0.8)" }}>
+                Global Stream · 195 Countries
+              </p>
+            </div>
+          </div>
+
+          {/* Watch Now / Live TV buttons */}
+          <div className="flex items-center gap-3 px-4 py-3 rounded-b-2xl border border-t-0 border-yellow-500/20 bg-black/60 backdrop-blur-sm">
+            <Link href="/reels" className="flex-1">
+              <button className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl font-bold text-sm text-black transition-all hover:scale-105 active:scale-95"
+                style={{ background: "linear-gradient(135deg, #D4AF37, #FFD700)", boxShadow: "0 0 20px rgba(212,175,55,0.4)" }}>
+                <Play className="w-4 h-4 fill-black" />
+                Watch Now
+              </button>
+            </Link>
+            <Link href="/live" className="flex-1">
+              <button className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl font-bold text-sm text-white border border-white/15 bg-white/8 hover:bg-white/15 transition-all hover:scale-105 active:scale-95">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                Live TV
+              </button>
+            </Link>
           </div>
         </div>
 
