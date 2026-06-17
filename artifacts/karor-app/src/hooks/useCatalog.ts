@@ -126,6 +126,47 @@ export function useCatalogLanguages() {
   });
 }
 
+export interface DiscoverFilters {
+  language?: string;
+  type?:     string;
+  limit?:    number;
+  seed?:     number;
+}
+
+async function fetchDiscover(filters: DiscoverFilters, offset: number): Promise<CatalogPage> {
+  const params = new URLSearchParams();
+  if (filters.language) params.set("language", filters.language);
+  if (filters.type)     params.set("type",     filters.type);
+  if (filters.seed !== undefined) params.set("seed", String(filters.seed));
+  params.set("limit",  String(filters.limit ?? 24));
+  params.set("offset", String(offset));
+
+  const res = await fetch(`${BASE}/api/catalog/discover?${params.toString()}`);
+  if (!res.ok) throw new Error("Failed to fetch discover feed");
+  return res.json() as Promise<CatalogPage>;
+}
+
+/**
+ * Infinite-scroll "For You" discover feed.
+ * Uses the content-discovery algorithm (language-weighted, rating-boosted).
+ * Pass a stable `seed` (generated once per session) for consistent ordering.
+ */
+export function useInfiniteDiscover(filters: DiscoverFilters) {
+  return useInfiniteQuery<
+    CatalogPage,
+    Error,
+    InfiniteData<CatalogPage>,
+    [string, DiscoverFilters],
+    number
+  >({
+    queryKey:          ["catalog-discover", filters],
+    queryFn:           ({ pageParam }) => fetchDiscover(filters, pageParam),
+    initialPageParam:  0,
+    getNextPageParam:  (lastPage) => lastPage.nextOffset ?? undefined,
+    staleTime:         3 * 60 * 1000,
+  });
+}
+
 /** DMCA takedown submission mutation. */
 export function useSubmitDmca() {
   return useMutation<{ ok: boolean; id: number }, Error, DmcaPayload>({

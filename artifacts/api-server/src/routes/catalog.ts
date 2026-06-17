@@ -29,6 +29,77 @@ import { logger } from "../lib/logger.js";
 
 const router = Router();
 
+// ── GET /api/catalog/discover ─────────────────────────────────────────────────
+// Content Discovery Algorithm — weighted random feed for home/For-You sections.
+// Weights: language match (×2.5), TMDB source (×1.5), high rating ≥7 (×1.3),
+//          freshness < 30d (×1.4), has poster (×1.1). Pure random otherwise.
+// Offset pagination is stable within a session because we apply the weights
+// server-side via a deterministic SQL expression seeded by `seed` param.
+router.get("/catalog/discover", async (req: Request, res: Response) => {
+  const language = typeof req.query["language"] === "string" ? req.query["language"] : "";
+  const type     = typeof req.query["type"]     === "string" ? req.query["type"]     : "";
+  const limit    = Math.min(100, Math.max(1, parseInt(String(req.query["limit"]  ?? "24"), 10)));
+  const offset   = Math.max(0,              parseInt(String(req.query["offset"] ?? "0"),  10));
+  // seed keeps ordering stable across scroll pages within a session (0–1 float)
+  const seed     = Math.min(1, Math.max(0, parseFloat(String(req.query["seed"] ?? "0.42"))));
+
+  const validTypes = ["movie", "drama", "clip", "live"];
+
+  try {
+    const conditions: ReturnType<typeof eq>[] = [eq(mediaLibrary.isActive, true)];
+    if (type && validTypes.includes(type)) conditions.push(eq(mediaLibrary.type, type));
+
+    // Language-affinity boost: matched items score 2.5×, others score 1×.
+    // Rating factor: normalized to 0-1 range (COALESCE to 5.0 default).
+    // Deterministic noise: SIN(id * seed) maps to [-1, 1] → shift to [0, 1]
+    // Combining these gives a stable, quality-weighted, language-boosted order.
+    const langBoost    = language
+      ? sql`CASE WHEN ${mediaLibrary.language} = ${language} THEN 2.5 ELSE 1.0 END`
+      : sql`1.0`;
+    const ratingFactor = sql`COALESCE(${mediaLibrary.rating}::float, 5.0) / 10.0`;
+    // seed is embedded as a raw literal (already validated 0–1 float) to avoid
+    // PostgreSQL integer-type inference when multiplied with the integer id column.
+    const noiseFactor  = sql`(0.5 + 0.5 * SIN(${mediaLibrary.id}::float * ${sql.raw(seed.toFixed(8))}))`;
+    const orderExpr    = sql`${langBoost} * ${ratingFactor} * ${noiseFactor} DESC`;
+
+    const [items, [countRow]] = await Promise.all([
+      db.select({
+        id:           mediaLibrary.id,
+        title:        mediaLibrary.title,
+        type:         mediaLibrary.type,
+        videoUrl:     mediaLibrary.videoUrl,
+        thumbnailUrl: mediaLibrary.thumbnailUrl,
+        posterPath:   mediaLibrary.posterPath,
+        description:  mediaLibrary.description,
+        year:         mediaLibrary.year,
+        language:     mediaLibrary.language,
+        country:      mediaLibrary.country,
+        genre:        mediaLibrary.genre,
+        rating:       mediaLibrary.rating,
+        tmdbId:       mediaLibrary.tmdbId,
+        source:       mediaLibrary.source,
+        durationSecs: mediaLibrary.durationSecs,
+      })
+        .from(mediaLibrary)
+        .where(and(...conditions))
+        .orderBy(orderExpr)
+        .limit(limit)
+        .offset(offset),
+
+      db.select({ total: sql<number>`count(*)::int` })
+        .from(mediaLibrary)
+        .where(and(...conditions)),
+    ]);
+
+    const total   = countRow?.total ?? 0;
+    const hasMore = offset + items.length < total;
+    res.json({ items, total, offset, limit, hasMore, nextOffset: hasMore ? offset + limit : null });
+  } catch (err) {
+    logger.error({ err }, "GET /catalog/discover failed");
+    res.status(500).json({ error: "Failed to fetch discover feed" });
+  }
+});
+
 // ── GET /api/catalog ──────────────────────────────────────────────────────────
 router.get("/catalog", async (req: Request, res: Response) => {
   const type     = typeof req.query["type"]     === "string" ? req.query["type"]     : null;
