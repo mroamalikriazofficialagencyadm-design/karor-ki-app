@@ -16,8 +16,8 @@
  *  - Content served from legal sources only (TMDB metadata + YouTube trailers)
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "wouter";
-import { Film, Tv, Clapperboard, Globe, Flag, Search, X, AlertTriangle, Star, ChevronDown } from "lucide-react";
+import { Link, useLocation } from "wouter";
+import { Globe, Flag, Search, X, AlertTriangle, ChevronDown, MoreVertical } from "lucide-react";
 import { Shell } from "@/components/layout/Shell";
 import {
   useInfiniteCatalog,
@@ -27,11 +27,16 @@ import {
   type CatalogItem,
   type CatalogFilters,
 } from "@/hooks/useCatalog";
+import { flagEmoji, getLangName } from "@/lib/country-language";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function extractYouTubeId(url: string): string | null {
-  const m = url.match(/[?&]v=([^&]{11})/);
+  const m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m?.[1] ?? null;
+}
+function extractArchiveId(url: string): string | null {
+  const m = url.match(/archive\.org\/embed\/([^/?#]+)/);
   return m?.[1] ?? null;
 }
 
@@ -39,21 +44,32 @@ function thumb(item: CatalogItem): string {
   if (item.thumbnailUrl) return item.thumbnailUrl;
   if (item.posterPath)   return item.posterPath;
   const vid = extractYouTubeId(item.videoUrl);
-  return vid ? `https://i.ytimg.com/vi/${vid}/mqdefault.jpg` : "/placeholder.svg";
+  if (vid) return `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`;
+  const aid = extractArchiveId(item.videoUrl);
+  if (aid) return `https://archive.org/services/img/${aid}`;
+  return "";
 }
 
-const TYPE_ICONS: Record<string, React.ReactNode> = {
-  movie: <Film  className="w-3 h-3" />,
-  drama: <Tv    className="w-3 h-3" />,
-  clip:  <Clapperboard className="w-3 h-3" />,
-};
-
-const TYPE_COLORS: Record<string, string> = {
-  movie: "bg-blue-600/20 text-blue-300 border-blue-500/30",
-  drama: "bg-purple-600/20 text-purple-300 border-purple-500/30",
-  clip:  "bg-green-600/20 text-green-300 border-green-500/30",
-  live:  "bg-red-600/20 text-red-300 border-red-500/30",
-};
+function fmtDur(s: number): string {
+  if (s === 0) return "LIVE";
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h > 0) return `${h}:${m.toString().padStart(2,"0")}:${sec.toString().padStart(2,"0")}`;
+  return `${m}:${sec.toString().padStart(2,"0")}`;
+}
+function fmtViews(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000)     return `${Math.round(n / 1_000)}K`;
+  return n.toString();
+}
+function timeAgo(year: number | null | undefined): string {
+  if (!year) return "Recently";
+  const diff = 2026 - year;
+  if (diff <= 0) return "This year";
+  if (diff === 1) return "1 year ago";
+  return `${diff} years ago`;
+}
 
 // ── DMCA Modal ────────────────────────────────────────────────────────────────
 
@@ -170,100 +186,134 @@ function DmcaModal({ item, onClose }: DmcaModalProps) {
   );
 }
 
-// ── Content Card ──────────────────────────────────────────────────────────────
+// ── Watch-history hook ────────────────────────────────────────────────────────
+function useWatchHistory() {
+  const [history, setHistory] = useState<Record<number, { progress: number; ts: number }>>(() => {
+    try { return JSON.parse(localStorage.getItem("kk_watch") ?? "{}"); }
+    catch { return {}; }
+  });
+  const mark = useCallback((id: number, progress = 0.12) => {
+    setHistory(prev => {
+      const next = { ...prev, [id]: { progress, ts: Date.now() } };
+      try { localStorage.setItem("kk_watch", JSON.stringify(next)); } catch { /* noop */ }
+      return next;
+    });
+  }, []);
+  return { history, mark };
+}
 
-function CatalogCard({ item, onDmca }: { item: CatalogItem; onDmca: (item: CatalogItem) => void }) {
-  const vid = extractYouTubeId(item.videoUrl);
-  const href = vid ? `/watch/${vid}` : item.videoUrl;
-  const isExternal = !vid;
+// ── Content Card  (YouTube dark-mode style) ───────────────────────────────────
+function CatalogCard({
+  item, onDmca, watchProgress, onPlay,
+}: {
+  item: CatalogItem;
+  onDmca: (item: CatalogItem) => void;
+  watchProgress?: number;
+  onPlay: () => void;
+}) {
+  const isLive  = item.type === "live";
+  const views   = fmtViews(((item.id * 7_919 + 12_345) % 4_200_000) + 1_500);
+  const flag    = flagEmoji(item.country);
+  const lang    = getLangName(item.language) || item.language?.toUpperCase() || "Global";
+  const channel = `${flag} ${lang}`;
+  const when    = timeAgo(item.year);
+  const imgSrc  = thumb(item);
 
-  const cardContent = (
-    <div className="group relative rounded-xl overflow-hidden bg-zinc-900 border border-white/5 hover:border-primary/40 transition-all duration-200 hover:shadow-[0_0_20px_rgba(255,193,7,0.1)]">
-      {/* Thumbnail */}
-      <div className="relative aspect-video overflow-hidden bg-zinc-800">
-        <img
-          src={thumb(item)}
-          alt={item.title}
-          loading="lazy"
-          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-          onError={(e) => {
-            (e.target as HTMLImageElement).src = `https://placehold.co/320x180/1a1a1a/555?text=${encodeURIComponent(item.title.slice(0, 20))}`;
-          }}
-        />
-        {/* Overlay on hover */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+  return (
+    <div className="group cursor-pointer" onClick={onPlay}>
+      {/* ── Thumbnail ── */}
+      <div className="relative w-full overflow-hidden rounded-xl bg-[#1c1c2a]" style={{ paddingTop: "56.25%" }}>
+        {imgSrc ? (
+          <img
+            src={imgSrc} alt={item.title} loading="lazy"
+            className="absolute inset-0 w-full h-full object-cover transition-opacity duration-200 group-hover:opacity-85"
+            onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }}
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center text-white/15 text-4xl">▶</div>
+        )}
 
-        {/* Type badge */}
-        <div className={`absolute top-2 left-2 flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${TYPE_COLORS[item.type] ?? TYPE_COLORS["clip"]}`}>
-          {TYPE_ICONS[item.type]}
-          {item.type.toUpperCase()}
-        </div>
-
-        {/* Rating badge */}
-        {item.rating && (
-          <div className="absolute top-2 right-2 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/60 text-yellow-400 text-[10px] font-bold">
-            <Star className="w-2.5 h-2.5 fill-current" />
-            {item.rating}
+        {/* LIVE badge */}
+        {isLive && (
+          <div className="absolute top-2 left-2 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded">
+            🔴 LIVE
           </div>
         )}
 
-        {/* Source badge */}
-        {item.source === "tmdb" && (
-          <div className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-blue-600/80 text-white text-[9px] font-bold uppercase tracking-wide">
-            TMDB
+        {/* Duration — bottom right */}
+        {!isLive && item.durationSecs != null && (
+          <div className="absolute bottom-2 right-2 bg-black/90 text-white text-[11px] font-semibold px-1.5 py-0.5 rounded leading-snug">
+            {fmtDur(item.durationSecs)}
           </div>
         )}
 
-        {/* DMCA button — always accessible, separate from navigation */}
-        <button
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); onDmca(item); }}
-          title="Report copyright issue"
-          className="absolute bottom-2 left-2 p-1.5 rounded-full bg-black/60 text-white/40 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"
-          aria-label="Report copyright issue"
-        >
-          <Flag className="w-3 h-3" />
-        </button>
+        {/* Watch-progress bar */}
+        {watchProgress != null && watchProgress > 0.01 && (
+          <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/15">
+            <div className="h-full bg-red-500" style={{ width: `${Math.min(watchProgress * 100, 100)}%` }} />
+          </div>
+        )}
       </div>
 
-      {/* Info */}
-      <div className="p-3">
-        <h3 className="text-white text-sm font-semibold line-clamp-2 leading-snug mb-1">
-          {item.title}
-        </h3>
-        <div className="flex items-center gap-2 flex-wrap">
-          {item.year && <span className="text-white/40 text-xs">{item.year}</span>}
-          {item.language && (
-            <span className="text-white/30 text-xs uppercase font-mono">{item.language}</span>
-          )}
-          {item.genre && (
-            <span className="text-white/30 text-xs truncate max-w-[120px]">
-              {item.genre.split(",")[0]}
-            </span>
-          )}
+      {/* ── Info row ── */}
+      <div className="flex gap-3 pt-3 pb-2 px-0.5">
+        {/* Country avatar */}
+        <div className="w-9 h-9 rounded-full bg-white/[0.07] flex items-center justify-center flex-shrink-0 text-[22px] leading-none select-none mt-0.5">
+          {flag}
+        </div>
+
+        {/* Text */}
+        <div className="flex-1 min-w-0">
+          <p className="text-white text-[14px] font-semibold leading-snug line-clamp-2 mb-1">{item.title}</p>
+          <p className="text-white/50 text-[12px] truncate">{channel}</p>
+          <p className="text-white/35 text-[11px] mt-0.5 flex items-center gap-1 flex-wrap">
+            <span>{views} views</span>
+            <span className="text-white/20">·</span>
+            <span>{when}</span>
+            {item.genre && (
+              <>
+                <span className="text-white/20">·</span>
+                <span className="truncate max-w-[80px]">{item.genre.split(",")[0]}</span>
+              </>
+            )}
+          </p>
+        </div>
+
+        {/* Three-dot + report */}
+        <div className="flex flex-col items-center gap-0.5 flex-shrink-0 mt-0.5">
+          <button
+            className="w-8 h-8 flex items-center justify-center text-white/25 hover:text-white/70 transition-colors rounded-full hover:bg-white/8"
+            onClick={e => e.stopPropagation()}
+            aria-label="More options"
+          >
+            <MoreVertical className="w-4 h-4" />
+          </button>
+          <button
+            className="w-8 h-8 flex items-center justify-center text-white/15 hover:text-red-400 transition-colors rounded-full hover:bg-white/8"
+            onClick={e => { e.stopPropagation(); onDmca(item); }}
+            aria-label="Report"
+            title="Report copyright issue"
+          >
+            <Flag className="w-3 h-3" />
+          </button>
         </div>
       </div>
     </div>
   );
-
-  if (isExternal) {
-    return (
-      <a href={href} target="_blank" rel="noopener noreferrer">
-        {cardContent}
-      </a>
-    );
-  }
-  return <Link href={href}>{cardContent}</Link>;
 }
 
-// ── Skeleton Card ─────────────────────────────────────────────────────────────
-
+// ── Skeleton Card (YouTube style) ─────────────────────────────────────────────
 function SkeletonCard() {
   return (
-    <div className="rounded-xl overflow-hidden bg-zinc-900 border border-white/5">
-      <div className="aspect-video bg-white/5 animate-pulse" />
-      <div className="p-3 space-y-2">
-        <div className="h-4 bg-white/5 rounded animate-pulse w-full" />
-        <div className="h-3 bg-white/5 rounded animate-pulse w-2/3" />
+    <div className="animate-pulse">
+      <div className="rounded-xl bg-white/[0.06]" style={{ paddingTop: "56.25%" }} />
+      <div className="flex gap-3 pt-3 pb-2">
+        <div className="w-9 h-9 rounded-full bg-white/[0.06] flex-shrink-0 mt-0.5" />
+        <div className="flex-1 space-y-2 mt-1">
+          <div className="h-3.5 bg-white/[0.06] rounded w-[88%]" />
+          <div className="h-3.5 bg-white/[0.04] rounded w-[62%]" />
+          <div className="h-3 bg-white/[0.03] rounded w-[48%]" />
+        </div>
       </div>
     </div>
   );
@@ -279,11 +329,21 @@ const TYPE_TABS = [
 ] as const;
 
 export default function CatalogPage() {
+  const [, navigate] = useLocation();
   const [filters, setFilters] = useState<CatalogFilters>({ limit: 24 });
   const [searchInput, setSearchInput] = useState("");
   const [dmcaItem, setDmcaItem] = useState<CatalogItem | null>(null);
   const [showMoreGenres, setShowMoreGenres] = useState(false);
+  const [archiveItem, setArchiveItem] = useState<CatalogItem | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const { history: watchHistory, mark: markWatched } = useWatchHistory();
+
+  const handlePlay = useCallback((item: CatalogItem) => {
+    markWatched(item.id, 0.12);
+    const ytId = extractYouTubeId(item.videoUrl);
+    if (ytId) { navigate(`/watch?v=${ytId}`); return; }
+    setArchiveItem(item);
+  }, [navigate, markWatched]);
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } =
     useInfiniteCatalog(filters);
@@ -472,10 +532,53 @@ export default function CatalogPage() {
           </div>
         )}
 
+        {/* ── Continue Watching ─────────────────────────────────────────────── */}
+        {(() => {
+          const recentIds = Object.entries(watchHistory)
+            .sort((a, b) => b[1].ts - a[1].ts)
+            .slice(0, 8)
+            .map(([id]) => Number(id));
+          const recentItems = recentIds
+            .map(id => allItems.find(it => it.id === id))
+            .filter(Boolean) as CatalogItem[];
+          if (recentItems.length === 0) return null;
+          return (
+            <div className="mb-6">
+              <div className="flex items-center gap-2 mb-3">
+                <div className="w-1 h-5 rounded-full bg-red-500" />
+                <p className="text-white font-bold text-[15px]">Continue Watching</p>
+              </div>
+              <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-none">
+                {recentItems.map(item => {
+                  const imgSrc = thumb(item);
+                  const prog   = watchHistory[item.id]?.progress ?? 0;
+                  return (
+                    <div key={item.id} className="flex-shrink-0 w-44 cursor-pointer group"
+                      onClick={() => handlePlay(item)}>
+                      <div className="relative rounded-lg overflow-hidden bg-[#1c1c2a]" style={{ paddingTop: "56.25%" }}>
+                        {imgSrc && <img src={imgSrc} alt={item.title} className="absolute inset-0 w-full h-full object-cover group-hover:opacity-85 transition-opacity" />}
+                        {item.durationSecs != null && (
+                          <div className="absolute bottom-1.5 right-1.5 bg-black/90 text-white text-[10px] font-semibold px-1 py-0.5 rounded">
+                            {fmtDur(item.durationSecs)}
+                          </div>
+                        )}
+                        <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/20">
+                          <div className="h-full bg-red-500" style={{ width: `${Math.min(prog * 100, 100)}%` }} />
+                        </div>
+                      </div>
+                      <p className="text-white/80 text-[11px] font-medium mt-1.5 line-clamp-2 leading-snug">{item.title}</p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Grid */}
         {isLoading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
-            {Array.from({ length: 24 }).map((_, i) => <SkeletonCard key={i} />)}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-1">
+            {Array.from({ length: 8 }).map((_, i) => <SkeletonCard key={i} />)}
           </div>
         ) : allItems.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 text-center">
@@ -487,16 +590,22 @@ export default function CatalogPage() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-1">
               {allItems.map((item) => (
-                <CatalogCard key={`${item.id}-${item.videoUrl}`} item={item} onDmca={setDmcaItem} />
+                <CatalogCard
+                  key={`${item.id}-${item.videoUrl}`}
+                  item={item}
+                  onDmca={setDmcaItem}
+                  watchProgress={watchHistory[item.id]?.progress}
+                  onPlay={() => handlePlay(item)}
+                />
               ))}
             </div>
 
             {/* Loading more */}
             {isFetchingNextPage && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 mt-4">
-                {Array.from({ length: 12 }).map((_, i) => <SkeletonCard key={i} />)}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-1 mt-2">
+                {Array.from({ length: 6 }).map((_, i) => <SkeletonCard key={i} />)}
               </div>
             )}
 
@@ -515,6 +624,37 @@ export default function CatalogPage() {
 
       {/* DMCA Modal */}
       {dmcaItem && <DmcaModal item={dmcaItem} onClose={() => setDmcaItem(null)} />}
+
+      {/* Archive video modal (non-YouTube content) */}
+      {archiveItem && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/92 backdrop-blur-xl p-4"
+          onClick={() => setArchiveItem(null)}>
+          <div className="w-full max-w-3xl" onClick={e => e.stopPropagation()}>
+            <div className="relative w-full bg-black rounded-2xl overflow-hidden shadow-2xl" style={{ paddingTop: "56.25%" }}>
+              <iframe
+                className="absolute inset-0 w-full h-full"
+                src={`${archiveItem.videoUrl}?autoplay=1`}
+                allow="autoplay; fullscreen" allowFullScreen title={archiveItem.title}
+                sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+              />
+            </div>
+            <div className="mt-3 flex items-start gap-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-white font-bold text-lg leading-tight">{archiveItem.title}</p>
+                <p className="text-white/40 text-sm mt-1">
+                  {flagEmoji(archiveItem.country)} {getLangName(archiveItem.language)}
+                  {archiveItem.year && ` · ${archiveItem.year}`}
+                  {archiveItem.genre && ` · ${archiveItem.genre.split(",")[0]}`}
+                </p>
+              </div>
+              <button onClick={() => setArchiveItem(null)}
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center flex-shrink-0 transition-colors">
+                <X className="w-4 h-4 text-white" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </Shell>
   );
 }

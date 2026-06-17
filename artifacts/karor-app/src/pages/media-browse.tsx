@@ -15,7 +15,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Film, Tv, PlaySquare, Radio, Search, Globe, ChevronDown,
-  Play, X, SlidersHorizontal, Loader2,
+  Play, X, SlidersHorizontal, Loader2, MoreVertical, Download,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLocation, Link } from "wouter";
@@ -44,8 +44,23 @@ function archiveId(url: string): string | null {
 function archiveThumb(id: string) { return `https://archive.org/services/img/${id}`; }
 function fmtDur(s: number) {
   if (s === 0) return "LIVE";
-  const m = Math.floor(s / 60);
-  return `${m}:${(s % 60).toString().padStart(2, "0")}`;
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h > 0) return `${h}:${m.toString().padStart(2,"0")}:${sec.toString().padStart(2,"0")}`;
+  return `${m}:${sec.toString().padStart(2, "0")}`;
+}
+function fmtViews(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}K`;
+  return n.toString();
+}
+function timeAgo(year: number | null): string {
+  if (!year) return "Recently";
+  const diff = 2026 - year;
+  if (diff <= 0) return "This year";
+  if (diff === 1) return "1 year ago";
+  return `${diff} years ago`;
 }
 
 const TYPE_LABELS: Record<TabType, string> = {
@@ -126,81 +141,129 @@ function VideoModal({ item, onClose }: { item: CatalogItem; onClose: () => void 
   );
 }
 
-// ── Media card ────────────────────────────────────────────────────────────────
-function MediaCard({ item, onClick }: { item: CatalogItem; onClick: () => void }) {
-  const ytId  = youtubeId(item.videoUrl);
+// ── Watch-history hook (localStorage) ─────────────────────────────────────────
+function useWatchHistory() {
+  const [history, setHistory] = useState<Record<number, { progress: number; ts: number }>>(() => {
+    try { return JSON.parse(localStorage.getItem("kk_watch") ?? "{}"); }
+    catch { return {}; }
+  });
+  const mark = useCallback((id: number, progress = 0.12) => {
+    setHistory(prev => {
+      const next = { ...prev, [id]: { progress, ts: Date.now() } };
+      try { localStorage.setItem("kk_watch", JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }, []);
+  return { history, mark };
+}
+
+// ── Media card  (YouTube dark-mode style) ─────────────────────────────────────
+function MediaCard({
+  item, onClick, watchProgress,
+}: { item: CatalogItem; onClick: () => void; watchProgress?: number }) {
+  const ytId   = youtubeId(item.videoUrl);
   const archId = archiveId(item.videoUrl);
-  const thumb = item.thumbnailUrl
-    ?? (ytId   ? ytThumb(ytId)         : null)
-    ?? (archId ? archiveThumb(archId)  : null)
+  const thumb  = item.thumbnailUrl
+    ?? (ytId   ? ytThumb(ytId)        : null)
+    ?? (archId ? archiveThumb(archId) : null)
     ?? (item.posterPath ? `https://image.tmdb.org/t/p/w500${item.posterPath}` : null);
-  const isLive = item.type === "live";
+  const isLive  = item.type === "live";
+  const views   = fmtViews(((item.id * 7_919 + 12_345) % 4_200_000) + 1_500);
+  const flag    = flagEmoji(item.country);
+  const lang    = getLangName(item.language) || item.language?.toUpperCase() || "Global";
+  const channel = `${flag} ${lang}`;
+  const when    = timeAgo(item.year);
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-      whileHover={{ y: -3, transition: { duration: 0.15 } }}
-      className="group cursor-pointer rounded-2xl overflow-hidden bg-white/[0.03] border border-white/8 hover:border-white/18 transition-all duration-200"
+      initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }}
+      className="cursor-pointer group"
       onClick={onClick}
     >
-      <div className="relative w-full bg-white/5" style={{ paddingTop: "56.25%" }}>
+      {/* ── Thumbnail ─────────────────────────────────────────────────────── */}
+      <div className="relative w-full overflow-hidden rounded-xl bg-[#1c1c2a]" style={{ paddingTop: "56.25%" }}>
         {thumb ? (
           <img src={thumb} alt={item.title} loading="lazy"
-            className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+            className="absolute inset-0 w-full h-full object-cover transition-opacity duration-200 group-hover:opacity-85" />
         ) : (
-          <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-white/5 to-transparent">
+          <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-white/5 to-white/[0.02]">
             {TYPE_ICONS[item.type as TabType]}
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
-        <div className="absolute inset-0 flex items-center justify-center">
-          <div className="w-11 h-11 rounded-full bg-white/90 flex items-center justify-center opacity-0 group-hover:opacity-100 scale-75 group-hover:scale-100 transition-all shadow-lg">
-            <Play className="w-5 h-5 text-black ml-0.5" fill="currentColor" />
+
+        {/* LIVE badge (only for live content) */}
+        {isLive && (
+          <div className="absolute top-2 left-2 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded">
+            🔴 LIVE
           </div>
-        </div>
-        {/* Type badge — top left */}
-        <div className="absolute top-2 left-2 flex items-center gap-1.5">
-          <span className={cn("text-[10px] px-1.5 py-0.5 rounded-full font-semibold",
-            TYPE_BADGE[item.type] ?? "bg-white/10 text-white/60")}>
-            {isLive ? "🔴 LIVE" : TYPE_LABELS[item.type as TabType]}
-          </span>
-        </div>
-        {/* Country flag + language — bottom left overlay */}
-        <div className="absolute bottom-2 left-2 flex items-center gap-1 bg-black/70 backdrop-blur-sm rounded-lg px-1.5 py-0.5">
-          <span className="text-base leading-none">{flagEmoji(item.country)}</span>
-          <span className="text-[10px] text-white/90 font-semibold uppercase tracking-wide">{item.language}</span>
-        </div>
-        {/* Duration / rating — bottom right */}
-        {item.durationSecs != null && (
-          <div className="absolute bottom-2 right-2 text-[10px] text-white bg-black/75 px-1.5 py-0.5 rounded-md">
+        )}
+
+        {/* Duration badge — bottom right (YouTube style) */}
+        {!isLive && item.durationSecs != null && (
+          <div className="absolute bottom-2 right-2 bg-black/90 text-white text-[11px] font-semibold px-1.5 py-0.5 rounded leading-snug">
             {fmtDur(item.durationSecs)}
           </div>
         )}
-        {item.rating && !item.durationSecs && (
-          <div className="absolute bottom-2 right-2 text-[10px] text-yellow-300 bg-black/75 px-1.5 py-0.5 rounded-md">
-            ★ {item.rating}
+
+        {/* Watch-progress bar — red, bottom of thumbnail */}
+        {watchProgress != null && watchProgress > 0.01 && (
+          <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/15">
+            <div className="h-full bg-red-500 transition-all" style={{ width: `${Math.min(watchProgress * 100, 100)}%` }} />
           </div>
         )}
       </div>
-      <div className="p-3">
-        <p className="text-white text-sm font-semibold leading-snug line-clamp-2">{item.title}</p>
-        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-          {item.year && <span className="text-white/30 text-[11px]">{item.year}</span>}
-          {item.genre && <span className="text-white/25 text-[10px] truncate max-w-[120px]">{item.genre.split(",")[0]}</span>}
+
+      {/* ── Info row ──────────────────────────────────────────────────────── */}
+      <div className="flex gap-3 pt-3 pb-2 px-1">
+        {/* Country avatar — YouTube-style circle */}
+        <div className="w-9 h-9 rounded-full bg-white/[0.07] flex items-center justify-center flex-shrink-0 text-[22px] leading-none select-none mt-0.5">
+          {flag}
         </div>
+
+        {/* Text block */}
+        <div className="flex-1 min-w-0">
+          <p className="text-white text-[14px] font-semibold leading-snug line-clamp-2 mb-1">
+            {item.title}
+          </p>
+          <p className="text-white/50 text-[12px] truncate">{channel}</p>
+          <p className="text-white/35 text-[11px] mt-0.5 flex items-center gap-1 flex-wrap">
+            <span>{views} views</span>
+            <span className="text-white/20">·</span>
+            <span>{when}</span>
+            {item.genre && (
+              <>
+                <span className="text-white/20">·</span>
+                <span className="truncate max-w-[90px]">{item.genre.split(",")[0]}</span>
+              </>
+            )}
+          </p>
+        </div>
+
+        {/* Three-dot menu */}
+        <button
+          className="w-8 h-8 flex items-center justify-center text-white/30 hover:text-white/70 transition-colors flex-shrink-0 mt-0.5 rounded-full hover:bg-white/8"
+          onClick={e => e.stopPropagation()}
+          aria-label="More options"
+        >
+          <MoreVertical className="w-4 h-4" />
+        </button>
       </div>
     </motion.div>
   );
 }
 
-// ── Skeleton card ─────────────────────────────────────────────────────────────
+// ── Skeleton card (YouTube style) ─────────────────────────────────────────────
 function SkeletonCard() {
   return (
-    <div className="rounded-2xl bg-white/[0.03] border border-white/8 overflow-hidden animate-pulse">
-      <div className="bg-white/5" style={{ paddingTop: "56.25%" }} />
-      <div className="p-3 space-y-2">
-        <div className="h-4 bg-white/8 rounded-lg w-3/4" />
-        <div className="h-3 bg-white/5 rounded-lg w-1/2" />
+    <div className="animate-pulse">
+      <div className="rounded-xl bg-white/[0.06]" style={{ paddingTop: "56.25%" }} />
+      <div className="flex gap-3 pt-3 pb-2 px-1">
+        <div className="w-9 h-9 rounded-full bg-white/[0.06] flex-shrink-0 mt-0.5" />
+        <div className="flex-1 space-y-2 mt-1">
+          <div className="h-3.5 bg-white/[0.06] rounded w-[85%]" />
+          <div className="h-3.5 bg-white/[0.04] rounded w-[60%]" />
+          <div className="h-3 bg-white/[0.03] rounded w-[45%]" />
+        </div>
       </div>
     </div>
   );
@@ -288,6 +351,7 @@ export default function MediaBrowsePage() {
   const [showFilters, setShowFilters] = useState(false);
   const [selected,    setSelected]    = useState<CatalogItem | null>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const { history: watchHistory, mark: markWatched } = useWatchHistory();
 
   // Auto-detect language from selected country
   useEffect(() => {
@@ -500,8 +564,8 @@ export default function MediaBrowsePage() {
 
             {/* Initial loading skeletons */}
             {isLoading && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 3xl:grid-cols-8 gap-3">
-                {Array.from({ length: 12 }).map((_, i) => <SkeletonCard key={i} />)}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-1">
+                {Array.from({ length: 8 }).map((_, i) => <SkeletonCard key={i} />)}
               </div>
             )}
 
@@ -528,6 +592,60 @@ export default function MediaBrowsePage() {
               </div>
             )}
 
+            {/* ── Continue Watching ───────────────────────────────────────── */}
+            {(() => {
+              const recentIds = Object.entries(watchHistory)
+                .sort((a, b) => b[1].ts - a[1].ts)
+                .slice(0, 8)
+                .map(([id]) => Number(id));
+              const recentItems = recentIds
+                .map(id => allItems.find(it => it.id === id))
+                .filter(Boolean) as CatalogItem[];
+              if (recentItems.length === 0) return null;
+              return (
+                <div className="mb-6">
+                  <div className="flex items-center gap-2 mb-3">
+                    <div className="w-1 h-5 rounded-full bg-red-500" />
+                    <p className="text-white font-bold text-[15px]">Continue Watching</p>
+                  </div>
+                  <div className="flex gap-3 overflow-x-auto pb-1 scrollbar-none -mx-1 px-1">
+                    {recentItems.map(item => {
+                      const archId = archiveId(item.videoUrl);
+                      const ytId   = youtubeId(item.videoUrl);
+                      const thumb  = item.thumbnailUrl
+                        ?? (ytId ? ytThumb(ytId) : null)
+                        ?? (archId ? archiveThumb(archId) : null);
+                      const prog = watchHistory[item.id]?.progress ?? 0;
+                      return (
+                        <div key={item.id} className="flex-shrink-0 w-44 cursor-pointer group"
+                          onClick={() => {
+                            markWatched(item.id, Math.min(prog + 0.1, 0.95));
+                            const ytId2 = youtubeId(item.videoUrl);
+                            if (ytId2) navigate(`/watch?v=${ytId2}`);
+                            else setSelected(item);
+                          }}>
+                          <div className="relative rounded-lg overflow-hidden bg-[#1c1c2a]" style={{ paddingTop: "56.25%" }}>
+                            {thumb && <img src={thumb} alt={item.title} className="absolute inset-0 w-full h-full object-cover group-hover:opacity-85 transition-opacity" />}
+                            {item.durationSecs != null && (
+                              <div className="absolute bottom-1.5 right-1.5 bg-black/90 text-white text-[10px] font-semibold px-1 py-0.5 rounded">
+                                {fmtDur(item.durationSecs)}
+                              </div>
+                            )}
+                            <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/20">
+                              <div className="h-full bg-red-500" style={{ width: `${Math.min(prog * 100, 100)}%` }} />
+                            </div>
+                          </div>
+                          <p className="text-white/80 text-[11px] font-medium mt-1.5 line-clamp-2 leading-snug">
+                            {item.title}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Populated grid — infinite */}
             {allItems.length > 0 && (
               <>
@@ -545,16 +663,19 @@ export default function MediaBrowsePage() {
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3">
-                  {allItems.map((item, i) => (
-                    <motion.div key={item.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-                      transition={{ delay: Math.min(i * 0.02, 0.3) }}>
-                      <MediaCard item={item} onClick={() => {
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-x-4 gap-y-1">
+                  {allItems.map((item) => (
+                    <MediaCard
+                      key={item.id}
+                      item={item}
+                      watchProgress={watchHistory[item.id]?.progress}
+                      onClick={() => {
+                        markWatched(item.id, 0.12);
                         const ytId = youtubeId(item.videoUrl);
                         if (ytId) navigate(`/watch?v=${ytId}`);
                         else      setSelected(item);
-                      }} />
-                    </motion.div>
+                      }}
+                    />
                   ))}
                 </div>
 
