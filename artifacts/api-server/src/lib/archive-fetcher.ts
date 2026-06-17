@@ -61,6 +61,59 @@ function isItemSafe(title: string, subjects: string[]): boolean {
   return !BLOCKED_SUBJECTS.some((b) => hay.includes(b));
 }
 
+// ── Genre cleaning ────────────────────────────────────────────────────────────
+
+/**
+ * Subject tags that should never appear as genre labels.
+ * Includes social media platforms, tech brands, broadcasters, and other
+ * non-genre metadata that archive.org uploaders sometimes tag their videos with.
+ */
+const GENRE_BLOCKLIST = new Set([
+  // Social media & video platforms
+  "tiktok", "youtube", "facebook", "instagram", "twitter", "snapchat",
+  "whatsapp", "telegram", "linkedin", "pinterest", "reddit", "tumblr",
+  "twitch", "dailymotion", "vimeo", "bilibili", "reels", "shorts",
+  // Tech / streaming brands
+  "google", "meta", "microsoft", "apple", "netflix", "amazon", "hulu",
+  "disney", "spotify", "soundcloud", "itunes",
+  // Broadcasters / channels used as subject tags
+  "rri", "tvri", "rcti", "sctv", "mnctv", "trans7", "transtv", "metro tv",
+  "kompas tv", "net tv", "antv", "indosiar", "gtv", "bbc", "cnn", "cnbc",
+  "al jazeera", "fox", "nbc", "abc", "cbs", "msnbc",
+  // Generic non-genre noise
+  "internet archive", "archive.org", "archive", "open source",
+  "free", "public domain", "test", "sample", "demo", "preview",
+  "video", "audio", "movie", "film", "clip", "upload",
+  "streaming", "online", "live", "broadcast", "channel",
+  "subscribe", "like", "share", "follow", "trending",
+]);
+
+/** True for a single-word subject that looks like a person's name (Firstname Lastname). */
+function looksLikePersonName(s: string): boolean {
+  // Two or three words, each capitalized, no digits
+  return /^[A-Z][a-z]+(?:\s[A-Z][a-z]+){1,2}$/.test(s.trim());
+}
+
+/**
+ * Pick the best genre tags from archive.org subjects, filtering out:
+ * - Social media platform names
+ * - Tech/streaming brands
+ * - Broadcaster names
+ * - Generic noise words
+ * - Person names (director/creator names often slip in as subjects)
+ */
+function extractGenre(subjects: string[]): string | null {
+  const good = subjects
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 3 && s.length <= 40)
+    .filter((s) => !GENRE_BLOCKLIST.has(s.toLowerCase()))
+    .filter((s) => !/^\d+$/.test(s))           // skip pure numbers
+    .filter((s) => !looksLikePersonName(s))    // skip "Ritwik Ghatak" style names
+    .filter((s) => !/[<>{}[\]\\|]/.test(s))   // skip tag-like strings
+    .slice(0, 3);
+  return good.length > 0 ? good.join(", ") : null;
+}
+
 // ── Type mapping ──────────────────────────────────────────────────────────────
 
 type MediaType = "movie" | "drama" | "clip";
@@ -227,7 +280,7 @@ export async function fetchArchivePage(
     const country = query.country  ?? toCountry(lang);
     const type    = resolveType(collections, subjects);
     const year    = parseInt(String(doc.year ?? ""), 10) || null;
-    const genre   = subjects.slice(0, 3).join(", ") || null;
+    const genre   = extractGenre(subjects);
 
     results.push({
       title,
