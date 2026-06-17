@@ -58,6 +58,19 @@ async function insertBatch(items: InsertMedia[]): Promise<number> {
  */
 export async function runArchiveBotInitial(): Promise<void> {
   if (initialDone) return;
+
+  // Skip bulk population when the DB already has content — prevents re-flooding
+  // after a manual truncation followed by server restart.
+  const [{ existing }] = await db
+    .select({ existing: sql<number>`count(*)::int` })
+    .from(mediaLibrary);
+
+  if (existing > 0) {
+    initialDone = true;
+    logger.info({ existing }, "ArchiveBot: DB already populated — skipping initial bulk");
+    return;
+  }
+
   initialDone = true;
 
   logger.info("ArchiveBot: starting initial bulk population");

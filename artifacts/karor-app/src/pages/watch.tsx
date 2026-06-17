@@ -38,8 +38,9 @@ import { findNextEpisode, detectEpisode } from "@/lib/episode-detect";
 import { formatDistanceToNow } from "date-fns";
 import { formatViewCount, parseDuration } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Globe, Eye, ThumbsUp, Clock, PlayCircle } from "lucide-react";
+import { Globe, Eye, ThumbsUp, Clock, PlayCircle, Flag } from "lucide-react";
 import { useAdMob } from "@/contexts/AdMobContext";
+import { ReportVideoModal } from "@/components/video/ReportVideoModal";
 
 type FrequencyPhase = "idle" | "warning" | "ad";
 type AutoPlayPhase  = "idle" | "inter-ad" | "countdown";
@@ -49,6 +50,9 @@ export default function Watch() {
   const videoId = params.videoId!;
   const [, navigate] = useLocation();
   const { interceptNavigation } = useAdMob();
+
+  // ── Report modal state ────────────────────────────────────────────────────
+  const [reportOpen, setReportOpen] = useState(false);
 
   // ── Pre-roll + frequency-cap state ───────────────────────────────────────
   const [preRollDone,  setPreRollDone]  = useState(false);
@@ -300,6 +304,16 @@ export default function Watch() {
                         {region.countryCode} · {region.language?.toUpperCase()}
                       </span>
                     )}
+
+                    {/* Report / DMCA button */}
+                    <button
+                      onClick={() => setReportOpen(true)}
+                      className="flex items-center gap-1.5 text-xs text-white/35 hover:text-red-400 border border-white/8 hover:border-red-500/40 px-2.5 py-1 rounded-lg bg-white/3 hover:bg-red-500/8 transition-all ml-auto"
+                      title="Report this video"
+                    >
+                      <Flag className="w-3 h-3" />
+                      Report
+                    </button>
                   </div>
 
                   <div className="bg-white/5 rounded-xl p-4 sm:p-6 border border-white/5">
@@ -411,6 +425,14 @@ export default function Watch() {
 
         </div>
       </div>
+      {/* DMCA / Report modal */}
+      {reportOpen && (
+        <ReportVideoModal
+          videoTitle={video?.title}
+          videoUrl={`https://www.youtube.com/watch?v=${videoId}`}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
     </Shell>
   );
 }

@@ -1,9 +1,11 @@
+import { useState } from "react";
 import type { VideoItem } from "@workspace/api-client-react";
 import { formatDistanceToNow } from "date-fns";
-import { Play } from "lucide-react";
+import { Play, Flag } from "lucide-react";
 import { formatViewCount, parseDuration } from "@/lib/format";
 import { getCountryFlag } from "@/lib/country-flags";
 import { useAdMob } from "@/contexts/AdMobContext";
+import { ReportVideoModal } from "./ReportVideoModal";
 
 interface VideoCardProps {
   video: VideoItem;
@@ -12,6 +14,7 @@ interface VideoCardProps {
 
 export function VideoCard({ video, featured = false }: VideoCardProps) {
   const { interceptNavigation } = useAdMob();
+  const [reportOpen, setReportOpen] = useState(false);
 
   const thumbnail = featured
     ? (video.thumbnails.high || video.thumbnails.medium || video.thumbnails.default)
@@ -116,6 +119,19 @@ export function VideoCard({ video, featured = false }: VideoCardProps) {
             </>
           )}
           <span>{formatDistanceToNow(new Date(video.publishedAt), { addSuffix: true })}</span>
+
+          {/* Report button — appears on hover */}
+          <button
+            className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity duration-200 p-1 rounded-md hover:bg-red-500/15 text-white/30 hover:text-red-400"
+            title="Report this video"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setReportOpen(true);
+            }}
+          >
+            <Flag className="w-3 h-3" />
+          </button>
         </div>
 
         {featured && video.description && (
@@ -124,6 +140,15 @@ export function VideoCard({ video, featured = false }: VideoCardProps) {
           </p>
         )}
       </div>
+
+      {/* DMCA / Report modal */}
+      {reportOpen && (
+        <ReportVideoModal
+          videoTitle={video.title}
+          videoUrl={`https://www.youtube.com/watch?v=${video.id}`}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
     </a>
   );
 }
