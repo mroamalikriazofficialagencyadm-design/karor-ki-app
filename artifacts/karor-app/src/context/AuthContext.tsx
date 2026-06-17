@@ -106,15 +106,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const sendPhoneOtp = useCallback(async (phone: string) => {
-    if (!supabase) return { error: { message: "Supabase not configured" } };
-    const { error } = await supabase.auth.signInWithOtp({ phone });
-    return error ? { error: { message: error.message } } : {};
+    try {
+      const res  = await fetch(`${import.meta.env.BASE_URL}api/otp/send`, {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ phone }),
+      });
+      const data = await res.json() as { ok: boolean; error?: string; hint?: string };
+      if (!data.ok) {
+        if (data.error === "TRIAL_UNVERIFIED") {
+          return { error: { message: data.hint ?? "This number is not verified in your Twilio trial account. Visit console.twilio.com → Verified Caller IDs to add it." } };
+        }
+        return { error: { message: data.error ?? "Failed to send OTP" } };
+      }
+      return {};
+    } catch {
+      return { error: { message: "Network error — please check your connection" } };
+    }
   }, []);
 
   const verifyPhoneOtp = useCallback(async (phone: string, token: string) => {
-    if (!supabase) return { error: { message: "Supabase not configured" } };
-    const { error } = await supabase.auth.verifyOtp({ phone, token, type: "sms" });
-    return error ? { error: { message: error.message } } : {};
+    try {
+      const res  = await fetch(`${import.meta.env.BASE_URL}api/otp/verify`, {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ phone, code: token }),
+      });
+      const data = await res.json() as { ok: boolean; error?: string; token?: string; user?: { id: string; phone: string } };
+      if (!data.ok) return { error: { message: data.error ?? "Incorrect code" } };
+      // Persist the app-level session token
+      if (data.token) localStorage.setItem("app_session_token", data.token);
+      return {};
+    } catch {
+      return { error: { message: "Network error — please check your connection" } };
+    }
   }, []);
 
   const signOut = useCallback(async () => {
