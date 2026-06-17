@@ -31,6 +31,12 @@ const BLOCKED_CATEGORIES = new Set([
   "xxx", "adult", "erotic", "18+", "porn",
 ]);
 
+/**
+ * Country codes (ISO 3166-1 alpha-2, uppercase) whose channels are never
+ * imported regardless of source feed.
+ */
+const BLOCKED_COUNTRIES = new Set(["IL"]);
+
 /** Any channel whose name/category/description contains these is rejected. */
 const BLOCKED_KEYWORDS = [
   "adult", "xxx", "erotic", "sex", "porn", "nude", "18+", "nsfw",
@@ -90,8 +96,9 @@ function resolveCategory(groupTitle: string): string {
   return "general";
 }
 
-function isSafe(name: string, category: string, description = ""): boolean {
+function isSafe(name: string, category: string, description = "", country = ""): boolean {
   if (BLOCKED_CATEGORIES.has(category.toLowerCase())) return false;
+  if (country && BLOCKED_COUNTRIES.has(country.toUpperCase())) return false;
   const hay = `${name} ${category} ${description}`.toLowerCase();
   return !BLOCKED_KEYWORDS.some((kw) => hay.includes(kw));
 }
@@ -171,7 +178,8 @@ function parsedToFetched(
 ): FetchedChannel | null {
   if (!ch.url) return null;
   const category = resolveCategory(ch.group);
-  if (!isSafe(ch.name, category)) return null;
+  const country  = ch.country || fallbackCountry;
+  if (!isSafe(ch.name, category, "", country)) return null;
 
   const externalId = ch.tvgId?.trim()
     || `${ch.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${(ch.country || fallbackCountry || "xx").toLowerCase()}`;
