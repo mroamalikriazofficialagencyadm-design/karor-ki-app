@@ -241,11 +241,19 @@ function BrokerCard({ broker }: { broker: Broker }) {
 
       <div className="p-4 flex flex-col gap-3">
         {/* Header */}
-        <div className="flex items-start justify-between">
+        <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="text-2xl">{broker.emoji}</span>
             <div>
-              <p className="text-white font-bold text-base">{broker.name}</p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-white font-bold text-base">{broker.name}</p>
+                {(broker.commission.includes("70%") || broker.commission.includes("60%") || broker.commission.includes("50%")) && (
+                  <span className="text-[8px] font-black px-1.5 py-0.5 rounded-full text-black"
+                    style={{ background: "linear-gradient(135deg, #FFD700, #FFA500)" }}>
+                    TOP
+                  </span>
+                )}
+              </div>
               <div className="flex items-center gap-1">
                 {[1,2,3,4,5].map(s => (
                   <Star key={s} className={cn("w-2.5 h-2.5", s <= Math.round(broker.rating) ? "fill-yellow-400 text-yellow-400" : "text-white/15")} />
@@ -254,8 +262,12 @@ function BrokerCard({ broker }: { broker: Broker }) {
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-green-500/15 border border-green-500/25 text-green-400 text-[10px] font-bold">
-            <TrendingUp className="w-2.5 h-2.5" />{broker.commission.split(" ").slice(0, 2).join(" ")}
+          <div className="flex flex-col items-end gap-1 flex-shrink-0">
+            <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/25 text-emerald-400 text-[10px] font-bold whitespace-nowrap">
+              <TrendingUp className="w-2.5 h-2.5" />
+              {broker.commission.match(/\d+%/)?.[0] ?? "Varies"}
+            </div>
+            <p className="text-white/25 text-[9px] text-right">cashback</p>
           </div>
         </div>
 
@@ -603,7 +615,7 @@ export default function TradingPage() {
           <div className="flex flex-wrap gap-3">
             {[
               { icon: BarChart3,     label: "Live Coins",    value: "20+" },
-              { icon: Shield,        label: "Brokers",       value: "6"   },
+              { icon: Shield,        label: "Brokers",       value: "11"  },
               { icon: GraduationCap, label: "Guides",        value: "6"   },
               { icon: Globe2,        label: "Countries",     value: "195" },
             ].map(({ icon: Icon, label, value }) => (
