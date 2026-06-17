@@ -98,11 +98,9 @@ async function logRun(
     const [existing] = await db.select({ id: botSettings.id, total: botSettings.totalAdded })
       .from(botSettings).where(and(eq(botSettings.section, section), eq(botSettings.country, country)));
 
-    // runIntervalHours must be integer (DB constraint); live = 1h stored, actual timer is 30m
-    const intervalHoursDb = section === "live" ? 1 : section === "clip" ? 6 : 24;
-    const intervalMs      = section === "live" ? 30 * 60 * 1000
-                          : section === "clip" ?  6 * 60 * 60 * 1000
-                          : 24 * 60 * 60 * 1000;
+    // Bot intervals: live = 30 min, clip = 2h, movie/drama = 2h
+    const intervalHoursDb = section === "live" ? 1 : 2;
+    const intervalMs      = section === "live" ? 30 * 60 * 1000 : 2 * 60 * 60 * 1000;
 
     if (existing) {
       await db.update(botSettings).set({
