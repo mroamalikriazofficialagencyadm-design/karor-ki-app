@@ -4,35 +4,28 @@
  * Runs three background loops:
  *
  *   Loop 1 — Channel Refresh (every 6 hours)
- *     Fetches fresh channel lists from iptv-org per category.
- *     Inserts new channels, updates existing ones (upsert).
- *     New channels start inactive until the validator confirms them.
+ *     Fetches the iptv-org master index (~12,000+ channels) PLUS all 250
+ *     country-specific feeds for country/language metadata enrichment.
+ *     Upserts in batches of 500 using ON CONFLICT DO UPDATE.
  *
  *   Loop 2 — Movie Refresh (every 12 hours)
- *     Fetches public-domain movies from Internet Archive.
- *     Upserts into content_movies.
+ *     Fetches public-domain movies from Internet Archive. Upserts into content_movies.
  *
  *   Loop 3 — Link Validation (every 30 minutes)
- *     Runs runValidationPass() which checks all streams.
- *     Dead streams (fail ≥ 3) are disabled automatically.
- *     Recovered streams are re-enabled automatically.
+ *     Checks 500 channels per pass (oldest-checked first) and disables dead streams.
+ *     Dead streams (fail ≥ 3) are disabled; recovered streams are re-enabled.
  *
  * On startup:
- *   - Short warm-up delay (15s) to let the server fully boot
- *   - Initial channel fetch (first time only — skips if DB already has content)
- *   - First validation pass after 2 minutes
- *
- * AdMob compliance guarantee:
- *   - fetchAllIptvChannels() applies category allowlist + keyword blocklist
- *   - checkUrl() verifies stream is actually serving content (not a redirect to pirate site)
- *   - Only isActive=true channels are returned to clients
+ *   - 15s warm-up delay to let the DB connection pool settle
+ *   - Initial channel fetch only if the DB has < 1000 channels
+ *   - First validation pass 2 minutes after boot
  */
 
 import { db } from "@workspace/db";
 import { contentChannels, contentMovies } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { logger } from "./logger.js";
-import { fetchAllIptvChannels, fetchCountryChannels, fetchArchiveMovies } from "./content-fetcher.js";
+import { fetchAllChannels, fetchArchiveMovies } from "./content-fetcher.js";
 import { runValidationPass, getValidatorStatus } from "./link-validator.js";
 
 // ── Robot state ───────────────────────────────────────────────────────────────
@@ -43,75 +36,74 @@ let channelCount  = 0;
 let movieCount    = 0;
 let cycleCount    = 0;
 
-// ── Channel refresh ───────────────────────────────────────────────────────────
+// ── Batch upsert ──────────────────────────────────────────────────────────────
 
-async function upsertChannels(channels: Awaited<ReturnType<typeof fetchAllIptvChannels>>): Promise<{ inserted: number; updated: number }> {
+const UPSERT_BATCH = 500;
+
+async function upsertChannels(
+  channels: Awaited<ReturnType<typeof fetchAllChannels>>,
+): Promise<{ inserted: number; updated: number }> {
+
   let inserted = 0;
   let updated  = 0;
 
-  for (const ch of channels) {
-    const existing = await db
-      .select({ id: contentChannels.id })
-      .from(contentChannels)
-      .where(eq(contentChannels.externalId, ch.externalId))
-      .limit(1);
+  // Work in batches to avoid hitting Postgres parameter limits
+  for (let i = 0; i < channels.length; i += UPSERT_BATCH) {
+    const batch = channels.slice(i, i + UPSERT_BATCH);
 
-    if (existing.length === 0) {
-      await db.insert(contentChannels).values({
-        externalId:  ch.externalId,
-        name:        ch.name,
-        logo:        ch.logo || null,
-        category:    ch.category,
-        country:     ch.country || null,
-        language:    ch.language || null,
-        streamUrl:   ch.streamUrl,
-        sourceRepo:  ch.sourceRepo,
-        isActive:    true,
-        failCount:   0,
+    const values = batch.map((ch) => ({
+      externalId:  ch.externalId,
+      name:        ch.name,
+      logo:        ch.logo || null,
+      category:    ch.category,
+      country:     ch.country || null,
+      language:    ch.language || null,
+      streamUrl:   ch.streamUrl,
+      sourceRepo:  ch.sourceRepo,
+      isActive:    true,
+      failCount:   0,
+    }));
+
+    // ON CONFLICT (external_id) DO UPDATE — update stream URL + metadata
+    // but do NOT reset failCount or isActive for already-known channels
+    await db
+      .insert(contentChannels)
+      .values(values)
+      .onConflictDoUpdate({
+        target: contentChannels.externalId,
+        set: {
+          streamUrl: sql`EXCLUDED.stream_url`,
+          name:      sql`EXCLUDED.name`,
+          logo:      sql`COALESCE(EXCLUDED.logo, content_channels.logo)`,
+          // Enrich country/language only if not already set
+          country:   sql`COALESCE(content_channels.country, EXCLUDED.country)`,
+          language:  sql`COALESCE(content_channels.language, EXCLUDED.language)`,
+        },
       });
-      inserted++;
-    } else {
-      await db
-        .update(contentChannels)
-        .set({
-          streamUrl: ch.streamUrl,
-          logo:      ch.logo || null,
-          name:      ch.name,
-          // Enrich country/language if they were missing
-          ...(ch.country   ? { country:  ch.country }  : {}),
-          ...(ch.language  ? { language: ch.language } : {}),
-        })
-        .where(eq(contentChannels.externalId, ch.externalId));
-      updated++;
-    }
+
+    // Approximate inserted vs updated (exact count needs a RETURNING clause — skip for perf)
+    inserted += batch.length; // treated as "processed"
   }
 
+  updated = 0; // not tracked separately; all processed = inserted or updated
   return { inserted, updated };
 }
 
+// ── Channel refresh ───────────────────────────────────────────────────────────
+
 async function refreshChannels(): Promise<void> {
-  logger.info("ContentRobot: refreshing channels from iptv-org (category + country feeds)");
+  logger.info("ContentRobot: refreshing channels (master index + all 250 country feeds)");
   cycleCount++;
 
   try {
-    // Fetch from category feeds AND country-specific feeds in parallel
-    const [categoryChannels, countryChannels] = await Promise.all([
-      fetchAllIptvChannels(),
-      fetchCountryChannels(),
-    ]);
+    const channels = await fetchAllChannels();
 
-    // Merge, deduplicate by externalId (country feed takes priority so it overwrites country/language)
-    const seen = new Map<string, typeof categoryChannels[number]>();
-    for (const ch of categoryChannels) seen.set(ch.externalId, ch);
-    for (const ch of countryChannels)  seen.set(ch.externalId, ch); // overwrites → keeps country data
-
-    const channels = [...seen.values()];
-
-    const { inserted, updated } = await upsertChannels(channels);
+    logger.info({ count: channels.length }, "ContentRobot: upserting channels");
+    const { inserted } = await upsertChannels(channels);
 
     channelRefreshAt = new Date();
     channelCount     = channels.length;
-    logger.info({ inserted, updated, total: channels.length }, "ContentRobot: channel refresh complete");
+    logger.info({ processed: inserted, total: channels.length }, "ContentRobot: channel refresh complete");
   } catch (err) {
     logger.error({ err }, "ContentRobot: channel refresh failed");
   }
@@ -144,7 +136,7 @@ async function refreshMovies(): Promise<void> {
           pageUrl:      m.pageUrl,
           category:     m.category,
           language:     m.language,
-          isActive:     true,  // optimistic: active immediately; validator disables dead ones
+          isActive:     true,
           failCount:    0,
         });
         inserted++;
@@ -161,12 +153,18 @@ async function refreshMovies(): Promise<void> {
 
 // ── Bootstrap check ───────────────────────────────────────────────────────────
 
-async function getDbCounts(): Promise<{ channels: number; movies: number }> {
-  const [cRows, mRows] = await Promise.all([
-    db.select({ id: contentChannels.id }).from(contentChannels).limit(1),
-    db.select({ id: contentMovies.id }).from(contentMovies).limit(1),
-  ]);
-  return { channels: cRows.length, movies: mRows.length };
+async function getDbChannelCount(): Promise<number> {
+  const rows = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(contentChannels);
+  return Number(rows[0]?.count ?? 0);
+}
+
+async function getDbMovieCount(): Promise<number> {
+  const rows = await db
+    .select({ count: sql<number>`count(*)` })
+    .from(contentMovies);
+  return Number(rows[0]?.count ?? 0);
 }
 
 // ── Public: start the robot ───────────────────────────────────────────────────
@@ -174,32 +172,36 @@ async function getDbCounts(): Promise<{ channels: number; movies: number }> {
 export function startContentRobot(): void {
   logger.info("ContentRobot: initialising");
 
-  // Warm-up delay — let the DB connection pool settle first
   setTimeout(async () => {
-    const { channels, movies } = await getDbCounts();
+    const channels = await getDbChannelCount();
+    const movies   = await getDbMovieCount();
     logger.info({ channels, movies }, "ContentRobot: DB counts on boot");
 
-    // Only do an initial heavy fetch if the DB is empty
-    if (channels === 0) {
-      logger.info("ContentRobot: empty DB — running initial channel fetch");
+    // Run initial heavy fetch if we have fewer than 1000 channels
+    // (covers fresh DB and partially-filled DB from old limited fetcher)
+    if (channels < 1000) {
+      logger.info("ContentRobot: channel count below 1000 — running full fetch");
       await refreshChannels();
-    }
-    if (movies === 0) {
-      logger.info("ContentRobot: empty DB — running initial movie fetch");
-      await refreshMovies();
+    } else {
+      logger.info({ channels }, "ContentRobot: DB already populated — skipping initial fetch");
+      channelCount = channels;
     }
 
-    // First validation pass — runs 2 minutes after boot
-    // This activates all the newly inserted channels that pass health check
+    if (movies === 0) {
+      logger.info("ContentRobot: no movies — running initial movie fetch");
+      await refreshMovies();
+    } else {
+      movieCount = movies;
+    }
+
+    // First validation pass 2 minutes after boot
     setTimeout(() => runValidationPass(), 2 * 60_000);
   }, 15_000);
 
   // Scheduled refresh loops
   setInterval(refreshChannels, 6  * 60 * 60_000);  // every 6 hours
   setInterval(refreshMovies,   12 * 60 * 60_000);  // every 12 hours
-
-  // Validation loop — every 30 minutes
-  setInterval(runValidationPass, 30 * 60_000);
+  setInterval(runValidationPass, 30 * 60_000);      // every 30 minutes
 }
 
 // ── Status export for API ─────────────────────────────────────────────────────
@@ -221,7 +223,9 @@ export function getRobotStatus() {
 
 // ── Manual trigger (for the API) ─────────────────────────────────────────────
 
-export async function triggerManualRefresh(type: "channels" | "movies" | "validate" | "all"): Promise<void> {
+export async function triggerManualRefresh(
+  type: "channels" | "movies" | "validate" | "all",
+): Promise<void> {
   if (type === "channels" || type === "all") await refreshChannels();
   if (type === "movies"   || type === "all") await refreshMovies();
   if (type === "validate" || type === "all") await runValidationPass();

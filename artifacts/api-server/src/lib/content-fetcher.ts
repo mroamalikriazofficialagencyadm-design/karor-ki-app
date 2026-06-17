@@ -4,49 +4,99 @@
  * Sources:
  *   1. iptv-org (https://github.com/iptv-org/iptv)
  *      Free-to-air public broadcaster channels. Curated community repo.
- *      Only safe categories: news, documentary, kids, education, religious,
- *      weather, science, nature, family, business, cooking, health, travel.
- *      BLOCKED: xxx, adult, sports (licensing), movies (DMCA risk), music (licensing).
+ *      Master index: ~12,000+ channels across all categories and 250 countries.
+ *      Category allowlist: all categories except adult/xxx.
+ *      Keyword blocklist applied to every channel before it enters the DB.
  *
- *   2. Internet Archive (https://archive.org)
+ *   2. iptv-org country feeds (https://iptv-org.github.io/iptv/countries/{code}.m3u)
+ *      Fetched for all 250 countries to enrich channels with tvg-country /
+ *      tvg-language metadata. Merged over master index (country feed wins on conflict).
+ *
+ *   3. Internet Archive (https://archive.org)
  *      100% legal. Public-domain films (copyright expired pre-1928 + CC-licensed).
- *      Used for the Movies and Reels sections.
+ *      Used for the Movies section.
  *
  * AdMob / Play Store safety:
  *   - Keyword blocklist applied to channel name + category + description
- *   - Category allowlist — anything not in list is rejected
- *   - All fetched URLs are queued for link validation before going live
+ *   - Category denylist — adult/xxx channels are always rejected
+ *   - All fetched URLs are optimistically active; validator disables dead ones
  */
 
 import { logger } from "./logger.js";
 
 // ── Safety configuration ──────────────────────────────────────────────────────
 
-const ALLOWED_CATEGORIES = new Set([
-  "news", "kids", "documentary", "education", "religious",
-  "weather", "science", "nature", "family", "animation",
-  "cooking", "health", "culture", "travel", "general", "business",
+/** Categories that are never allowed regardless of source. */
+const BLOCKED_CATEGORIES = new Set([
+  "xxx", "adult", "erotic", "18+", "porn",
 ]);
 
-/** Any channel whose name/category matches these is permanently rejected. */
+/** Any channel whose name/category/description contains these is rejected. */
 const BLOCKED_KEYWORDS = [
   "adult", "xxx", "erotic", "sex", "porn", "nude", "18+", "nsfw",
   "casino", "gambling", "bet", "poker", "slot", "lottery",
   "vodka", "beer", "alcohol", "drug",
-  "hate", "terror", "weapon", "violence",
+  "hate", "terror", "weapon",
   "pirat", "hack", "crack",
 ];
 
+/** Normalise a group-title to our internal category string. */
+const CATEGORY_MAP: Record<string, string> = {
+  news:          "news",
+  kids:          "kids",
+  children:      "kids",
+  documentary:   "documentary",
+  education:     "education",
+  religious:     "religious",
+  religion:      "religious",
+  weather:       "weather",
+  science:       "science",
+  nature:        "nature",
+  family:        "family",
+  animation:     "animation",
+  cartoon:       "animation",
+  cooking:       "cooking",
+  food:          "cooking",
+  health:        "health",
+  travel:        "travel",
+  general:       "general",
+  business:      "business",
+  finance:       "business",
+  entertainment: "entertainment",
+  culture:       "culture",
+  lifestyle:     "lifestyle",
+  music:         "music",
+  sport:         "sports",
+  sports:        "sports",
+  movies:        "movies",
+  cinema:        "movies",
+  film:          "movies",
+  auto:          "auto",
+  tech:          "tech",
+  technology:    "tech",
+  comedy:        "comedy",
+  classic:       "classic",
+  military:      "military",
+  outdoor:       "outdoor",
+  game:          "gaming",
+  gaming:        "gaming",
+};
+
+function resolveCategory(groupTitle: string): string {
+  const lower = (groupTitle || "general").toLowerCase().trim();
+  for (const [key, val] of Object.entries(CATEGORY_MAP)) {
+    if (lower.includes(key)) return val;
+  }
+  return "general";
+}
+
 function isSafe(name: string, category: string, description = ""): boolean {
+  if (BLOCKED_CATEGORIES.has(category.toLowerCase())) return false;
   const hay = `${name} ${category} ${description}`.toLowerCase();
   return !BLOCKED_KEYWORDS.some((kw) => hay.includes(kw));
 }
 
-function isCategoryAllowed(cat: string): boolean {
-  return ALLOWED_CATEGORIES.has(cat.toLowerCase());
-}
-
-// ── IPTV-org m3u parser ───────────────────────────────────────────────────────
+// ── M3U parser ────────────────────────────────────────────────────────────────
 
 interface ParsedChannel {
   name:     string;
@@ -67,12 +117,12 @@ function parseM3u(content: string): ParsedChannel[] {
     const line = raw.trim();
 
     if (line.startsWith("#EXTINF:")) {
-      const name     = line.match(/,(.+)$/)                      ?.[1]?.trim() ?? "Unknown";
-      const logo     = line.match(/tvg-logo="([^"]+)"/)          ?.[1] ?? "";
-      const group    = line.match(/group-title="([^"]+)"/)       ?.[1] ?? "general";
-      const tvgId    = line.match(/tvg-id="([^"]*)"/)            ?.[1] ?? "";
-      const language = line.match(/tvg-language="([^"]*)"/)      ?.[1] ?? "";
-      const country  = line.match(/tvg-country="([^"]*)"/)       ?.[1] ?? "";
+      const name     = line.match(/,(.+)$/)                 ?.[1]?.trim() ?? "Unknown";
+      const logo     = line.match(/tvg-logo="([^"]+)"/)     ?.[1] ?? "";
+      const group    = line.match(/group-title="([^"]+)"/)  ?.[1] ?? "general";
+      const tvgId    = line.match(/tvg-id="([^"]*)"/)       ?.[1] ?? "";
+      const language = line.match(/tvg-language="([^"]*)"/) ?.[1] ?? "";
+      const country  = line.match(/tvg-country="([^"]*)"/)  ?.[1] ?? "";
       pending = { name, logo, group, tvgId, language, country };
 
     } else if ((line.startsWith("http://") || line.startsWith("https://")) && pending) {
@@ -84,41 +134,25 @@ function parseM3u(content: string): ParsedChannel[] {
   return results;
 }
 
-// ── Fetch channels from iptv-org per category ─────────────────────────────────
+// ── Shared fetch helper ───────────────────────────────────────────────────────
 
-const IPTV_ORG_BASE      = "https://iptv-org.github.io/iptv/categories";
-const IPTV_COUNTRY_BASE  = "https://iptv-org.github.io/iptv/countries";
+async function fetchM3u(url: string, timeoutMs = 30_000): Promise<ParsedChannel[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+    const text = await res.text();
+    return parseM3u(text);
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
-const IPTV_CATEGORIES_TO_FETCH = [
-  "news", "kids", "documentary", "education", "religious",
-  "weather", "science", "nature", "family", "animation",
-  "cooking", "health", "travel",
-];
-
-/** Countries whose M3U playlists we fetch to get region-tagged channels.
- *  iptv-org country feeds include tvg-country + tvg-language in EXTINF lines. */
-const COUNTRY_CODES_TO_FETCH = [
-  "pk",  // Pakistan
-  "in",  // India
-  "bd",  // Bangladesh
-  "sa",  // Saudi Arabia
-  "ae",  // UAE
-  "tr",  // Turkey
-  "eg",  // Egypt
-  "iq",  // Iraq
-  "af",  // Afghanistan
-  "id",  // Indonesia
-  "ng",  // Nigeria
-  "ke",  // Kenya
-  "ma",  // Morocco
-  "us",  // United States
-  "gb",  // United Kingdom
-  "de",  // Germany
-  "fr",  // France
-  "kr",  // South Korea
-  "cn",  // China
-  "ir",  // Iran
-];
+// ── Exported channel shape ────────────────────────────────────────────────────
 
 export interface FetchedChannel {
   externalId:   string;
@@ -131,40 +165,69 @@ export interface FetchedChannel {
   sourceRepo:   string;
 }
 
-async function fetchCategoryM3u(category: string): Promise<FetchedChannel[]> {
-  const url = `${IPTV_ORG_BASE}/${category}.m3u`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
+function parsedToFetched(
+  ch: ParsedChannel,
+  fallbackCountry = "",
+): FetchedChannel | null {
+  if (!ch.url) return null;
+  const category = resolveCategory(ch.group);
+  if (!isSafe(ch.name, category)) return null;
 
+  const externalId = ch.tvgId?.trim()
+    || `${ch.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${(ch.country || fallbackCountry || "xx").toLowerCase()}`;
+
+  return {
+    externalId,
+    name:       ch.name,
+    logo:       ch.logo,
+    category,
+    country:    ch.country || fallbackCountry,
+    language:   ch.language,
+    streamUrl:  ch.url,
+    sourceRepo: "iptv-org",
+  };
+}
+
+// ── Master index fetch ────────────────────────────────────────────────────────
+
+const IPTV_MASTER_INDEX = "https://iptv-org.github.io/iptv/index.m3u";
+
+/**
+ * Fetch the iptv-org master playlist — contains all ~12,000+ channels.
+ * No per-category cap; all safe channels are returned.
+ */
+export async function fetchMasterIndex(): Promise<FetchedChannel[]> {
+  logger.info("ContentFetcher: fetching iptv-org master index");
+
+  const parsed = await fetchM3u(IPTV_MASTER_INDEX, 60_000);
+  const results: FetchedChannel[] = [];
+
+  for (const ch of parsed) {
+    const fc = parsedToFetched(ch);
+    if (fc) results.push(fc);
+  }
+
+  logger.info({ total: parsed.length, safe: results.length }, "ContentFetcher: master index done");
+  return results;
+}
+
+// ── Country feeds ─────────────────────────────────────────────────────────────
+
+const IPTV_COUNTRIES_API  = "https://iptv-org.github.io/api/countries.json";
+const IPTV_COUNTRY_BASE   = "https://iptv-org.github.io/iptv/countries";
+
+interface IptvCountry { code: string; name: string; }
+
+/** Fetch the list of all country codes from the iptv-org API. */
+async function fetchCountryCodes(): Promise<string[]> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
   try {
-    const res = await fetch(url, { signal: controller.signal });
+    const res = await fetch(IPTV_COUNTRIES_API, { signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) return [];
-
-    const text    = await res.text();
-    const parsed  = parseM3u(text);
-    const results: FetchedChannel[] = [];
-
-    for (const ch of parsed) {
-      if (!isSafe(ch.name, ch.group) || !ch.url) continue;
-
-      // Build a stable external ID
-      const externalId = ch.tvgId
-        || `${ch.name.toLowerCase().replace(/\s+/g, "-")}-${category}`;
-
-      results.push({
-        externalId,
-        name:       ch.name,
-        logo:       ch.logo,
-        category,
-        country:    ch.country,
-        language:   ch.language,
-        streamUrl:  ch.url,
-        sourceRepo: "iptv-org",
-      });
-    }
-
-    return results.slice(0, 80); // max 80 per category to keep DB sane
+    const data = await res.json() as IptvCountry[];
+    return data.map((c) => c.code.toLowerCase());
   } catch {
     return [];
   } finally {
@@ -172,73 +235,49 @@ async function fetchCategoryM3u(category: string): Promise<FetchedChannel[]> {
   }
 }
 
-async function fetchCountryM3u(countryCode: string): Promise<FetchedChannel[]> {
-  const url = `${IPTV_COUNTRY_BASE}/${countryCode}.m3u`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
+/** Fetch one country's M3U and return safe channels tagged with that country. */
+async function fetchOneCountry(code: string): Promise<FetchedChannel[]> {
+  const parsed = await fetchM3u(`${IPTV_COUNTRY_BASE}/${code}.m3u`, 20_000);
+  const upper  = code.toUpperCase();
+  const results: FetchedChannel[] = [];
 
-  try {
-    const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
-    if (!res.ok) return [];
-
-    const text   = await res.text();
-    const parsed = parseM3u(text);
-    const code   = countryCode.toUpperCase();
-    const results: FetchedChannel[] = [];
-
-    for (const ch of parsed) {
-      if (!isSafe(ch.name, ch.group)) continue;
-      if (!ch.url) continue;
-
-      // Map iptv-org group-title to our allowed categories; default to "general"
-      const groupLower = ch.group.toLowerCase();
-      let category = "general";
-      for (const allowed of ALLOWED_CATEGORIES) {
-        if (groupLower.includes(allowed)) { category = allowed; break; }
-      }
-      if (!isCategoryAllowed(category)) category = "general";
-
-      const externalId = ch.tvgId
-        || `${ch.name.toLowerCase().replace(/\s+/g, "-")}-${code}`;
-
-      results.push({
-        externalId,
-        name:       ch.name,
-        logo:       ch.logo,
-        category,
-        country:    ch.country  || code,           // fall back to the code we fetched for
-        language:   ch.language || "",
-        streamUrl:  ch.url,
-        sourceRepo: "iptv-org",
-      });
+  for (const ch of parsed) {
+    const fc = parsedToFetched(ch, upper);
+    if (fc) {
+      // Ensure country is set (country M3Us are authoritative)
+      fc.country = fc.country || upper;
+      results.push(fc);
     }
-
-    return results.slice(0, 60); // max 60 per country
-  } catch {
-    return [];
-  } finally {
-    clearTimeout(timer);
   }
+
+  return results;
 }
 
 /**
- * Fetch country-specific channels from iptv-org.
- * Country M3U feeds include tvg-country + tvg-language tags.
+ * Fetch all country-specific M3U playlists from iptv-org (250 countries).
+ * Country feeds include tvg-country + tvg-language tags, making them the
+ * best source for per-country channel metadata.
+ * Fetched in batches of 25 to avoid overwhelming the CDN.
  */
-export async function fetchCountryChannels(): Promise<FetchedChannel[]> {
-  logger.info("ContentFetcher: fetching country-specific iptv-org channels");
-
-  const batches = await Promise.allSettled(
-    COUNTRY_CODES_TO_FETCH.map((code) => fetchCountryM3u(code)),
-  );
+export async function fetchAllCountryFeeds(): Promise<FetchedChannel[]> {
+  logger.info("ContentFetcher: fetching country list from iptv-org API");
+  const codes = await fetchCountryCodes();
+  logger.info({ count: codes.length }, "ContentFetcher: fetching country feeds");
 
   const all: FetchedChannel[] = [];
-  for (const b of batches) {
-    if (b.status === "fulfilled") all.push(...b.value);
+  const BATCH = 25;
+
+  for (let i = 0; i < codes.length; i += BATCH) {
+    const slice = codes.slice(i, i + BATCH);
+    const results = await Promise.allSettled(slice.map((c) => fetchOneCountry(c)));
+    for (const r of results) {
+      if (r.status === "fulfilled") all.push(...r.value);
+    }
+    // Small pause between batches to be polite to the CDN
+    if (i + BATCH < codes.length) await new Promise((r) => setTimeout(r, 300));
   }
 
-  // Deduplicate by externalId
+  // Deduplicate within country feeds by externalId
   const seen = new Set<string>();
   const deduped = all.filter((c) => {
     if (seen.has(c.externalId)) return false;
@@ -246,36 +285,43 @@ export async function fetchCountryChannels(): Promise<FetchedChannel[]> {
     return true;
   });
 
-  logger.info({ count: deduped.length }, "ContentFetcher: country channels fetch complete");
+  logger.info({ total: all.length, deduped: deduped.length }, "ContentFetcher: country feeds done");
   return deduped;
 }
 
 /**
- * Fetch all channels from iptv-org across all allowed categories.
- * Returns up to ~800 channels. Link validation runs separately.
+ * Fetch ALL channels: master index + all country feeds merged.
+ * Country feeds win on conflict (they carry richer country/language metadata).
+ * Returns deduplicated list — target: 13,000+ channels.
  */
+export async function fetchAllChannels(): Promise<FetchedChannel[]> {
+  logger.info("ContentFetcher: starting full channel fetch (master + all countries)");
+
+  const [masterChannels, countryChannels] = await Promise.all([
+    fetchMasterIndex(),
+    fetchAllCountryFeeds(),
+  ]);
+
+  // Merge: master index first, then country feeds overwrite (country data wins)
+  const seen = new Map<string, FetchedChannel>();
+  for (const ch of masterChannels)  seen.set(ch.externalId, ch);
+  for (const ch of countryChannels) seen.set(ch.externalId, ch); // overwrites → better metadata
+
+  const all = [...seen.values()];
+  logger.info({ total: all.length }, "ContentFetcher: full channel fetch complete");
+  return all;
+}
+
+// ── Legacy exports (kept for backward compat) ─────────────────────────────────
+
+/** @deprecated Use fetchAllChannels() instead */
 export async function fetchAllIptvChannels(): Promise<FetchedChannel[]> {
-  logger.info("ContentFetcher: starting iptv-org fetch");
+  return fetchMasterIndex();
+}
 
-  const batches = await Promise.allSettled(
-    IPTV_CATEGORIES_TO_FETCH.map((cat) => fetchCategoryM3u(cat)),
-  );
-
-  const all: FetchedChannel[] = [];
-  for (const b of batches) {
-    if (b.status === "fulfilled") all.push(...b.value);
-  }
-
-  // Deduplicate by externalId
-  const seen = new Set<string>();
-  const deduped = all.filter((c) => {
-    if (seen.has(c.externalId)) return false;
-    seen.add(c.externalId);
-    return true;
-  });
-
-  logger.info({ count: deduped.length }, "ContentFetcher: iptv-org fetch complete");
-  return deduped;
+/** @deprecated Use fetchAllChannels() instead */
+export async function fetchCountryChannels(): Promise<FetchedChannel[]> {
+  return fetchAllCountryFeeds();
 }
 
 // ── Internet Archive public domain movies ─────────────────────────────────────
@@ -314,9 +360,7 @@ function firstStr(val: string | string[] | undefined): string {
 }
 
 const ARCHIVE_QUERIES = [
-  // Public domain (copyright expired) classic films
   "mediatype:movies+AND+subject:public+domain+AND+format:512Kb+MPEG4",
-  // Creative Commons licensed documentaries
   "mediatype:movies+AND+licenseurl:(creativecommons)+AND+format:512Kb+MPEG4",
 ];
 
@@ -352,11 +396,10 @@ export async function fetchArchiveMovies(limit = 100): Promise<FetchedMovie[]> {
 
         if (!isSafe(title, "", desc)) continue;
 
-        // Determine category from subjects
         const subjects = (Array.isArray(doc.subject) ? doc.subject : [doc.subject ?? ""]).join(" ").toLowerCase();
         let category = "documentary";
         if (subjects.includes("comedy") || subjects.includes("cartoon")) category = "animation";
-        else if (subjects.includes("horror"))  continue; // skip horror
+        else if (subjects.includes("horror"))  continue;
         else if (subjects.includes("news"))    category = "news";
         else if (subjects.includes("educa"))   category = "education";
         else if (subjects.includes("travel") || subjects.includes("nature")) category = "nature";
@@ -374,7 +417,7 @@ export async function fetchArchiveMovies(limit = 100): Promise<FetchedMovie[]> {
         });
       }
     } catch {
-      // Non-fatal — continue with other queries
+      // Non-fatal
     } finally {
       clearTimeout(timer);
     }
