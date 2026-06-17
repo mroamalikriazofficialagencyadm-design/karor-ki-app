@@ -11,7 +11,7 @@
 import { Router } from "express";
 import { db } from "@workspace/db";
 import { contentChannels, contentMovies, contentHealthLog } from "@workspace/db";
-import { eq, desc, and, sql } from "drizzle-orm";
+import { eq, desc, and, sql, ilike } from "drizzle-orm";
 import { getRobotStatus, triggerManualRefresh } from "../lib/content-robot.js";
 import { logger } from "../lib/logger.js";
 
@@ -21,28 +21,24 @@ const router = Router();
 router.get("/content/channels", async (req, res) => {
   const category = typeof req.query.category === "string" ? req.query.category : null;
   const country  = typeof req.query.country  === "string" ? req.query.country  : null;
+  const q        = typeof req.query.q        === "string" ? req.query.q.trim() : null;
   const limit    = Math.min(parseInt(String(req.query.limit ?? "50"), 10), 200);
 
   try {
-    const conditions = [eq(contentChannels.isActive, true)];
-
-    // Build query dynamically
-    let query = db
+    const channels = await db
       .select()
       .from(contentChannels)
       .where(
         and(
           eq(contentChannels.isActive, true),
-          ...(category ? [eq(contentChannels.category, category)] : []),
-          ...(country  ? [eq(contentChannels.country,  country)]  : []),
+          ...(category ? [eq(contentChannels.category,         category)]         : []),
+          ...(country  ? [eq(contentChannels.country,          country)]           : []),
+          ...(q        ? [ilike(contentChannels.name, `%${q}%`)]                   : []),
         ),
       )
-      .orderBy(contentChannels.latencyMs) // fastest channels first
+      .orderBy(contentChannels.latencyMs)
       .limit(limit);
 
-    const channels = await query;
-
-    // Group by category for discovery
     const categories = [...new Set(channels.map((c) => c.category))];
 
     res.json({
@@ -91,36 +87,37 @@ router.get("/content/movies", async (req, res) => {
 // ── GET /content/robot/status ─────────────────────────────────────────────────
 router.get("/content/robot/status", async (_req, res) => {
   try {
-    // Live counts from DB
-    const [activeChannels] = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(contentChannels)
-      .where(eq(contentChannels.isActive, true));
-
-    const [totalChannels] = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(contentChannels);
-
-    const [activeMovies] = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(contentMovies)
-      .where(eq(contentMovies.isActive, true));
-
-    const [totalMovies] = await db
-      .select({ count: sql<number>`count(*)` })
-      .from(contentMovies);
-
-    // Recent health events
-    const recentEvents = await db
-      .select()
-      .from(contentHealthLog)
-      .orderBy(desc(contentHealthLog.checkedAt))
-      .limit(20);
+    const [
+      [activeChannels],
+      [totalChannels],
+      [activeMovies],
+      [totalMovies],
+      recentEvents,
+      [lastHealthRow],
+    ] = await Promise.all([
+      db.select({ count: sql<number>`count(*)` }).from(contentChannels).where(eq(contentChannels.isActive, true)),
+      db.select({ count: sql<number>`count(*)` }).from(contentChannels),
+      db.select({ count: sql<number>`count(*)` }).from(contentMovies).where(eq(contentMovies.isActive, true)),
+      db.select({ count: sql<number>`count(*)` }).from(contentMovies),
+      db.select().from(contentHealthLog).orderBy(desc(contentHealthLog.checkedAt)).limit(20),
+      // Read last validation timestamp from DB so it survives server restarts
+      db.select({ checkedAt: contentHealthLog.checkedAt }).from(contentHealthLog).orderBy(desc(contentHealthLog.checkedAt)).limit(1),
+    ]);
 
     const robotStatus = getRobotStatus();
 
+    // If in-memory timestamp is null (server just restarted), fall back to DB record
+    const validatorLastRunAt = robotStatus.validator.lastRunAt
+      ?? (lastHealthRow?.checkedAt?.toISOString() ?? null);
+
     res.json({
-      robot: robotStatus,
+      robot: {
+        ...robotStatus,
+        validator: {
+          ...robotStatus.validator,
+          lastRunAt: validatorLastRunAt,
+        },
+      },
       stats: {
         channels: {
           active: Number(activeChannels?.count ?? 0),

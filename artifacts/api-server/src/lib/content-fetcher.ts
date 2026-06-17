@@ -86,12 +86,38 @@ function parseM3u(content: string): ParsedChannel[] {
 
 // ── Fetch channels from iptv-org per category ─────────────────────────────────
 
-const IPTV_ORG_BASE = "https://iptv-org.github.io/iptv/categories";
+const IPTV_ORG_BASE      = "https://iptv-org.github.io/iptv/categories";
+const IPTV_COUNTRY_BASE  = "https://iptv-org.github.io/iptv/countries";
 
 const IPTV_CATEGORIES_TO_FETCH = [
   "news", "kids", "documentary", "education", "religious",
   "weather", "science", "nature", "family", "animation",
   "cooking", "health", "travel",
+];
+
+/** Countries whose M3U playlists we fetch to get region-tagged channels.
+ *  iptv-org country feeds include tvg-country + tvg-language in EXTINF lines. */
+const COUNTRY_CODES_TO_FETCH = [
+  "pk",  // Pakistan
+  "in",  // India
+  "bd",  // Bangladesh
+  "sa",  // Saudi Arabia
+  "ae",  // UAE
+  "tr",  // Turkey
+  "eg",  // Egypt
+  "iq",  // Iraq
+  "af",  // Afghanistan
+  "id",  // Indonesia
+  "ng",  // Nigeria
+  "ke",  // Kenya
+  "ma",  // Morocco
+  "us",  // United States
+  "gb",  // United Kingdom
+  "de",  // Germany
+  "fr",  // France
+  "kr",  // South Korea
+  "cn",  // China
+  "ir",  // Iran
 ];
 
 export interface FetchedChannel {
@@ -144,6 +170,84 @@ async function fetchCategoryM3u(category: string): Promise<FetchedChannel[]> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function fetchCountryM3u(countryCode: string): Promise<FetchedChannel[]> {
+  const url = `${IPTV_COUNTRY_BASE}/${countryCode}.m3u`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return [];
+
+    const text   = await res.text();
+    const parsed = parseM3u(text);
+    const code   = countryCode.toUpperCase();
+    const results: FetchedChannel[] = [];
+
+    for (const ch of parsed) {
+      if (!isSafe(ch.name, ch.group)) continue;
+      if (!ch.url) continue;
+
+      // Map iptv-org group-title to our allowed categories; default to "general"
+      const groupLower = ch.group.toLowerCase();
+      let category = "general";
+      for (const allowed of ALLOWED_CATEGORIES) {
+        if (groupLower.includes(allowed)) { category = allowed; break; }
+      }
+      if (!isCategoryAllowed(category)) category = "general";
+
+      const externalId = ch.tvgId
+        || `${ch.name.toLowerCase().replace(/\s+/g, "-")}-${code}`;
+
+      results.push({
+        externalId,
+        name:       ch.name,
+        logo:       ch.logo,
+        category,
+        country:    ch.country  || code,           // fall back to the code we fetched for
+        language:   ch.language || "",
+        streamUrl:  ch.url,
+        sourceRepo: "iptv-org",
+      });
+    }
+
+    return results.slice(0, 60); // max 60 per country
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Fetch country-specific channels from iptv-org.
+ * Country M3U feeds include tvg-country + tvg-language tags.
+ */
+export async function fetchCountryChannels(): Promise<FetchedChannel[]> {
+  logger.info("ContentFetcher: fetching country-specific iptv-org channels");
+
+  const batches = await Promise.allSettled(
+    COUNTRY_CODES_TO_FETCH.map((code) => fetchCountryM3u(code)),
+  );
+
+  const all: FetchedChannel[] = [];
+  for (const b of batches) {
+    if (b.status === "fulfilled") all.push(...b.value);
+  }
+
+  // Deduplicate by externalId
+  const seen = new Set<string>();
+  const deduped = all.filter((c) => {
+    if (seen.has(c.externalId)) return false;
+    seen.add(c.externalId);
+    return true;
+  });
+
+  logger.info({ count: deduped.length }, "ContentFetcher: country channels fetch complete");
+  return deduped;
 }
 
 /**

@@ -32,7 +32,7 @@ import { db } from "@workspace/db";
 import { contentChannels, contentMovies } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { logger } from "./logger.js";
-import { fetchAllIptvChannels, fetchArchiveMovies } from "./content-fetcher.js";
+import { fetchAllIptvChannels, fetchCountryChannels, fetchArchiveMovies } from "./content-fetcher.js";
 import { runValidationPass, getValidatorStatus } from "./link-validator.js";
 
 // ── Robot state ───────────────────────────────────────────────────────────────
@@ -45,50 +45,69 @@ let cycleCount    = 0;
 
 // ── Channel refresh ───────────────────────────────────────────────────────────
 
+async function upsertChannels(channels: Awaited<ReturnType<typeof fetchAllIptvChannels>>): Promise<{ inserted: number; updated: number }> {
+  let inserted = 0;
+  let updated  = 0;
+
+  for (const ch of channels) {
+    const existing = await db
+      .select({ id: contentChannels.id })
+      .from(contentChannels)
+      .where(eq(contentChannels.externalId, ch.externalId))
+      .limit(1);
+
+    if (existing.length === 0) {
+      await db.insert(contentChannels).values({
+        externalId:  ch.externalId,
+        name:        ch.name,
+        logo:        ch.logo || null,
+        category:    ch.category,
+        country:     ch.country || null,
+        language:    ch.language || null,
+        streamUrl:   ch.streamUrl,
+        sourceRepo:  ch.sourceRepo,
+        isActive:    true,
+        failCount:   0,
+      });
+      inserted++;
+    } else {
+      await db
+        .update(contentChannels)
+        .set({
+          streamUrl: ch.streamUrl,
+          logo:      ch.logo || null,
+          name:      ch.name,
+          // Enrich country/language if they were missing
+          ...(ch.country   ? { country:  ch.country }  : {}),
+          ...(ch.language  ? { language: ch.language } : {}),
+        })
+        .where(eq(contentChannels.externalId, ch.externalId));
+      updated++;
+    }
+  }
+
+  return { inserted, updated };
+}
+
 async function refreshChannels(): Promise<void> {
-  logger.info("ContentRobot: refreshing channels from iptv-org");
+  logger.info("ContentRobot: refreshing channels from iptv-org (category + country feeds)");
   cycleCount++;
 
   try {
-    const channels = await fetchAllIptvChannels();
-    let inserted = 0;
-    let updated  = 0;
+    // Fetch from category feeds AND country-specific feeds in parallel
+    const [categoryChannels, countryChannels] = await Promise.all([
+      fetchAllIptvChannels(),
+      fetchCountryChannels(),
+    ]);
 
-    for (const ch of channels) {
-      const existing = await db
-        .select({ id: contentChannels.id })
-        .from(contentChannels)
-        .where(eq(contentChannels.externalId, ch.externalId))
-        .limit(1);
+    // Merge, deduplicate by externalId (country feed takes priority so it overwrites country/language)
+    const seen = new Map<string, typeof categoryChannels[number]>();
+    for (const ch of categoryChannels) seen.set(ch.externalId, ch);
+    for (const ch of countryChannels)  seen.set(ch.externalId, ch); // overwrites → keeps country data
 
-      if (existing.length === 0) {
-        // New channel — insert as INACTIVE until validator confirms it
-        await db.insert(contentChannels).values({
-          externalId:  ch.externalId,
-          name:        ch.name,
-          logo:        ch.logo || null,
-          category:    ch.category,
-          country:     ch.country || null,
-          language:    ch.language || null,
-          streamUrl:   ch.streamUrl,
-          sourceRepo:  ch.sourceRepo,
-          isActive:    true,    // optimistic: active immediately; validator disables dead ones
-          failCount:   0,
-        });
-        inserted++;
-      } else {
-        // Update stream URL (it may have changed) but keep health state
-        await db
-          .update(contentChannels)
-          .set({
-            streamUrl: ch.streamUrl,
-            logo:      ch.logo || null,
-            name:      ch.name,
-          })
-          .where(eq(contentChannels.externalId, ch.externalId));
-        updated++;
-      }
-    }
+    const channels = [...seen.values()];
+
+    const { inserted, updated } = await upsertChannels(channels);
 
     channelRefreshAt = new Date();
     channelCount     = channels.length;

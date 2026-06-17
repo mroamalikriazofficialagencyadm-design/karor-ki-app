@@ -5,12 +5,12 @@
  * All channels are copyright-free, free-to-air public broadcasts.
  * Dead links are auto-removed by the 24/7 validator. No manual curation needed.
  */
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Tv2, Wifi, Globe2, Search, RefreshCw, Radio,
-  ChevronRight, Signal, ShieldCheck, Loader2,
-  AlertCircle, Play, Clock,
+  Signal, ShieldCheck, Loader2,
+  AlertCircle, Play, Clock, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -52,6 +52,75 @@ interface RobotStatus {
   };
 }
 
+// ── Country name ↔ code mapping ───────────────────────────────────────────────
+
+/** Map of country display name → ISO 2-letter code (lowercase for API) */
+const COUNTRY_NAME_TO_CODE: Record<string, string> = {
+  pakistan:             "pk",
+  india:                "in",
+  bangladesh:           "bd",
+  "saudi arabia":       "sa",
+  ksa:                  "sa",
+  "united arab emirates": "ae",
+  uae:                  "ae",
+  emirates:             "ae",
+  turkey:               "tr",
+  türkiye:              "tr",
+  egypt:                "eg",
+  iraq:                 "iq",
+  afghanistan:          "af",
+  indonesia:            "id",
+  nigeria:              "ng",
+  kenya:                "ke",
+  morocco:              "ma",
+  "united states":      "us",
+  usa:                  "us",
+  america:              "us",
+  "united kingdom":     "gb",
+  uk:                   "gb",
+  britain:              "gb",
+  england:              "gb",
+  germany:              "de",
+  france:               "fr",
+  "south korea":        "kr",
+  korea:                "kr",
+  china:                "cn",
+  iran:                 "ir",
+};
+
+/** Country code → display info for quick-filter chips */
+const COUNTRY_CHIPS = [
+  { code: "pk", flag: "🇵🇰", name: "Pakistan" },
+  { code: "in", flag: "🇮🇳", name: "India" },
+  { code: "bd", flag: "🇧🇩", name: "Bangladesh" },
+  { code: "sa", flag: "🇸🇦", name: "Saudi Arabia" },
+  { code: "ae", flag: "🇦🇪", name: "UAE" },
+  { code: "tr", flag: "🇹🇷", name: "Turkey" },
+  { code: "eg", flag: "🇪🇬", name: "Egypt" },
+  { code: "iq", flag: "🇮🇶", name: "Iraq" },
+  { code: "id", flag: "🇮🇩", name: "Indonesia" },
+  { code: "ng", flag: "🇳🇬", name: "Nigeria" },
+  { code: "us", flag: "🇺🇸", name: "USA" },
+  { code: "gb", flag: "🇬🇧", name: "UK" },
+  { code: "de", flag: "🇩🇪", name: "Germany" },
+  { code: "fr", flag: "🇫🇷", name: "France" },
+  { code: "kr", flag: "🇰🇷", name: "Korea" },
+  { code: "cn", flag: "🇨🇳", name: "China" },
+];
+
+/** Map a user search string to a country code if it matches a country name. */
+function searchToCountryCode(q: string): string | null {
+  const lower = q.toLowerCase().trim();
+  if (!lower) return null;
+  // exact match first
+  if (COUNTRY_NAME_TO_CODE[lower]) return COUNTRY_NAME_TO_CODE[lower];
+  // prefix match
+  for (const [name, code] of Object.entries(COUNTRY_NAME_TO_CODE)) {
+    if (name.startsWith(lower) || lower.startsWith(name.split(" ")[0])) return code;
+  }
+  return null;
+}
+
 // ── Category metadata ─────────────────────────────────────────────────────────
 
 const CATEGORY_META: Record<string, { emoji: string; label: string }> = {
@@ -87,7 +156,7 @@ function buildApiUrl(path: string): string {
 function timeAgo(iso: string | null): string {
   if (!iso) return "never";
   const secs = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
-  if (secs < 60)  return `${secs}s ago`;
+  if (secs < 60)   return `${secs}s ago`;
   if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
   return `${Math.floor(secs / 3600)}h ago`;
 }
@@ -96,10 +165,9 @@ function timeAgo(iso: string | null): string {
 
 function TvPlayer({ channel, onClose }: { channel: Channel; onClose: () => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [error, setError] = useState(false);
+  const [error, setError]     = useState(false);
   const [loading, setLoading] = useState(true);
 
-  // Try to use HLS.js for m3u8 streams if available
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -158,7 +226,6 @@ function TvPlayer({ channel, onClose }: { channel: Channel; onClose: () => void 
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-3xl rounded-2xl overflow-hidden border border-white/10 bg-black"
       >
-        {/* Header */}
         <div className="flex items-center gap-3 px-4 py-3 border-b border-white/10 bg-white/5">
           {channel.logo
             ? <img src={channel.logo} alt="" className="w-8 h-8 rounded object-contain bg-black" />
@@ -174,7 +241,6 @@ function TvPlayer({ channel, onClose }: { channel: Channel; onClose: () => void 
           <button onClick={onClose} className="ml-2 text-white/40 hover:text-white text-xl leading-none">✕</button>
         </div>
 
-        {/* Video */}
         <div className="relative aspect-video bg-black">
           {loading && (
             <div className="absolute inset-0 flex items-center justify-center">
@@ -200,7 +266,6 @@ function TvPlayer({ channel, onClose }: { channel: Channel; onClose: () => void 
           )}
         </div>
 
-        {/* Footer */}
         <div className="px-4 py-2.5 flex items-center justify-between border-t border-white/8 bg-white/3">
           <div className="flex items-center gap-1.5 text-xs text-white/30">
             <ShieldCheck className="w-3.5 h-3.5 text-green-400" />
@@ -229,7 +294,6 @@ function ChannelCard({ channel, onClick }: { channel: Channel; onClick: () => vo
       onClick={onClick}
       className="relative flex flex-col items-center gap-2.5 p-3.5 rounded-2xl border border-white/8 bg-white/4 hover:bg-white/8 hover:border-primary/30 transition-all text-center group"
     >
-      {/* Logo / placeholder */}
       <div className="w-14 h-14 rounded-xl overflow-hidden bg-white/8 flex items-center justify-center flex-shrink-0">
         {channel.logo
           ? <img src={channel.logo} alt={channel.name} className="w-full h-full object-contain p-1" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
@@ -237,20 +301,16 @@ function ChannelCard({ channel, onClick }: { channel: Channel; onClick: () => vo
         }
       </div>
 
-      {/* Name */}
       <p className="text-white/85 text-xs font-medium leading-tight line-clamp-2">{channel.name}</p>
 
-      {/* Category badge */}
       <span className="text-[10px] text-white/35 bg-white/6 px-2 py-0.5 rounded-full">{meta.emoji} {meta.label}</span>
 
-      {/* Play overlay */}
       <div className="absolute inset-0 rounded-2xl flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity">
         <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center shadow-lg">
           <Play className="w-5 h-5 text-black fill-black ml-0.5" />
         </div>
       </div>
 
-      {/* LIVE dot */}
       <div className="absolute top-2 right-2 flex items-center gap-1">
         <span className={cn(
           "w-2 h-2 rounded-full",
@@ -306,6 +366,7 @@ export default function FreeTvPage() {
   const [channels, setChannels]       = useState<Channel[]>([]);
   const [categories, setCategories]   = useState<string[]>([]);
   const [activeCategory, setCategory] = useState<string>("all");
+  const [activeCountry, setCountry]   = useState<string>("");      // ISO code e.g. "pk"
   const [search, setSearch]           = useState("");
   const [loading, setLoading]         = useState(true);
   const [error, setError]             = useState(false);
@@ -313,12 +374,26 @@ export default function FreeTvPage() {
   const [playing, setPlaying]         = useState<Channel | null>(null);
   const [refreshing, setRefreshing]   = useState(false);
 
-  const fetchChannels = async (category?: string) => {
+  // ── Fetch channels from server ─────────────────────────────────────────────
+
+  const fetchChannels = useCallback(async (opts?: {
+    category?: string;
+    country?:  string;
+    q?:        string;
+  }) => {
     setLoading(true);
     setError(false);
     try {
-      const cat = (category ?? activeCategory) !== "all" ? `&category=${category ?? activeCategory}` : "";
-      const res = await fetch(buildApiUrl(`/content/channels?limit=200${cat}`));
+      const cat = opts?.category ?? activeCategory;
+      const cou = opts?.country  !== undefined ? opts.country : activeCountry;
+      const q   = opts?.q        !== undefined ? opts.q       : "";
+
+      const params = new URLSearchParams({ limit: "200" });
+      if (cat && cat !== "all")  params.set("category", cat);
+      if (cou)                   params.set("country",  cou.toUpperCase());
+      if (q)                     params.set("q",        q);
+
+      const res = await fetch(buildApiUrl(`/content/channels?${params}`));
       if (!res.ok) throw new Error("Failed");
       const data = await res.json() as ChannelResponse;
       setChannels(data.channels);
@@ -328,7 +403,7 @@ export default function FreeTvPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeCategory, activeCountry]);
 
   const fetchStatus = async () => {
     try {
@@ -344,9 +419,41 @@ export default function FreeTvPage() {
     return () => clearInterval(t);
   }, []);
 
+  // ── Debounced search — sends request to server after 350 ms ───────────────
+
+  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleSearchChange = (value: string) => {
+    setSearch(value);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+
+    searchTimerRef.current = setTimeout(() => {
+      // If the search matches a country name, also apply a country filter
+      const countryCode = searchToCountryCode(value);
+      fetchChannels({
+        category: activeCategory,
+        country:  countryCode ?? activeCountry,
+        q:        value,
+      });
+    }, 350);
+  };
+
+  const clearSearch = () => {
+    setSearch("");
+    fetchChannels({ category: activeCategory, country: activeCountry, q: "" });
+  };
+
+  // ── Category & country filter handlers ────────────────────────────────────
+
   const handleCategoryChange = (cat: string) => {
     setCategory(cat);
-    fetchChannels(cat);
+    fetchChannels({ category: cat, country: activeCountry, q: search });
+  };
+
+  const handleCountryChange = (code: string) => {
+    const next = activeCountry === code ? "" : code;  // toggle
+    setCountry(next);
+    fetchChannels({ category: activeCategory, country: next, q: search });
   };
 
   const handleManualRefresh = async () => {
@@ -362,10 +469,6 @@ export default function FreeTvPage() {
       setRefreshing(false);
     }
   };
-
-  const filtered = channels.filter((c) =>
-    !search || c.name.toLowerCase().includes(search.toLowerCase())
-  );
 
   const allCategories = ["all", ...categories];
 
@@ -418,10 +521,40 @@ export default function FreeTvPage() {
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30" />
         <input
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search channels…"
-          className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/25 focus:outline-none focus:border-primary/50 transition-colors"
+          onChange={(e) => handleSearchChange(e.target.value)}
+          placeholder="Search by channel name or country (e.g. Pakistan, India, USA…)"
+          className="w-full pl-9 pr-10 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/25 focus:outline-none focus:border-primary/50 transition-colors"
         />
+        {search && (
+          <button
+            onClick={clearSearch}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30 hover:text-white transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {/* ── Country quick-filter chips ───────────────────────────────────────── */}
+      <div className="flex gap-2 overflow-x-auto pb-2 mb-3 scrollbar-none">
+        {COUNTRY_CHIPS.map((c) => {
+          const active = activeCountry === c.code;
+          return (
+            <button
+              key={c.code}
+              onClick={() => handleCountryChange(c.code)}
+              className={cn(
+                "flex-shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap border",
+                active
+                  ? "border-primary/50 text-black"
+                  : "border-white/10 text-white/50 bg-white/4 hover:bg-white/8 hover:text-white",
+              )}
+              style={active ? { background: "linear-gradient(135deg, #D4AF37, #FFD700)" } : {}}
+            >
+              <span>{c.flag}</span> {c.name}
+            </button>
+          );
+        })}
       </div>
 
       {/* ── Category tabs ─────────────────────────────────────────────────────── */}
@@ -447,12 +580,37 @@ export default function FreeTvPage() {
         })}
       </div>
 
+      {/* ── Active filters summary ─────────────────────────────────────────── */}
+      {(activeCountry || (search && !loading)) && (
+        <div className="flex items-center gap-2 mb-4 text-xs text-white/40">
+          <span>Showing</span>
+          {activeCountry && (
+            <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary border border-primary/25">
+              {COUNTRY_CHIPS.find(c => c.code === activeCountry)?.flag}{" "}
+              {COUNTRY_CHIPS.find(c => c.code === activeCountry)?.name}
+            </span>
+          )}
+          {search && (
+            <span className="px-2 py-0.5 rounded-full bg-white/8 text-white/60 border border-white/10">
+              "{search}"
+            </span>
+          )}
+          <button onClick={() => {
+            setSearch("");
+            setCountry("");
+            fetchChannels({ category: activeCategory, country: "", q: "" });
+          }} className="text-white/30 hover:text-white transition-colors flex items-center gap-0.5">
+            <X className="w-3 h-3" /> clear
+          </button>
+        </div>
+      )}
+
       {/* ── Channel Grid ─────────────────────────────────────────────────────── */}
       {loading ? (
         <div className="flex items-center justify-center py-20">
           <div className="flex flex-col items-center gap-3">
             <Loader2 className="w-8 h-8 text-primary animate-spin" />
-            <p className="text-white/40 text-sm">Loading channels from robot…</p>
+            <p className="text-white/40 text-sm">Loading channels…</p>
           </div>
         </div>
       ) : error ? (
@@ -461,17 +619,36 @@ export default function FreeTvPage() {
           <p>Failed to load channels — the robot may be refreshing</p>
           <button onClick={() => fetchChannels()} className="text-primary text-sm">Try again</button>
         </div>
-      ) : filtered.length === 0 ? (
+      ) : channels.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-20 text-white/40">
           <Tv2 className="w-10 h-10" />
-          <p>{search ? `No channels matching "${search}"` : "No active channels in this category yet"}</p>
-          <p className="text-xs text-white/25">The robot is validating links — check back in a minute</p>
+          {activeCountry && !search ? (
+            <>
+              <p>No country-specific channels yet for this region</p>
+              <p className="text-xs text-white/25">
+                The robot fetches country-tagged channels every 6 hours.
+                Try clicking "Validate Links" to trigger a refresh.
+              </p>
+            </>
+          ) : search ? (
+            <>
+              <p>No channels matching "{search}"</p>
+              <p className="text-xs text-white/25">
+                Try a broader search or browse by country filter above
+              </p>
+            </>
+          ) : (
+            <>
+              <p>No active channels in this category yet</p>
+              <p className="text-xs text-white/25">The robot is validating links — check back in a minute</p>
+            </>
+          )}
         </div>
       ) : (
         <div>
-          <p className="text-white/30 text-xs mb-3">{filtered.length} channels available</p>
+          <p className="text-white/30 text-xs mb-3">{channels.length} channels available</p>
           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 xl:grid-cols-8 gap-3">
-            {filtered.map((ch) => (
+            {channels.map((ch) => (
               <ChannelCard key={ch.id} channel={ch} onClick={() => setPlaying(ch)} />
             ))}
           </div>
@@ -485,7 +662,7 @@ export default function FreeTvPage() {
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { step: "1", title: "Auto-Fetch",    desc: "Every 6 hours, the robot fetches fresh channel lists from iptv-org — a curated database of public free-to-air broadcasts." },
+            { step: "1", title: "Auto-Fetch",    desc: "Every 6 hours, the robot fetches fresh channel lists from iptv-org — a curated database of public free-to-air broadcasts from 195 countries." },
             { step: "2", title: "Safety Filter", desc: "Every channel is checked against a keyword blocklist and category allowlist. Adult, pirated, and copyrighted content is blocked automatically." },
             { step: "3", title: "Live Validate", desc: "Every 30 minutes, all stream URLs are tested. HLS manifests are verified; MP4 links are HEAD-checked. Dead streams are auto-disabled." },
             { step: "4", title: "Auto-Replace",  desc: "On the next 6-hour refresh cycle, disabled channels are replaced with fresh working alternatives from the same category." },
