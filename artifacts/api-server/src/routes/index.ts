@@ -14,7 +14,6 @@ import subscriptionsRouter from "./subscriptions.js";
 import malikChatRouter     from "./malik-chat.js";
 import mediaRouter          from "./media.js";
 import botsRouter           from "./bots.js";
-import otpRouter            from "./otp.js";
 
 const router: IRouter = Router();
 
@@ -33,6 +32,5 @@ router.use(subscriptionsRouter);
 router.use(malikChatRouter);
 router.use(mediaRouter);
 router.use(botsRouter);
-router.use(otpRouter);
 
 export default router;

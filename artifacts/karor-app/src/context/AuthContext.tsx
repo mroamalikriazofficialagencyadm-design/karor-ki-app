@@ -1,41 +1,62 @@
 /**
- * AuthContext — Supabase authentication for the entire app.
+ * AuthContext — unified authentication for the entire app.
  *
- * Supported providers:
- *   • Email / Password
- *   • Google OAuth
- *   • Facebook OAuth  (needs FACEBOOK_APP_ID in Supabase dashboard)
- *   • Apple OAuth     (needs Apple credentials in Supabase dashboard)
- *   • Phone OTP       (needs Twilio SID+Token in Supabase dashboard)
+ * Two free OTP methods (no paid SMS ever):
+ *   • Email OTP   — via Supabase Auth (free, works immediately, no extra setup)
+ *   • Phone OTP   — via Firebase Phone Auth (free up to 10k/month, needs free Firebase project)
  *
- * Gracefully degrades to Guest Mode when Supabase is not yet configured.
+ * Social OAuth (all free):
+ *   • Google, Facebook, Apple — via Supabase OAuth
+ *
+ * Gracefully degrades to Guest Mode when neither is configured.
  */
 import {
-  createContext, useContext, useEffect, useState, useCallback,
+  createContext, useContext, useEffect, useState, useCallback, useRef,
   type ReactNode,
 } from "react";
-import type { User } from "@supabase/supabase-js";
+import type { User as SupabaseUser } from "@supabase/supabase-js";
+import {
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+  type ConfirmationResult,
+} from "firebase/auth";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
+import { firebaseAuth, isFirebaseConfigured } from "@/lib/firebase";
 
-interface AuthError { message: string }
+/* ── Types ───────────────────────────────────────────────────────────────────*/
+
+export interface AuthError { message: string }
 
 interface AuthCtx {
-  user:          User | null;
-  userId:        string;
-  displayName:   string;
-  isLoading:     boolean;
-  isGuest:       boolean;
-  isConfigured:  boolean;
-  setGuestName:  (name: string) => void;
-  signInWithEmail:    (email: string, password: string) => Promise<{ error?: AuthError }>;
-  signUpWithEmail:    (email: string, password: string, name: string) => Promise<{ error?: AuthError }>;
+  /* State */
+  user:         SupabaseUser | null;
+  userId:       string;
+  displayName:  string;
+  isLoading:    boolean;
+  isGuest:      boolean;
+
+  /* Capabilities */
+  hasSupabase:  boolean;
+  hasFirebase:  boolean;
+
+  /* Email OTP (Supabase — free, works now) */
+  sendEmailOtp:   (email: string) => Promise<{ error?: AuthError }>;
+  verifyEmailOtp: (email: string, token: string) => Promise<{ error?: AuthError }>;
+
+  /* Phone OTP (Firebase — free, needs free Firebase project) */
+  sendPhoneOtp:   (phone: string, recaptchaContainerId: string) => Promise<{ error?: AuthError }>;
+  verifyPhoneOtp: (code: string) => Promise<{ error?: AuthError }>;
+
+  /* Social OAuth */
   signInWithGoogle:   () => Promise<{ error?: AuthError }>;
   signInWithFacebook: () => Promise<{ error?: AuthError }>;
   signInWithApple:    () => Promise<{ error?: AuthError }>;
-  sendPhoneOtp:       (phone: string) => Promise<{ error?: AuthError }>;
-  verifyPhoneOtp:     (phone: string, token: string) => Promise<{ error?: AuthError }>;
-  signOut:            () => Promise<void>;
+
+  signOut:     () => Promise<void>;
+  setGuestName:(name: string) => void;
 }
+
+/* ── Guest helpers ───────────────────────────────────────────────────────────*/
 
 function getGuestId(): string {
   let id = localStorage.getItem("malik_user_id");
@@ -44,45 +65,94 @@ function getGuestId(): string {
 }
 function getGuestName(): string { return localStorage.getItem("malik_display_name") ?? ""; }
 
+/* ── Context ─────────────────────────────────────────────────────────────────*/
+
 const AuthContext = createContext<AuthCtx | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user,      setUser]      = useState<User | null>(null);
+  const [user,      setUser]      = useState<SupabaseUser | null>(null);
   const [isLoading, setIsLoading] = useState(isSupabaseConfigured);
   const [guestName, setGuestNameState] = useState<string>(getGuestName);
 
+  // Firebase phone confirmation result (held between send → verify)
+  const confirmationRef = useRef<ConfirmationResult | null>(null);
+  const recaptchaRef    = useRef<RecaptchaVerifier | null>(null);
+
+  /* ── Supabase session sync ── */
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) { setIsLoading(false); return; }
     supabase.auth.getSession().then(({ data }) => {
       setUser(data.session?.user ?? null);
       setIsLoading(false);
     });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => {
       setUser(session?.user ?? null);
     });
     return () => subscription.unsubscribe();
   }, []);
 
-  const signInWithEmail = useCallback(async (email: string, password: string) => {
-    if (!supabase) return { error: { message: "Supabase not configured" } };
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    return error ? { error: { message: error.message } } : {};
-  }, []);
+  /* ── Email OTP — Supabase (free, works immediately) ── */
 
-  const signUpWithEmail = useCallback(async (email: string, password: string, name: string) => {
-    if (!supabase) return { error: { message: "Supabase not configured" } };
-    const { error } = await supabase.auth.signUp({
-      email, password,
-      options: { data: { display_name: name } },
+  const sendEmailOtp = useCallback(async (email: string) => {
+    if (!supabase) return { error: { message: "Supabase not configured — add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to Replit Secrets" } };
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: { shouldCreateUser: true },
     });
     return error ? { error: { message: error.message } } : {};
   }, []);
+
+  const verifyEmailOtp = useCallback(async (email: string, token: string) => {
+    if (!supabase) return { error: { message: "Supabase not configured" } };
+    const { error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
+    return error ? { error: { message: error.message } } : {};
+  }, []);
+
+  /* ── Phone OTP — Firebase (free, up to 10k/month) ── */
+
+  const sendPhoneOtp = useCallback(async (phone: string, recaptchaContainerId: string) => {
+    if (!isFirebaseConfigured || !firebaseAuth) {
+      return { error: { message: "Firebase not configured — see the setup guide below to activate free phone OTP" } };
+    }
+    try {
+      // Tear down any existing reCAPTCHA before creating a new one
+      recaptchaRef.current?.clear();
+
+      const verifier = new RecaptchaVerifier(firebaseAuth, recaptchaContainerId, {
+        size:     "invisible",
+        callback: () => { /* auto-resolved */ },
+      });
+      recaptchaRef.current = verifier;
+
+      const result = await signInWithPhoneNumber(firebaseAuth, phone, verifier);
+      confirmationRef.current = result;
+      return {};
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to send OTP";
+      return { error: { message: msg } };
+    }
+  }, []);
+
+  const verifyPhoneOtp = useCallback(async (code: string) => {
+    if (!confirmationRef.current) {
+      return { error: { message: "No OTP session — please request a new code" } };
+    }
+    try {
+      await confirmationRef.current.confirm(code);
+      confirmationRef.current = null;
+      return {};
+    } catch {
+      return { error: { message: "Incorrect code — please try again" } };
+    }
+  }, []);
+
+  /* ── Social OAuth — Supabase ── */
 
   const signInWithGoogle = useCallback(async () => {
     if (!supabase) return { error: { message: "Supabase not configured" } };
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: window.location.origin + "/" },
+      options:  { redirectTo: window.location.origin + "/" },
     });
     return error ? { error: { message: error.message } } : {};
   }, []);
@@ -91,7 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!supabase) return { error: { message: "Supabase not configured" } };
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "facebook",
-      options: { redirectTo: window.location.origin + "/" },
+      options:  { redirectTo: window.location.origin + "/" },
     });
     return error ? { error: { message: error.message } } : {};
   }, []);
@@ -100,50 +170,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!supabase) return { error: { message: "Supabase not configured" } };
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "apple",
-      options: { redirectTo: window.location.origin + "/" },
+      options:  { redirectTo: window.location.origin + "/" },
     });
     return error ? { error: { message: error.message } } : {};
   }, []);
 
-  const sendPhoneOtp = useCallback(async (phone: string) => {
-    try {
-      const res  = await fetch(`${import.meta.env.BASE_URL}api/otp/send`, {
-        method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ phone }),
-      });
-      const data = await res.json() as { ok: boolean; error?: string; hint?: string };
-      if (!data.ok) {
-        if (data.error === "TRIAL_UNVERIFIED") {
-          return { error: { message: data.hint ?? "This number is not verified in your Twilio trial account. Visit console.twilio.com → Verified Caller IDs to add it." } };
-        }
-        return { error: { message: data.error ?? "Failed to send OTP" } };
-      }
-      return {};
-    } catch {
-      return { error: { message: "Network error — please check your connection" } };
-    }
-  }, []);
-
-  const verifyPhoneOtp = useCallback(async (phone: string, token: string) => {
-    try {
-      const res  = await fetch(`${import.meta.env.BASE_URL}api/otp/verify`, {
-        method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ phone, code: token }),
-      });
-      const data = await res.json() as { ok: boolean; error?: string; token?: string; user?: { id: string; phone: string } };
-      if (!data.ok) return { error: { message: data.error ?? "Incorrect code" } };
-      // Persist the app-level session token
-      if (data.token) localStorage.setItem("app_session_token", data.token);
-      return {};
-    } catch {
-      return { error: { message: "Network error — please check your connection" } };
-    }
-  }, []);
+  /* ── Sign out ── */
 
   const signOut = useCallback(async () => {
     await supabase?.auth.signOut();
+    confirmationRef.current = null;
   }, []);
 
   const setGuestName = useCallback((name: string) => {
@@ -152,22 +188,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setGuestNameState(trimmed);
   }, []);
 
+  /* ── Derived state ── */
+
   const isGuest     = !user;
   const userId      = user?.id ?? getGuestId();
-  const displayName = user?.user_metadata?.["display_name"] as string
-                    ?? user?.email?.split("@")[0]
-                    ?? user?.phone
-                    ?? guestName;
+  const displayName = (user?.user_metadata?.["display_name"] as string | undefined)
+                   ?? user?.email?.split("@")[0]
+                   ?? user?.phone
+                   ?? guestName;
 
   return (
     <AuthContext.Provider value={{
-      user, userId, displayName, isLoading,
-      isGuest, isConfigured: isSupabaseConfigured,
-      setGuestName,
-      signInWithEmail, signUpWithEmail,
-      signInWithGoogle, signInWithFacebook, signInWithApple,
+      user, userId, displayName, isLoading, isGuest,
+      hasSupabase: isSupabaseConfigured,
+      hasFirebase: isFirebaseConfigured,
+      sendEmailOtp, verifyEmailOtp,
       sendPhoneOtp, verifyPhoneOtp,
-      signOut,
+      signInWithGoogle, signInWithFacebook, signInWithApple,
+      signOut, setGuestName,
     }}>
       {children}
     </AuthContext.Provider>
