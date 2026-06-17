@@ -328,11 +328,11 @@ export default function MediaBrowsePage() {
         {/* Host banner */}
         <div className="mb-4">
           {/* Photo banner */}
-          <div className="relative w-full rounded-t-2xl overflow-hidden border border-b-0 border-yellow-500/20 shadow-[0_0_40px_rgba(212,175,55,0.1)]" style={{ height: 200 }}>
+          <div className="relative w-full rounded-t-2xl overflow-hidden border border-b-0 border-yellow-500/20 shadow-[0_0_40px_rgba(212,175,55,0.1)]" style={{ background: "#0d0d0d", height: 320 }}>
             <img
               src={`${import.meta.env.BASE_URL}host-banner.jpg`}
               alt="Malik Riaz Godra"
-              className="w-full h-full object-cover object-top"
+              className="w-full h-full object-contain"
             />
             {/* Dark gradient overlay */}
             <div className="absolute inset-0 pointer-events-none"
