@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { useLocation, Link } from "wouter";
 import { Header } from "@/components/layout/Header";
 import { BottomNav } from "@/components/layout/BottomNav";
+import { DesktopSidebar } from "@/components/layout/DesktopSidebar";
 import {
   COUNTRY_OPTIONS, LANGUAGE_OPTIONS, getLangForCountry, getLangName, flagEmoji,
 } from "@/lib/country-language";
@@ -295,8 +296,11 @@ export default function MediaBrowsePage() {
   const TABS: TabType[] = ["all", "movie", "drama", "clip", "live"];
 
   return (
-    <div className="min-h-screen pb-28 bg-[#07070f]">
+    <div className="min-h-screen bg-[#07070f] flex flex-col">
       <Header/>
+      <div className="flex flex-1">
+        <DesktopSidebar />
+        <main className="flex-1 min-w-0 overflow-x-hidden pb-28 lg:pb-10">
 
       <div className="px-4 pt-5 pb-0">
         <div className="flex items-center justify-between mb-4">
@@ -431,7 +435,7 @@ export default function MediaBrowsePage() {
       {/* Content */}
       <div className="px-4">
         {loading ? (
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3">
             {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="rounded-2xl bg-white/[0.03] border border-white/8 overflow-hidden animate-pulse">
                 <div className="bg-white/5" style={{ paddingTop:"56.25%" }}/>
@@ -478,7 +482,7 @@ export default function MediaBrowsePage() {
               )}
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3">
               {data.items.map((item, i) => (
                 <motion.div key={item.id} initial={{ opacity:0 }} animate={{ opacity:1 }}
                   transition={{ delay: i * 0.04 }}>
@@ -511,6 +515,8 @@ export default function MediaBrowsePage() {
       <AnimatePresence>
         {selected && <VideoModal item={selected} onClose={() => setSelected(null)}/>}
       </AnimatePresence>
+        </main>
+      </div>
 
       <BottomNav/>
     </div>

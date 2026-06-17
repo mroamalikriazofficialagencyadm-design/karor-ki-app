@@ -5,6 +5,10 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  /* ── Custom breakpoints ──────────────────────────────────────────── */
+  --breakpoint-xs: 480px;   /* compact phones (below sm)              */
+  --breakpoint-tv: 1920px;  /* 1080p TVs / wide LCD monitors          */
+
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
   --color-border: hsl(var(--border));
