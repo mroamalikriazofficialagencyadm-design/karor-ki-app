@@ -30,7 +30,11 @@ const LANG_NAME_TO_ISO: Record<string, string> = {
   greek:      "el",  romanian:   "ro",  hungarian:  "hu",  czech:      "cs",
   punjabi:    "pa",  pashto:     "ps",  sindhi:     "sd",  tamil:      "ta",
   telugu:     "te",  malayalam:  "ml",  kannada:    "kn",  gujarati:   "gu",
-  marathi:    "mr",  nepali:     "ne",  sinhala:    "si",
+  marathi:    "mr",  nepali:     "ne",  sinhala:    "si",  swahili:    "sw",
+  hausa:      "ha",  yoruba:     "yo",  amharic:    "am",  somali:     "so",
+  burmese:    "my",  khmer:      "km",  tagalog:    "tl",  ukrainian:  "uk",
+  kazakh:     "kk",  azerbaijani:"az",  georgian:   "ka",  armenian:   "hy",
+  mongolian:  "mn",  lao:        "lo",  tibetan:    "bo",
   silent:     "en",  "": "en",
 };
 
@@ -40,7 +44,9 @@ const LANG_TO_COUNTRY: Record<string, string> = {
   it: "IT", bn: "BD", id: "ID", ms: "MY", vi: "VN", th: "TH", pl: "PL",
   nl: "NL", sv: "SE", he: "AE", el: "GR", ro: "RO", hu: "HU", cs: "CZ",
   pa: "IN", ps: "PK", sd: "PK", ta: "IN", te: "IN", ml: "IN", kn: "IN",
-  gu: "IN", mr: "IN", ne: "NP", si: "LK",
+  gu: "IN", mr: "IN", ne: "NP", si: "LK", sw: "KE", ha: "NG", yo: "NG",
+  am: "ET", so: "SO", my: "MM", km: "KH", tl: "PH", uk: "UA", kk: "KZ",
+  az: "AZ", ka: "GE", hy: "AM", mn: "MN", lo: "LA", bo: "CN",
 };
 
 function toLangIso(raw: string | string[] | undefined): string {
@@ -179,6 +185,7 @@ export interface ArchiveQuery {
   type:       MediaType;
   language?:  string; // override detected language
   country?:   string;
+  sort?:      string; // default "downloads desc", use "date desc" for fresh daily content
 }
 
 export const ARCHIVE_QUERIES: ArchiveQuery[] = [
@@ -250,10 +257,86 @@ export const ARCHIVE_QUERIES: ArchiveQuery[] = [
   // India/Pakistan TV & serials
   { q: "mediatype:movies AND subject:(Indian television)",   label: "Indian TV",          type: "drama", language: "hi", country: "IN" },
   { q: "mediatype:movies AND subject:(Bollywood songs)",     label: "Bollywood Songs",    type: "clip",  language: "hi", country: "IN" },
-  // HD quality focused queries
-  { q: "mediatype:movies AND subject:HD AND language:hindi", label: "Hindi HD",           type: "movie", language: "hi", country: "IN" },
-  { q: "mediatype:movies AND subject:720p",                  label: "HD 720p Movies",     type: "movie" },
-  { q: "mediatype:movies AND subject:1080p",                 label: "Full HD Movies",     type: "movie" },
+  // HD quality focused
+  { q: "mediatype:movies AND subject:HD AND language:hindi", label: "Hindi HD",            type: "movie", language: "hi", country: "IN" },
+  { q: "mediatype:movies AND subject:720p",                  label: "HD 720p Movies",      type: "movie" },
+  { q: "mediatype:movies AND subject:1080p",                 label: "Full HD Movies",      type: "movie" },
+
+  // ── More genre-specific movies ─────────────────────────────────────────────
+  { q: "mediatype:movies AND subject:action",                label: "Action Movies",       type: "movie" },
+  { q: "mediatype:movies AND subject:thriller",              label: "Thriller Movies",     type: "movie" },
+  { q: "mediatype:movies AND subject:horror",                label: "Horror Movies",       type: "movie" },
+  { q: "mediatype:movies AND subject:animation",             label: "Animation Movies",    type: "movie" },
+  { q: "mediatype:movies AND subject:family",                label: "Family Movies",       type: "movie" },
+  { q: "mediatype:movies AND subject:music",                 label: "Music Films",         type: "movie" },
+  { q: "mediatype:movies AND subject:sport",                 label: "Sports Films",        type: "movie" },
+  { q: "mediatype:movies AND subject:crime",                 label: "Crime Movies",        type: "movie" },
+  { q: "mediatype:movies AND subject:war",                   label: "War Films",           type: "movie" },
+  { q: "mediatype:movies AND subject:history",               label: "Historical Films",    type: "movie" },
+  { q: "mediatype:movies AND subject:nature",                label: "Nature Docs",         type: "movie" },
+  { q: "mediatype:movies AND subject:travel",                label: "Travel Films",        type: "movie" },
+  { q: "mediatype:movies AND subject:(film noir)",           label: "Film Noir",           type: "movie" },
+
+  // ── More collections ───────────────────────────────────────────────────────
+  { q: "collection:open_source_movies AND mediatype:movies", label: "Open Source Movies",  type: "movie" },
+  { q: "collection:vintage_cartoons AND mediatype:movies",   label: "Vintage Cartoons",    type: "clip"  },
+  { q: "collection:sports AND mediatype:movies",             label: "Sports Clips",        type: "clip"  },
+  { q: "collection:concertrecordings AND mediatype:movies",  label: "Concerts",            type: "clip"  },
+  { q: "collection:stock_footage AND mediatype:movies",      label: "Stock Footage",       type: "clip"  },
+  { q: "collection:tvarchive AND mediatype:movies",          label: "TV Archive",          type: "drama" },
+  { q: "collection:democracy_now AND mediatype:movies",      label: "Democracy Now",       type: "clip"  },
+  { q: "collection:computersandtechvideos AND mediatype:movies", label: "Tech Videos",     type: "clip"  },
+  { q: "collection:gamevideos AND mediatype:movies",         label: "Game Videos",         type: "clip"  },
+  { q: "collection:youth_media AND mediatype:movies",        label: "Youth Media",         type: "clip"  },
+  { q: "collection:educational_films AND mediatype:movies",  label: "Educational Films",   type: "clip"  },
+
+  // ── More language / country ────────────────────────────────────────────────
+  { q: "mediatype:movies AND language:swedish",              label: "Swedish Films",       type: "movie", language: "sv", country: "SE" },
+  { q: "mediatype:movies AND language:dutch",                label: "Dutch Films",         type: "movie", language: "nl", country: "NL" },
+  { q: "mediatype:movies AND language:polish",               label: "Polish Films",        type: "movie", language: "pl", country: "PL" },
+  { q: "mediatype:movies AND language:greek",                label: "Greek Films",         type: "movie", language: "el", country: "GR" },
+  { q: "mediatype:movies AND language:romanian",             label: "Romanian Films",      type: "movie", language: "ro", country: "RO" },
+  { q: "mediatype:movies AND language:czech",                label: "Czech Films",         type: "movie", language: "cs", country: "CZ" },
+  { q: "mediatype:movies AND language:hungarian",            label: "Hungarian Films",     type: "movie", language: "hu", country: "HU" },
+  { q: "mediatype:movies AND language:vietnamese",           label: "Vietnamese Films",    type: "movie", language: "vi", country: "VN" },
+  { q: "mediatype:movies AND language:thai",                 label: "Thai Films",          type: "movie", language: "th", country: "TH" },
+  { q: "mediatype:movies AND language:malay",                label: "Malay Films",         type: "movie", language: "ms", country: "MY" },
+  { q: "mediatype:movies AND language:nepali",               label: "Nepali Films",        type: "movie", language: "ne", country: "NP" },
+  { q: "mediatype:movies AND language:sinhala",              label: "Sinhala Films",       type: "movie", language: "si", country: "LK" },
+  { q: "mediatype:movies AND language:swahili",              label: "Swahili Films",       type: "movie", language: "sw", country: "KE" },
+  { q: "mediatype:movies AND language:hausa",                label: "Hausa Films",         type: "movie", language: "ha", country: "NG" },
+  { q: "mediatype:movies AND language:yoruba",               label: "Yoruba Films",        type: "movie", language: "yo", country: "NG" },
+  { q: "mediatype:movies AND language:amharic",              label: "Amharic Films",       type: "movie", language: "am", country: "ET" },
+  { q: "mediatype:movies AND language:somali",               label: "Somali Films",        type: "movie", language: "so", country: "SO" },
+  { q: "mediatype:movies AND language:burmese",              label: "Burmese Films",       type: "movie", language: "my", country: "MM" },
+  { q: "mediatype:movies AND language:khmer",                label: "Khmer Films",         type: "movie", language: "km", country: "KH" },
+
+  // ── South Asian dramas & shorts ────────────────────────────────────────────
+  { q: "mediatype:movies AND language:telugu AND subject:drama",  label: "Telugu Drama",   type: "drama", language: "te", country: "IN" },
+  { q: "mediatype:movies AND language:tamil AND subject:drama",   label: "Tamil Drama",    type: "drama", language: "ta", country: "IN" },
+  { q: "mediatype:movies AND language:hindi AND subject:short",   label: "Hindi Shorts",   type: "clip",  language: "hi", country: "IN" },
+  { q: "mediatype:movies AND language:urdu AND subject:drama",    label: "Urdu Drama",     type: "drama", language: "ur", country: "PK" },
+
+  // ── African cinema ──────────────────────────────────────────────────────────
+  { q: "mediatype:movies AND subject:Nollywood",             label: "Nollywood",           type: "movie", language: "yo", country: "NG" },
+  { q: "mediatype:movies AND subject:(African film)",        label: "African Films",       type: "movie" },
+
+  // ── More short clip subjects ────────────────────────────────────────────────
+  { q: "mediatype:movies AND subject:(short film)",          label: "Short Films",         type: "clip"  },
+  { q: "mediatype:movies AND subject:music video",           label: "Music Videos",        type: "clip"  },
+  { q: "mediatype:movies AND subject:comedy short",          label: "Comedy Shorts",       type: "clip"  },
+  { q: "mediatype:movies AND subject:interview",             label: "Interviews",          type: "clip"  },
+  { q: "mediatype:movies AND subject:lecture",               label: "Lectures",            type: "clip"  },
+  { q: "mediatype:movies AND subject:(cooking show)",        label: "Cooking Shows",       type: "clip"  },
+  { q: "mediatype:movies AND subject:fashion",               label: "Fashion Videos",      type: "clip"  },
+
+  // ── Fresh / recently uploaded — daily rotation ─────────────────────────────
+  { q: "mediatype:movies AND mediatype:movies",              label: "New Uploads Daily",   type: "movie", sort: "date desc" },
+  { q: "mediatype:movies AND subject:short",                 label: "New Shorts Daily",    type: "clip",  sort: "date desc" },
+  { q: "mediatype:movies AND language:hindi",                label: "New Hindi Daily",     type: "movie", language: "hi", country: "IN", sort: "date desc" },
+  { q: "mediatype:movies AND language:urdu",                 label: "New Urdu Daily",      type: "movie", language: "ur", country: "PK", sort: "date desc" },
+  { q: "mediatype:movies AND language:arabic",               label: "New Arabic Daily",    type: "movie", language: "ar", country: "SA", sort: "date desc" },
+  { q: "mediatype:movies AND language:turkish",              label: "New Turkish Daily",   type: "movie", language: "tr", country: "TR", sort: "date desc" },
 ];
 
 // ── Core fetch function ────────────────────────────────────────────────────────
@@ -274,7 +357,7 @@ export async function fetchArchivePage(
   const params = new URLSearchParams({
     q:      query.q,
     fl:     "identifier,title,description,year,language,subject,collection,creator",
-    sort:   "downloads desc",
+    sort:   query.sort ?? "downloads desc",
     rows:   String(rows),
     start:  String(start),
     output: "json",

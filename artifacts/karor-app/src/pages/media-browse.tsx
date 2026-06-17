@@ -158,30 +158,35 @@ function MediaCard({ item, onClick }: { item: CatalogItem; onClick: () => void }
             <Play className="w-5 h-5 text-black ml-0.5" fill="currentColor" />
           </div>
         </div>
+        {/* Type badge — top left */}
         <div className="absolute top-2 left-2 flex items-center gap-1.5">
           <span className={cn("text-[10px] px-1.5 py-0.5 rounded-full font-semibold",
             TYPE_BADGE[item.type] ?? "bg-white/10 text-white/60")}>
             {isLive ? "🔴 LIVE" : TYPE_LABELS[item.type as TabType]}
           </span>
         </div>
+        {/* Country flag + language — bottom left overlay */}
+        <div className="absolute bottom-2 left-2 flex items-center gap-1 bg-black/70 backdrop-blur-sm rounded-lg px-1.5 py-0.5">
+          <span className="text-base leading-none">{flagEmoji(item.country)}</span>
+          <span className="text-[10px] text-white/90 font-semibold uppercase tracking-wide">{item.language}</span>
+        </div>
+        {/* Duration / rating — bottom right */}
         {item.durationSecs != null && (
           <div className="absolute bottom-2 right-2 text-[10px] text-white bg-black/75 px-1.5 py-0.5 rounded-md">
             {fmtDur(item.durationSecs)}
           </div>
         )}
-        {item.rating && (
-          <div className="absolute bottom-2 left-2 text-[10px] text-yellow-300 bg-black/75 px-1.5 py-0.5 rounded-md">
+        {item.rating && !item.durationSecs && (
+          <div className="absolute bottom-2 right-2 text-[10px] text-yellow-300 bg-black/75 px-1.5 py-0.5 rounded-md">
             ★ {item.rating}
           </div>
         )}
       </div>
       <div className="p-3">
         <p className="text-white text-sm font-semibold leading-snug line-clamp-2">{item.title}</p>
-        <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-          <span className="text-base leading-none">{flagEmoji(item.country)}</span>
-          <span className="text-white/40 text-[11px]">{getLangName(item.language)}</span>
-          {item.year && <span className="text-white/20 text-[11px]">· {item.year}</span>}
-          {item.genre && <span className="text-white/15 text-[10px] truncate max-w-[80px]">· {item.genre.split(",")[0]}</span>}
+        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+          {item.year && <span className="text-white/30 text-[11px]">{item.year}</span>}
+          {item.genre && <span className="text-white/25 text-[10px] truncate max-w-[120px]">{item.genre.split(",")[0]}</span>}
         </div>
       </div>
     </motion.div>
@@ -368,7 +373,7 @@ export default function MediaBrowsePage() {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h1 className="text-2xl font-black text-white tracking-tight">Global Stream</h1>
-                <p className="text-white/30 text-sm mt-0.5">Movies · Dramas · Clips · Live from 195 countries</p>
+                <p className="text-white/30 text-sm mt-0.5">🎬 Movies · 📺 Dramas · 🎞️ Short Clips · 🔴 Live — 195 Countries</p>
                 <div className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full bg-purple-600/15 border border-purple-500/25">
                   <span className="w-1.5 h-1.5 rounded-full bg-purple-400 flex-shrink-0" />
                   <span className="text-purple-300 text-[11px] font-semibold tracking-wide">

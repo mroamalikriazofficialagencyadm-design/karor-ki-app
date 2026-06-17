@@ -63,7 +63,7 @@ export async function runArchiveBotInitial(): Promise<void> {
   logger.info("ArchiveBot: starting initial bulk population");
 
   try {
-    const items    = await fetchArchiveInitialBatch(2, 500);
+    const items    = await fetchArchiveInitialBatch(4, 500);
     const inserted = await insertBatch(items);
 
     const [{ total }] = await db
