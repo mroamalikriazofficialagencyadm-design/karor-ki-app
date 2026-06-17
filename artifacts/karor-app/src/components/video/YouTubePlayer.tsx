@@ -72,11 +72,12 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: Yo
   const containerId = `yt-player-${uid}`;
   const playerRef = useRef<YTPlayerFull | null>(null);
 
-  const [quality,      setQuality]      = useState<StreamQuality>("auto");
-  const [bandwidth,    setBandwidth]    = useState<BandwidthResult | null>(null);
-  const [isDetecting,  setIsDetecting]  = useState(false);
-  const [apiReady,     setApiReady]     = useState(false);
-  const [playerReady,  setPlayerReady]  = useState(false);
+  const [quality,             setQuality]             = useState<StreamQuality>("auto");
+  const [bandwidth,           setBandwidth]           = useState<BandwidthResult | null>(null);
+  const [isDetecting,         setIsDetecting]         = useState(false);
+  const [apiReady,            setApiReady]            = useState(false);
+  const [playerReady,         setPlayerReady]         = useState(false);
+  const [availableQualities,  setAvailableQualities]  = useState<string[]>([]);
 
   // ── Load YouTube IFrame API ───────────────────────────────────────────────
   useEffect(() => { loadYouTubeApi(() => setApiReady(true)); }, []);
@@ -118,10 +119,14 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: Yo
           onReady: (e: { target: YTPlayerFull }) => {
             playerRef.current = e.target;
             setPlayerReady(true);
-            // Apply initial quality hint from ABR
-            if (bandwidth && bandwidth.recommendedQuality !== "auto") {
-              try { e.target.setPlaybackQuality(bandwidth.recommendedQuality); } catch { /* ok */ }
-            }
+            // Read available quality levels and expose to the quality picker
+            try {
+              const avail = e.target.getAvailableQualityLevels();
+              if (avail?.length) setAvailableQualities(avail);
+            } catch { /* ok */ }
+            // HD-first: always try 1080p, fall back to ABR recommendation
+            const preferred = bandwidth?.recommendedQuality ?? "hd1080";
+            try { e.target.setPlaybackQuality(preferred === "auto" ? "hd1080" : preferred); } catch { /* ok */ }
           },
           onPlaybackQualityChange: (e: { data: string }) => {
             if (quality === "auto") {
@@ -202,12 +207,13 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: Yo
             playerRef={playerRef}
             isPlayerReady={playerReady}
             quality={quality}
-            autoLabel={bandwidth?.autoLabel ?? "HD"}
+            autoLabel={bandwidth?.autoLabel ?? "1080P"}
             isDetecting={isDetecting}
             onQualityChange={handleQualityChange}
             bandwidthLabel={bwLabel}
             onEnded={onEnded}
             hideReplay={!!onEnded}
+            availableQualities={availableQualities}
           />
         )}
       </div>

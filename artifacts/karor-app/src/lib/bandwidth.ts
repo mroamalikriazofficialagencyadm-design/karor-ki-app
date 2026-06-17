@@ -46,10 +46,12 @@ function qualityFromEffectiveType(et: EffectiveType, screenW: number): StreamQua
 }
 
 function qualityFromDownlinkMbps(mbps: number, screenW: number): StreamQuality {
+  // HD-first: anything >= 2.5 Mbps gets at least 720p; >= 5 Mbps gets 1080p
   if (mbps < 0.5)  return "medium";
-  if (mbps < 2)    return "large";
+  if (mbps < 1.5)  return "large";
+  if (mbps < 2.5)  return "hd720";
   if (mbps < 5)    return "hd720";
-  if (mbps < 15)   return screenW >= 1920 ? "hd1080" : "hd720";
+  if (mbps < 15)   return "hd1080";        // 1080p default for decent connections
   if (mbps < 40)   return screenW >= 3840 ? "hd2160" : "hd1080";
   if (mbps < 80)   return screenW >= 3840 ? "hd2160" : "hd1440";
   return screenW >= 7680 ? "highres" : "hd2160";

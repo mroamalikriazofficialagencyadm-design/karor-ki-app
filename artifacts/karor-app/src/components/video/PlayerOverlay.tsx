@@ -70,6 +70,8 @@ interface PlayerOverlayProps {
    * render its own NextEpisodeOverlay / auto-play UI instead.
    */
   hideReplay?: boolean;
+  /** Live list from player.getAvailableQualityLevels() */
+  availableQualities?: string[];
 }
 
 export function PlayerOverlay({
@@ -82,6 +84,7 @@ export function PlayerOverlay({
   bandwidthLabel,
   onEnded,
   hideReplay = false,
+  availableQualities = [],
 }: PlayerOverlayProps) {
   const [playerState, setPlayerState] = useState(YT_STATE.UNSTARTED);
   const [currentTime, setCurrentTime] = useState(0);
@@ -295,6 +298,7 @@ export function PlayerOverlay({
               autoLabel={autoLabel}
               onQualityChange={onQualityChange}
               isDetecting={isDetecting}
+              availableQualities={availableQualities}
             />
           </div>
         </div>
