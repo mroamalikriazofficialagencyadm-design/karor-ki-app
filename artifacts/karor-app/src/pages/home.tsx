@@ -17,7 +17,7 @@ import { Shell } from "@/components/layout/Shell";
 import { HeroBanner } from "@/components/home/HeroBanner";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
-  Film, PlayCircle, Radio, TrendingUp, Sparkles, Loader2, X,
+  Film, PlayCircle, TrendingUp, Sparkles, Loader2, X,
 } from "lucide-react";
 import {
   useInfiniteDiscover, useInfiniteCatalog, type CatalogItem,
@@ -463,12 +463,6 @@ export default function Home() {
               >
                 <PlayCircle className="w-4 h-4 mr-1.5" /> Reels
               </TabsTrigger>
-              <TabsTrigger
-                value="live"
-                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground rounded-md px-4 sm:px-6 py-2 transition-all"
-              >
-                <Radio className="w-4 h-4 mr-1.5" /> Live
-              </TabsTrigger>
             </TabsList>
           </div>
 
@@ -498,14 +492,6 @@ export default function Home() {
             />
           </TabsContent>
 
-          {/* Live */}
-          <TabsContent value="live" className="mt-0 outline-none">
-            <CatalogTabSection
-              type="live"
-              isActive={activeTab === "live"}
-              onPlay={handlePlay}
-            />
-          </TabsContent>
         </Tabs>
       </section>
 
