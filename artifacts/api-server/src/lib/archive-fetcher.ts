@@ -123,31 +123,96 @@ const HARD_BLOCKLIST = [
   "brian ross",
   // Sports commentary / non-drama
   "sportscast", "sport commentary",
+  // Low-quality / amateur public-access content
+  "public access", "public access tv", "community television",
+  "ctn", "fptv", "midpen media",
+  "funny or die",
+  // Trailer-only items (not full content)
+  " trailer",         // space-prefix avoids matching "trailer park" in middle of text
+  // Vintage re-packaged content
+  "trapped in the closet",
+  "r kelly",
 ];
 
+/** Languages explicitly allowed. Any other known language is rejected. */
+const ALLOWED_LANGS_RAW = new Set([
+  "en", "eng", "english",
+  "hi", "hin", "hindi",
+  "ur", "urd", "urdu",
+]);
+
 /**
- * Dual-gate filter:
- * 1. Hard blocklist — any match → reject immediately.
- * 2. Whitelist — item must contain at least one approved genre tag.
- * 3. Year gate — reject items explicitly dated before 2000.
+ * Unicode ranges for scripts that are NOT English (Latin), Hindi (Devanagari),
+ * or Urdu (Perso-Arabic). Titles containing these characters are rejected even
+ * when Archive.org has no language tag on the item.
  */
-function isItemSafe(title: string, subjects: string[], year: number | null): boolean {
+const BLOCKED_SCRIPT_RANGES: [number, number][] = [
+  [0x0B80, 0x0BFF], // Tamil
+  [0x0C00, 0x0C7F], // Telugu
+  [0x0D00, 0x0D7F], // Malayalam
+  [0x0A80, 0x0AFF], // Gujarati
+  [0x0A00, 0x0A7F], // Gurmukhi (Punjabi)
+  [0x0C80, 0x0CFF], // Kannada
+  [0x0E00, 0x0E7F], // Thai
+  [0x0E80, 0x0EFF], // Lao
+  [0x4E00, 0x9FFF], // CJK Unified Ideographs (Chinese, Japanese)
+  [0xAC00, 0xD7AF], // Korean Hangul
+  [0x3040, 0x30FF], // Japanese Hiragana + Katakana
+  [0x1000, 0x109F], // Burmese
+  [0x1780, 0x17FF], // Khmer
+  [0x0D80, 0x0DFF], // Sinhala
+];
+
+function hasForeignScript(str: string): boolean {
+  for (const char of str) {
+    const cp = char.codePointAt(0) ?? 0;
+    if (BLOCKED_SCRIPT_RANGES.some(([lo, hi]) => cp >= lo && cp <= hi)) return true;
+  }
+  return false;
+}
+
+/**
+ * 5-gate content filter — ALL gates must pass or item is rejected.
+ * 1. Hard blocklist  — any known-bad keyword → reject.
+ * 2. Year gate       — pre-2000 by metadata year → reject.
+ * 2b. Title year     — "(1984)" in title → reject (upload≠production year).
+ * 2c. Foreign script — Tamil/CJK/Korean/etc in title → reject.
+ * 3. Language gate   — if lang is known and not EN/HI/UR → reject.
+ * 4. Metadata quality— must have ≥1 subject tag.
+ * 5. Whitelist       — must contain at least one approved drama/romance/thriller term.
+ */
+function isItemSafe(
+  title:       string,
+  subjects:    string[],
+  year:        number | null,
+  rawLang?:    string,
+): boolean {
   const titleLow   = title.toLowerCase();
   const subjectStr = subjects.join(" ").toLowerCase();
-  const fullHay    = ` ${titleLow} ${subjectStr} `; // spaces aid word boundary checks
+  const fullHay    = ` ${titleLow} ${subjectStr} `;
 
   // Gate 1 — hard blocklist
   if (HARD_BLOCKLIST.some(b => fullHay.includes(b))) return false;
 
-  // Gate 2 — year (reject pre-2000 content)
+  // Gate 2 — year by metadata field
   if (year !== null && year < 2000) return false;
 
-  // Gate 2b — year embedded IN the title e.g. "(1984)" or "[1975]"
-  // Archive.org year field = upload year, not production year — titles reveal the truth
-  const titleYearMatch = titleLow.match(/[\(\[](19\d{2})[\)\]]/);
-  if (titleYearMatch) return false;
+  // Gate 2b — year embedded in title brackets e.g. "(1984)", "[1975]"
+  if (/[\(\[](19\d{2})[\)\]]/.test(titleLow)) return false;
 
-  // Gate 3 — whitelist: must have at least one approved genre
+  // Gate 2c — non-allowed Unicode script in title (Tamil, CJK, Korean, etc.)
+  if (hasForeignScript(title)) return false;
+
+  // Gate 3 — language: if explicitly known and not EN/HI/UR, reject
+  if (rawLang) {
+    const langNorm = rawLang.toLowerCase().trim();
+    if (langNorm && !ALLOWED_LANGS_RAW.has(langNorm)) return false;
+  }
+
+  // Gate 4 — metadata quality: must have at least one subject tag
+  if (subjects.length === 0) return false;
+
+  // Gate 5 — whitelist: must contain at least one approved genre
   const hasWhitelist = [...WHITELIST_SUBJECTS].some(w => fullHay.includes(w));
   if (!hasWhitelist) return false;
 
@@ -285,136 +350,75 @@ export interface ArchiveQuery {
 const YR = "year:[2000 TO 9999]";
 const NO = "NOT subject:documentary NOT subject:cartoon NOT subject:educational NOT subject:news NOT subject:newsreel NOT subject:propaganda NOT subject:animation NOT subject:forensic";
 
+// ═══════════════════════════════════════════════════════════════════════════
+// STRICT WHITELIST QUERIES — English · Hindi · Urdu ONLY
+//
+// Every query EXPLICITLY targets one of the five approved content types:
+//   ShortDrama · RomanceSeries · ThrillerSeries · ActionSeries · Suspense
+//
+// All queries carry:
+//   • language:english / language:hindi / language:urdu — source-level filter
+//   • ${YR}  year:[2000 TO 9999]       — rejects vintage at query level
+//   • ${NO}  NOT subject:documentary … — hard subject exclusions at query level
+//
+// A second gate (isItemSafe) enforces ALLOWED_LANGS_RAW + script detection +
+// metadata quality + WHITELIST_SUBJECTS on every single item before DB insert.
+// ═══════════════════════════════════════════════════════════════════════════
 export const ARCHIVE_QUERIES: ArchiveQuery[] = [
 
-  // ── ShortDrama (first priority) ───────────────────────────────────────────
-  { q: `mediatype:movies AND subject:"short drama" ${YR} ${NO}`,                     label: "Short Drama",           type: "drama" },
-  { q: `mediatype:movies AND subject:"serial drama" ${YR} ${NO}`,                    label: "Serial Drama",          type: "drama" },
-  { q: `mediatype:movies AND subject:"romantic drama" ${YR} ${NO}`,                  label: "Romantic Drama",        type: "drama" },
-  { q: `mediatype:movies AND subject:"soap opera" ${YR} ${NO}`,                      label: "Soap Opera",            type: "drama" },
-  { q: `mediatype:movies AND subject:drama AND subject:romance ${YR} ${NO}`,         label: "Drama Romance",         type: "drama" },
-  { q: `mediatype:movies AND subject:drama AND subject:thriller ${YR} ${NO}`,        label: "Drama Thriller",        type: "drama" },
-  { q: `mediatype:movies AND subject:drama AND subject:suspense ${YR} ${NO}`,        label: "Drama Suspense",        type: "drama" },
-  { q: `mediatype:movies AND subject:drama AND subject:action ${YR} ${NO}`,          label: "Drama Action",          type: "drama" },
-  { q: `mediatype:movies AND subject:melodrama ${YR} ${NO}`,                         label: "Melodrama",             type: "drama" },
-  { q: `mediatype:movies AND subject:telenovela ${YR} ${NO}`,                        label: "Telenovela",            type: "drama" },
-  { q: `collection:tvarchive AND mediatype:movies AND subject:drama ${YR}`,          label: "TV Archive Drama",      type: "drama" },
+  // ── English Drama & Series (curated feature collections only, NOT tvarchive) ─
+  { q: `collection:feature_films AND mediatype:movies AND subject:drama AND language:english ${YR} ${NO}`,      label: "EN Drama Film",         type: "movie",  language: "en", country: "US" },
+  { q: `collection:feature_films AND mediatype:movies AND subject:romance AND language:english ${YR} ${NO}`,    label: "EN Romance Film",       type: "movie",  language: "en", country: "US" },
+  { q: `collection:feature_films AND mediatype:movies AND subject:thriller AND language:english ${YR} ${NO}`,   label: "EN Thriller Film",      type: "movie",  language: "en", country: "US" },
+  { q: `collection:moviesandfilms AND mediatype:movies AND subject:drama AND language:english ${YR} ${NO}`,     label: "EN Movies Drama",       type: "movie",  language: "en", country: "US" },
+  { q: `collection:moviesandfilms AND mediatype:movies AND subject:romance AND language:english ${YR} ${NO}`,   label: "EN Movies Romance",     type: "movie",  language: "en", country: "US" },
+  { q: `collection:moviesandfilms AND mediatype:movies AND subject:thriller AND language:english ${YR} ${NO}`,  label: "EN Movies Thriller",    type: "movie",  language: "en", country: "US" },
 
-  // ── RomanceSeries ────────────────────────────────────────────────────────
-  { q: `mediatype:movies AND subject:romance ${YR} ${NO}`,                           label: "Romance",               type: "movie" },
-  { q: `mediatype:movies AND subject:"love story" ${YR} ${NO}`,                      label: "Love Story",            type: "movie" },
-  { q: `mediatype:movies AND subject:"romantic comedy" ${YR} ${NO}`,                 label: "Romantic Comedy",       type: "movie" },
-  { q: `mediatype:movies AND subject:romantic ${YR} ${NO}`,                          label: "Romantic",              type: "movie" },
-  { q: `mediatype:movies AND subject:romance AND subject:action ${YR} ${NO}`,        label: "Action Romance",        type: "movie" },
+  // ── English — genre-specific ──────────────────────────────────────────────
+  { q: `mediatype:movies AND subject:"short drama" AND language:english ${YR} ${NO}`,        label: "EN Short Drama",        type: "drama",  language: "en", country: "US" },
+  { q: `mediatype:movies AND subject:"serial drama" AND language:english ${YR} ${NO}`,       label: "EN Serial Drama",       type: "drama",  language: "en", country: "US" },
+  { q: `mediatype:movies AND subject:"romantic drama" AND language:english ${YR} ${NO}`,     label: "EN Romantic Drama",     type: "drama",  language: "en", country: "US" },
+  { q: `mediatype:movies AND subject:"soap opera" AND language:english ${YR} ${NO}`,         label: "EN Soap Opera",         type: "drama",  language: "en", country: "US" },
+  { q: `mediatype:movies AND subject:"crime drama" AND language:english ${YR} ${NO}`,        label: "EN Crime Drama",        type: "drama",  language: "en", country: "US" },
+  { q: `mediatype:movies AND subject:"mystery drama" AND language:english ${YR} ${NO}`,      label: "EN Mystery Drama",      type: "drama",  language: "en", country: "US" },
+  { q: `mediatype:movies AND subject:suspense AND language:english ${YR} ${NO}`,             label: "EN Suspense",           type: "drama",  language: "en", country: "US" },
+  { q: `mediatype:movies AND subject:"love story" AND language:english ${YR} ${NO}`,         label: "EN Love Story",         type: "movie",  language: "en", country: "US" },
+  { q: `mediatype:movies AND subject:"romantic comedy" AND language:english ${YR} ${NO}`,    label: "EN Rom-Com",            type: "movie",  language: "en", country: "US" },
+  { q: `mediatype:movies AND subject:romance AND language:english ${YR} ${NO}`,              label: "EN Romance",            type: "movie",  language: "en", country: "US" },
+  { q: `mediatype:movies AND subject:thriller AND language:english ${YR} ${NO}`,             label: "EN Thriller",           type: "movie",  language: "en", country: "US" },
+  { q: `mediatype:movies AND subject:action AND subject:drama AND language:english ${YR} ${NO}`,  label: "EN Action Drama",   type: "movie",  language: "en", country: "US" },
 
-  // ── ThrillerSeries ───────────────────────────────────────────────────────
-  { q: `mediatype:movies AND subject:thriller ${YR} ${NO}`,                          label: "Thriller",              type: "movie" },
-  { q: `mediatype:movies AND subject:thriller AND subject:drama ${YR} ${NO}`,        label: "Thriller Drama",        type: "drama" },
-  { q: `mediatype:movies AND subject:thriller AND subject:romance ${YR} ${NO}`,      label: "Thriller Romance",      type: "movie" },
-  { q: `mediatype:movies AND subject:"crime drama" ${YR} ${NO}`,                     label: "Crime Drama",           type: "drama" },
-  { q: `mediatype:movies AND subject:"mystery drama" ${YR} ${NO}`,                   label: "Mystery Drama",         type: "drama" },
+  // ── Bollywood / Hindi — dedicated collections first ───────────────────────
+  { q: `collection:bollywood_films AND mediatype:movies AND subject:romance ${YR} ${NO}`,    label: "Bollywood Romance",     type: "movie",  language: "hi", country: "IN" },
+  { q: `collection:bollywood_films AND mediatype:movies AND subject:drama ${YR} ${NO}`,      label: "Bollywood Drama",       type: "drama",  language: "hi", country: "IN" },
+  { q: `collection:bollywood_films AND mediatype:movies AND subject:thriller ${YR} ${NO}`,   label: "Bollywood Thriller",    type: "movie",  language: "hi", country: "IN" },
+  { q: `collection:bollywood_films AND mediatype:movies AND subject:action ${YR} ${NO}`,     label: "Bollywood Action",      type: "movie",  language: "hi", country: "IN" },
+  { q: `collection:bollywood_films AND mediatype:movies AND subject:suspense ${YR} ${NO}`,   label: "Bollywood Suspense",    type: "drama",  language: "hi", country: "IN" },
+  { q: `collection:hindi_films AND mediatype:movies AND subject:drama ${YR} ${NO}`,          label: "Hindi Drama",           type: "drama",  language: "hi", country: "IN" },
+  { q: `collection:hindi_films AND mediatype:movies AND subject:romance ${YR} ${NO}`,        label: "Hindi Romance",         type: "movie",  language: "hi", country: "IN" },
+  { q: `collection:hindi_films AND mediatype:movies AND subject:thriller ${YR} ${NO}`,       label: "Hindi Thriller",        type: "movie",  language: "hi", country: "IN" },
 
-  // ── ActionSeries ─────────────────────────────────────────────────────────
-  { q: `mediatype:movies AND subject:action AND subject:drama ${YR} ${NO}`,          label: "Action Drama",          type: "drama" },
-  { q: `mediatype:movies AND subject:action AND subject:thriller ${YR} ${NO}`,       label: "Action Thriller",       type: "movie" },
-  { q: `mediatype:movies AND subject:action AND subject:romance ${YR} ${NO}`,        label: "Action Romance",        type: "movie" },
+  // ── Hindi — language tag ──────────────────────────────────────────────────
+  { q: `mediatype:movies AND subject:drama AND language:hindi ${YR} ${NO}`,                  label: "Hindi Drama",           type: "drama",  language: "hi", country: "IN" },
+  { q: `mediatype:movies AND subject:romance AND language:hindi ${YR} ${NO}`,                label: "Hindi Romance",         type: "movie",  language: "hi", country: "IN" },
+  { q: `mediatype:movies AND subject:thriller AND language:hindi ${YR} ${NO}`,               label: "Hindi Thriller",        type: "movie",  language: "hi", country: "IN" },
+  { q: `mediatype:movies AND subject:action AND language:hindi ${YR} ${NO}`,                 label: "Hindi Action",          type: "movie",  language: "hi", country: "IN" },
+  { q: `mediatype:movies AND subject:suspense AND language:hindi ${YR} ${NO}`,               label: "Hindi Suspense",        type: "drama",  language: "hi", country: "IN" },
+  { q: `mediatype:movies AND subject:"romantic drama" AND language:hindi ${YR} ${NO}`,       label: "Hindi Romantic Drama",  type: "drama",  language: "hi", country: "IN" },
 
-  // ── Suspense ─────────────────────────────────────────────────────────────
-  { q: `mediatype:movies AND subject:suspense ${YR} ${NO}`,                          label: "Suspense",              type: "drama" },
-  { q: `mediatype:movies AND subject:suspense AND subject:romance ${YR} ${NO}`,      label: "Suspense Romance",      type: "drama" },
-  { q: `mediatype:movies AND subject:suspense AND subject:thriller ${YR} ${NO}`,     label: "Suspense Thriller",     type: "drama" },
+  // ── Urdu — language tag ───────────────────────────────────────────────────
+  { q: `mediatype:movies AND subject:drama AND language:urdu ${YR} ${NO}`,                   label: "Urdu Drama",            type: "drama",  language: "ur", country: "PK" },
+  { q: `mediatype:movies AND subject:romance AND language:urdu ${YR} ${NO}`,                 label: "Urdu Romance",          type: "movie",  language: "ur", country: "PK" },
+  { q: `mediatype:movies AND subject:thriller AND language:urdu ${YR} ${NO}`,                label: "Urdu Thriller",         type: "movie",  language: "ur", country: "PK" },
+  { q: `mediatype:movies AND subject:action AND language:urdu ${YR} ${NO}`,                  label: "Urdu Action",           type: "movie",  language: "ur", country: "PK" },
+  { q: `mediatype:movies AND subject:suspense AND language:urdu ${YR} ${NO}`,                label: "Urdu Suspense",         type: "drama",  language: "ur", country: "PK" },
 
-  // ── South Asian — Bollywood / Hindi ──────────────────────────────────────
-  { q: `collection:bollywood_films AND mediatype:movies AND subject:romance ${YR}`,  label: "Bollywood Romance",     type: "movie", language: "hi", country: "IN" },
-  { q: `collection:bollywood_films AND mediatype:movies AND subject:drama ${YR}`,    label: "Bollywood Drama",       type: "drama", language: "hi", country: "IN" },
-  { q: `collection:hindi_films AND mediatype:movies AND subject:romance ${YR}`,      label: "Hindi Romance",         type: "movie", language: "hi", country: "IN" },
-  { q: `collection:hindi_films AND mediatype:movies AND subject:drama ${YR}`,        label: "Hindi Drama",           type: "drama", language: "hi", country: "IN" },
-  { q: `mediatype:movies AND subject:Bollywood AND subject:romance ${YR} ${NO}`,     label: "Bollywood Romance",     type: "movie", language: "hi", country: "IN" },
-  { q: `mediatype:movies AND subject:Bollywood AND subject:drama ${YR} ${NO}`,       label: "Bollywood Drama",       type: "drama", language: "hi", country: "IN" },
-  { q: `mediatype:movies AND language:hindi AND subject:romance ${YR} ${NO}`,        label: "Hindi Romance",         type: "movie", language: "hi", country: "IN" },
-  { q: `mediatype:movies AND language:hindi AND subject:drama ${YR} ${NO}`,          label: "Hindi Drama",           type: "drama", language: "hi", country: "IN" },
-  { q: `mediatype:movies AND language:hindi AND subject:thriller ${YR} ${NO}`,       label: "Hindi Thriller",        type: "movie", language: "hi", country: "IN" },
-  { q: `mediatype:movies AND language:hindi AND subject:action ${YR} ${NO}`,         label: "Hindi Action",          type: "movie", language: "hi", country: "IN" },
-  { q: `mediatype:movies AND language:hindi AND subject:suspense ${YR} ${NO}`,       label: "Hindi Suspense",        type: "drama", language: "hi", country: "IN" },
-  { q: `mediatype:movies AND language:tamil AND subject:drama ${YR} ${NO}`,          label: "Tamil Drama",           type: "drama", language: "ta", country: "IN" },
-  { q: `mediatype:movies AND language:tamil AND subject:romance ${YR} ${NO}`,        label: "Tamil Romance",         type: "movie", language: "ta", country: "IN" },
-  { q: `mediatype:movies AND language:telugu AND subject:drama ${YR} ${NO}`,         label: "Telugu Drama",          type: "drama", language: "te", country: "IN" },
-  { q: `mediatype:movies AND language:telugu AND subject:romance ${YR} ${NO}`,       label: "Telugu Romance",        type: "movie", language: "te", country: "IN" },
-  { q: `mediatype:movies AND language:malayalam AND subject:drama ${YR} ${NO}`,      label: "Malayalam Drama",       type: "drama", language: "ml", country: "IN" },
-  { q: `mediatype:movies AND language:kannada AND subject:drama ${YR} ${NO}`,        label: "Kannada Drama",         type: "drama", language: "kn", country: "IN" },
-  { q: `mediatype:movies AND language:marathi AND subject:drama ${YR} ${NO}`,        label: "Marathi Drama",         type: "drama", language: "mr", country: "IN" },
-
-  // ── South Asian — Pakistan ────────────────────────────────────────────────
-  { q: `mediatype:movies AND subject:Lollywood AND subject:romance ${YR} ${NO}`,     label: "Lollywood Romance",     type: "movie", language: "ur", country: "PK" },
-  { q: `mediatype:movies AND subject:Lollywood AND subject:drama ${YR} ${NO}`,       label: "Lollywood Drama",       type: "drama", language: "ur", country: "PK" },
-  { q: `mediatype:movies AND language:urdu AND subject:drama ${YR} ${NO}`,           label: "Urdu Drama",            type: "drama", language: "ur", country: "PK" },
-  { q: `mediatype:movies AND language:urdu AND subject:romance ${YR} ${NO}`,         label: "Urdu Romance",          type: "movie", language: "ur", country: "PK" },
-  { q: `mediatype:movies AND language:urdu AND subject:thriller ${YR} ${NO}`,        label: "Urdu Thriller",         type: "movie", language: "ur", country: "PK" },
-
-  // ── Korean / East Asian Dramas ────────────────────────────────────────────
-  { q: `mediatype:movies AND language:korean AND subject:drama ${YR} ${NO}`,         label: "Korean Drama",          type: "drama", language: "ko", country: "KR" },
-  { q: `mediatype:movies AND language:korean AND subject:romance ${YR} ${NO}`,       label: "Korean Romance",        type: "movie", language: "ko", country: "KR" },
-  { q: `mediatype:movies AND language:korean AND subject:thriller ${YR} ${NO}`,      label: "Korean Thriller",       type: "movie", language: "ko", country: "KR" },
-  { q: `mediatype:movies AND language:korean AND subject:action ${YR} ${NO}`,        label: "Korean Action",         type: "movie", language: "ko", country: "KR" },
-  { q: `mediatype:movies AND language:chinese AND subject:drama ${YR} ${NO}`,        label: "Chinese Drama",         type: "drama", language: "zh", country: "CN" },
-  { q: `mediatype:movies AND language:chinese AND subject:romance ${YR} ${NO}`,      label: "Chinese Romance",       type: "movie", language: "zh", country: "CN" },
-  { q: `mediatype:movies AND language:japanese AND subject:drama ${YR} ${NO}`,       label: "Japanese Drama",        type: "drama", language: "ja", country: "JP" },
-  { q: `mediatype:movies AND language:thai AND subject:drama ${YR} ${NO}`,           label: "Thai Drama",            type: "drama", language: "th", country: "TH" },
-  { q: `mediatype:movies AND language:thai AND subject:romance ${YR} ${NO}`,         label: "Thai Romance",          type: "movie", language: "th", country: "TH" },
-  { q: `mediatype:movies AND language:indonesian AND subject:drama ${YR} ${NO}`,     label: "Indonesian Drama",      type: "drama", language: "id", country: "ID" },
-  { q: `mediatype:movies AND language:malay AND subject:drama ${YR} ${NO}`,          label: "Malay Drama",           type: "drama", language: "ms", country: "MY" },
-  { q: `mediatype:movies AND language:vietnamese AND subject:drama ${YR} ${NO}`,     label: "Vietnamese Drama",      type: "drama", language: "vi", country: "VN" },
-  { q: `mediatype:movies AND language:tagalog AND subject:drama ${YR} ${NO}`,        label: "Filipino Drama",        type: "drama", language: "tl", country: "PH" },
-
-  // ── Turkish Drama ─────────────────────────────────────────────────────────
-  { q: `mediatype:movies AND language:turkish AND subject:drama ${YR} ${NO}`,        label: "Turkish Drama",         type: "drama", language: "tr", country: "TR" },
-  { q: `mediatype:movies AND language:turkish AND subject:romance ${YR} ${NO}`,      label: "Turkish Romance",       type: "movie", language: "tr", country: "TR" },
-  { q: `mediatype:movies AND language:turkish AND subject:thriller ${YR} ${NO}`,     label: "Turkish Thriller",      type: "movie", language: "tr", country: "TR" },
-  { q: `mediatype:movies AND language:turkish AND subject:action ${YR} ${NO}`,       label: "Turkish Action",        type: "movie", language: "tr", country: "TR" },
-
-  // ── Arabic / Middle East ──────────────────────────────────────────────────
-  { q: `mediatype:movies AND language:arabic AND subject:drama ${YR} ${NO}`,         label: "Arabic Drama",          type: "drama", language: "ar", country: "SA" },
-  { q: `mediatype:movies AND language:arabic AND subject:romance ${YR} ${NO}`,       label: "Arabic Romance",        type: "movie", language: "ar", country: "SA" },
-  { q: `mediatype:movies AND language:arabic AND subject:thriller ${YR} ${NO}`,      label: "Arabic Thriller",       type: "movie", language: "ar", country: "SA" },
-  { q: `mediatype:movies AND language:persian AND subject:drama ${YR} ${NO}`,        label: "Persian Drama",         type: "drama", language: "fa", country: "IR" },
-
-  // ── European Dramas ───────────────────────────────────────────────────────
-  { q: `mediatype:movies AND language:french AND subject:drama ${YR} ${NO}`,         label: "French Drama",          type: "drama", language: "fr", country: "FR" },
-  { q: `mediatype:movies AND language:french AND subject:romance ${YR} ${NO}`,       label: "French Romance",        type: "movie", language: "fr", country: "FR" },
-  { q: `mediatype:movies AND language:spanish AND subject:drama ${YR} ${NO}`,        label: "Spanish Drama",         type: "drama", language: "es", country: "ES" },
-  { q: `mediatype:movies AND language:spanish AND subject:romance ${YR} ${NO}`,      label: "Spanish Romance",       type: "movie", language: "es", country: "ES" },
-  { q: `mediatype:movies AND language:spanish AND subject:telenovela ${YR} ${NO}`,   label: "Telenovela",            type: "drama", language: "es", country: "ES" },
-  { q: `mediatype:movies AND language:portuguese AND subject:drama ${YR} ${NO}`,     label: "Portuguese Drama",      type: "drama", language: "pt", country: "BR" },
-  { q: `mediatype:movies AND language:italian AND subject:drama ${YR} ${NO}`,        label: "Italian Drama",         type: "drama", language: "it", country: "IT" },
-  { q: `mediatype:movies AND language:german AND subject:drama ${YR} ${NO}`,         label: "German Drama",          type: "drama", language: "de", country: "DE" },
-  { q: `mediatype:movies AND language:russian AND subject:drama ${YR} ${NO}`,        label: "Russian Drama",         type: "drama", language: "ru", country: "RU" },
-
-  // ── Africa ────────────────────────────────────────────────────────────────
-  { q: `mediatype:movies AND subject:Nollywood AND subject:romance ${YR} ${NO}`,     label: "Nollywood Romance",     type: "movie", language: "yo", country: "NG" },
-  { q: `mediatype:movies AND subject:Nollywood AND subject:drama ${YR} ${NO}`,       label: "Nollywood Drama",       type: "drama", language: "yo", country: "NG" },
-  { q: `mediatype:movies AND subject:Nollywood AND subject:thriller ${YR} ${NO}`,    label: "Nollywood Thriller",    type: "movie", language: "yo", country: "NG" },
-  { q: `mediatype:movies AND language:yoruba AND subject:drama ${YR} ${NO}`,         label: "Yoruba Drama",          type: "drama", language: "yo", country: "NG" },
-  { q: `mediatype:movies AND language:hausa AND subject:drama ${YR} ${NO}`,          label: "Hausa Drama",           type: "drama", language: "ha", country: "NG" },
-  { q: `mediatype:movies AND language:swahili AND subject:drama ${YR} ${NO}`,        label: "Swahili Drama",         type: "drama", language: "sw", country: "KE" },
-  { q: `mediatype:movies AND language:amharic AND subject:drama ${YR} ${NO}`,        label: "Amharic Drama",         type: "drama", language: "am", country: "ET" },
-
-  // ── More Languages ────────────────────────────────────────────────────────
-  { q: `mediatype:movies AND language:bengali AND subject:drama ${YR} ${NO}`,        label: "Bengali Drama",         type: "drama", language: "bn", country: "BD" },
-  { q: `mediatype:movies AND language:nepali AND subject:drama ${YR} ${NO}`,         label: "Nepali Drama",          type: "drama", language: "ne", country: "NP" },
-  { q: `mediatype:movies AND language:burmese AND subject:drama ${YR} ${NO}`,        label: "Burmese Drama",         type: "drama", language: "my", country: "MM" },
-  { q: `mediatype:movies AND language:khmer AND subject:drama ${YR} ${NO}`,          label: "Khmer Drama",           type: "drama", language: "km", country: "KH" },
-  { q: `mediatype:movies AND language:sinhala AND subject:drama ${YR} ${NO}`,        label: "Sinhala Drama",         type: "drama", language: "si", country: "LK" },
-
-  // ── Fresh daily — whitelist-only, newest first ────────────────────────────
-  { q: `mediatype:movies AND subject:drama AND subject:romance ${YR} ${NO}`,         label: "New Romantic Drama",    type: "drama", sort: "date desc" },
-  { q: `mediatype:movies AND subject:thriller AND subject:drama ${YR} ${NO}`,        label: "New Thriller Drama",    type: "drama", sort: "date desc" },
-  { q: `mediatype:movies AND subject:suspense ${YR} ${NO}`,                          label: "New Suspense",          type: "drama", sort: "date desc" },
-  { q: `mediatype:movies AND subject:action AND subject:drama ${YR} ${NO}`,          label: "New Action Drama",      type: "drama", sort: "date desc" },
-  { q: `mediatype:movies AND language:hindi AND subject:drama ${YR} ${NO}`,          label: "New Hindi Drama",       type: "drama", language: "hi", country: "IN",  sort: "date desc" },
-  { q: `mediatype:movies AND language:urdu AND subject:drama ${YR} ${NO}`,           label: "New Urdu Drama",        type: "drama", language: "ur", country: "PK",  sort: "date desc" },
-  { q: `mediatype:movies AND language:arabic AND subject:drama ${YR} ${NO}`,         label: "New Arabic Drama",      type: "drama", language: "ar", country: "SA",  sort: "date desc" },
-  { q: `mediatype:movies AND language:korean AND subject:drama ${YR} ${NO}`,         label: "New Korean Drama",      type: "drama", language: "ko", country: "KR",  sort: "date desc" },
-  { q: `mediatype:movies AND language:turkish AND subject:drama ${YR} ${NO}`,        label: "New Turkish Drama",     type: "drama", language: "tr", country: "TR",  sort: "date desc" },
+  // ── Fresh daily — EN/HI/UR newest first ──────────────────────────────────
+  { q: `mediatype:movies AND subject:drama AND language:english ${YR} ${NO}`,   label: "New EN Drama",    type: "drama",  language: "en", country: "US", sort: "date desc" },
+  { q: `mediatype:movies AND subject:romance AND language:english ${YR} ${NO}`, label: "New EN Romance",  type: "movie",  language: "en", country: "US", sort: "date desc" },
+  { q: `collection:bollywood_films AND mediatype:movies ${YR}`,                  label: "New Bollywood",  type: "movie",  language: "hi", country: "IN", sort: "date desc" },
+  { q: `mediatype:movies AND subject:drama AND language:hindi ${YR} ${NO}`,     label: "New HI Drama",   type: "drama",  language: "hi", country: "IN", sort: "date desc" },
+  { q: `mediatype:movies AND subject:drama AND language:urdu ${YR} ${NO}`,      label: "New UR Drama",   type: "drama",  language: "ur", country: "PK", sort: "date desc" },
 ];
 
 // ── Core fetch function ────────────────────────────────────────────────────────
@@ -467,12 +471,11 @@ export async function fetchArchivePage(
     const description = firstStr(doc.description)?.trim().slice(0, 500) ?? "";
     const subjects    = toArray(doc.subject).map((s) => s.trim()).filter(Boolean);
     const collections = toArray(doc.collection).map((s) => s.toLowerCase().trim());
-    // Extract year BEFORE the safety check so the year gate can filter pre-2000 content
-    const yearRaw     = parseInt(String(doc.year ?? ""), 10) || null;
+    // Extract year + language BEFORE isItemSafe so all gates have the data they need
+    const yearRaw  = parseInt(String(doc.year ?? ""), 10) || null;
+    const rawLang  = firstStr(doc.language);
 
-    if (!isItemSafe(title, subjects, yearRaw)) continue;
-
-    const rawLang = firstStr(doc.language);
+    if (!isItemSafe(title, subjects, yearRaw, rawLang)) continue;
     const lang    = query.language ?? toLangIso(rawLang);
     const country = query.country  ?? toCountry(lang);
     const type    = resolveType(collections, subjects);

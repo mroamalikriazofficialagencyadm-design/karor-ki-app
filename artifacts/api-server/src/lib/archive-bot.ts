@@ -57,6 +57,13 @@ const INITIAL_PAGES_PER_QUERY = 4;
 const INITIAL_ROWS_PER_PAGE   = 500;
 
 /**
+ * Pilot limit: stop initial population after this many items are inserted.
+ * Set to 0 to disable and run a full population.
+ * Set to 20 for a controlled test run — confirm quality, then set to 0.
+ */
+const PILOT_LIMIT = 20;
+
+/**
  * First-time population: iterates every query in ARCHIVE_QUERIES, fetches
  * INITIAL_PAGES_PER_QUERY pages each, and inserts results into the DB
  * *immediately after each query* — so content appears in the app within
@@ -114,6 +121,12 @@ export async function runArchiveBotInitial(): Promise<void> {
     if (pageItems.length > 0) {
       const inserted = await insertBatch(pageItems);
       totalInserted += inserted;
+    }
+
+    // Pilot mode: stop after the cap is reached
+    if (PILOT_LIMIT > 0 && totalInserted >= PILOT_LIMIT) {
+      logger.info({ totalInserted, PILOT_LIMIT }, "ArchiveBot: PILOT_LIMIT reached — pausing initial population for quality check");
+      break;
     }
 
     // Log progress every 10 queries and on the final query
