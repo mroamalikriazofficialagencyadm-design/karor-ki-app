@@ -40,6 +40,7 @@ router.get("/media", async (req, res) => {
   const type     = typeof req.query["type"]     === "string" ? req.query["type"]     : null;
   const country  = typeof req.query["country"]  === "string" ? req.query["country"]  : null;
   const language = typeof req.query["language"] === "string" ? req.query["language"] : null;
+  const genre    = typeof req.query["genre"]    === "string" ? req.query["genre"]    : null;
   const q        = typeof req.query["q"]        === "string" ? req.query["q"]        : null;
   const page     = Math.max(1, parseInt(String(req.query["page"] ?? "1"), 10));
   const limit    = Math.min(parseInt(String(req.query["limit"] ?? "24"), 10), 100);
@@ -52,6 +53,7 @@ router.get("/media", async (req, res) => {
     if (type     && validTypes.includes(type)) conditions.push(eq(mediaLibrary.type,     type));
     if (country  && country.length === 2)      conditions.push(eq(mediaLibrary.country,  country.toUpperCase()));
     if (language && language.length >= 2)      conditions.push(eq(mediaLibrary.language, language.toLowerCase()));
+    if (genre)                                 conditions.push(ilike(mediaLibrary.genre,  `%${genre}%`));
     if (q)                                     conditions.push(ilike(mediaLibrary.title, `%${q}%`));
 
     const [items, [countRow]] = await Promise.all([

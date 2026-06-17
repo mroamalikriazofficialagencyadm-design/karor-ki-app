@@ -24,3 +24,4 @@ export * from "./malik";
 export * from "./media-library";
 export * from "./bot-config";
 export * from "./self-healing";
+export * from "./dmca";

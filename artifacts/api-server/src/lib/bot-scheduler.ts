@@ -18,6 +18,7 @@ import {
   runLiveBot,
   runAllBotsOnce,
 } from "./media-bot.js";
+import { runTmdbBot } from "./tmdb-bot.js";
 
 interface BotEntry {
   section:          string;
@@ -33,6 +34,7 @@ const BOTS: Record<string, BotEntry> = {
   drama: { section:"drama", intervalMs: 24 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   clip:  { section:"clip",  intervalMs:  6 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   live:  { section:"live",  intervalMs: 30 * 60 * 1000,       lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  tmdb:  { section:"tmdb",  intervalMs:  6 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
 };
 
 const RUNNERS: Record<string, () => Promise<void>> = {
@@ -40,6 +42,7 @@ const RUNNERS: Record<string, () => Promise<void>> = {
   drama: runDramaBot,
   clip:  runClipBot,
   live:  runLiveBot,
+  tmdb:  runTmdbBot,
 };
 
 function scheduleBot(key: string): void {
@@ -70,7 +73,7 @@ let started = false;
 export function startBotScheduler(): void {
   if (started) return;
   started = true;
-  logger.info("BotScheduler: starting — Movie(24h) Drama(24h) Clip(6h) Live(30m)");
+  logger.info("BotScheduler: starting — Movie(24h) Drama(24h) Clip(6h) Live(30m) TMDB(6h)");
 
   // Run all bots immediately on startup to populate DB
   void runAllBotsOnce().then(() => {
@@ -123,7 +126,7 @@ export interface BotStatus {
 
 export function getBotSchedulerStatus(): BotStatus[] {
   const labels: Record<string, string> = {
-    movie:"Every 24h", drama:"Every 24h", clip:"Every 6h", live:"Every 30m",
+    movie:"Every 24h", drama:"Every 24h", clip:"Every 6h", live:"Every 30m", tmdb:"Every 6h",
   };
   return Object.entries(BOTS).map(([key, b]) => ({
     section:      b.section,

@@ -15,6 +15,7 @@ import malikChatRouter     from "./malik-chat.js";
 import mediaRouter          from "./media.js";
 import botsRouter           from "./bots.js";
 import authRouter           from "./auth.js";
+import catalogRouter        from "./catalog.js";
 
 const router: IRouter = Router();
 
@@ -34,5 +35,6 @@ router.use(malikChatRouter);
 router.use(mediaRouter);
 router.use(botsRouter);
 router.use(authRouter);
+router.use(catalogRouter);
 
 export default router;

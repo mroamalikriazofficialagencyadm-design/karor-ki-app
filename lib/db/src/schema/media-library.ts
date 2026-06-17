@@ -3,7 +3,8 @@
  *
  * Types: "movie" | "drama" | "clip" | "live"
  * Supports 195 countries via ISO 3166-1 alpha-2 country codes.
- * addedBy: "admin" | "bot:movie" | "bot:drama" | "bot:clip" | "bot:live"
+ * addedBy: "admin" | "bot:movie" | "bot:drama" | "bot:clip" | "bot:live" | "bot:tmdb"
+ * source:  "pool" | "tmdb" | "admin"
  */
 import {
   pgTable, text, serial, integer, boolean, timestamp, varchar,
@@ -24,6 +25,12 @@ export const mediaLibrary = pgTable("media_library", {
   durationSecs: integer("duration_secs"),
   isActive:     boolean("is_active").default(true).notNull(),
   addedBy:      text("added_by").default("admin"),
+  // Extended fields for TMDB aggregator & multi-language catalog
+  genre:        text("genre"),              // comma-separated, e.g. "Action,Drama,Thriller"
+  tmdbId:       integer("tmdb_id"),         // TMDB movie/TV id
+  source:       text("source").default("pool"), // "pool" | "tmdb" | "admin"
+  rating:       text("rating"),             // e.g. "8.2"
+  posterPath:   text("poster_path"),        // TMDB poster path or full URL
   createdAt:    timestamp("created_at").defaultNow().notNull(),
   updatedAt:    timestamp("updated_at").defaultNow().notNull(),
 });

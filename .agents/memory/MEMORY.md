@@ -1,1 +1,3 @@
 - [Phone OTP architecture](phone-otp.md) — server-side WhatsApp→SMS fallback replaces Firebase; HMAC token signed with SESSION_SECRET
+- [Drizzle push TTY workaround](drizzle-push-tty.md) — drizzle-kit push always needs TTY; use executeSql() pre-registered code_execution callback for schema changes instead.
+- [TMDB bot gating](tmdb-bot-gating.md) — TMDB bot silently skips when TMDB_API_KEY absent; set the secret to activate 20-language content aggregation across movies + dramas.
