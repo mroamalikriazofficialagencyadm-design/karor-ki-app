@@ -2,78 +2,71 @@
  * ╔══════════════════════════════════════════════════════════════╗
  * ║  AUTH CONFIG — OTP Provider Switch                          ║
  * ║                                                              ║
- * ║  To switch SMS provider, set ONE env var:                   ║
- * ║    OTP_PROVIDER=twilio      ← Twilio Verify (default)       ║
- * ║    OTP_PROVIDER=vonage      ← Vonage / Nexmo                ║
- * ║    OTP_PROVIDER=firebase    ← Firebase Phone Auth           ║
- * ║    OTP_PROVIDER=console     ← Dev mode (logs code to stdout)║
+ * ║  To switch SMS provider, change ONE env var:                ║
+ * ║    OTP_PROVIDER=msg91    ← Msg91 (default, cheapest)        ║
+ * ║    OTP_PROVIDER=vonage   ← Vonage / Nexmo                   ║
+ * ║    OTP_PROVIDER=console  ← Dev mode (prints to server log)  ║
  * ║                                                              ║
- * ║  No code changes needed — just the env var + provider creds ║
+ * ║  No code changes ever needed — just swap OTP_PROVIDER       ║
  * ╚══════════════════════════════════════════════════════════════╝
+ *
+ * Provider comparison (per SMS):
+ *   Msg91   ~$0.004–0.006  Pakistan/India/ME — fastest in region
+ *   Vonage  ~$0.007–0.012  global coverage
+ *   Console $0             development only, prints code to stdout
  */
 
-export type OtpProviderName = "twilio" | "vonage" | "firebase" | "console";
+export type OtpProviderName = "msg91" | "vonage" | "console";
 
 export const AUTH_CONFIG = {
   /**
    * Active OTP provider.
-   * Change via OTP_PROVIDER env var — no code changes needed.
+   * Set OTP_PROVIDER in Replit Secrets to switch — no code changes needed.
    */
-  otpProvider: (process.env["OTP_PROVIDER"] ?? "twilio") as OtpProviderName,
+  otpProvider: (process.env["OTP_PROVIDER"] ?? "msg91") as OtpProviderName,
 
   otp: {
-    /** Code validity window (seconds). 300 = 5 minutes. */
-    ttlSeconds: 300,
+    /** Code validity window. Msg91 also enforces this server-side. */
+    ttlSeconds:  5 * 60,   // 5 minutes
 
-    /** Max failed verify attempts before the code is invalidated. */
+    /** Max wrong attempts before code is invalidated (enforced locally). */
     maxAttempts: 3,
 
-    /** Rate limit: at most 1 OTP request per phone per window. */
     rateLimit: {
+      /** How long to lock a phone number after one send request (seconds). */
       windowSeconds: 60,
       maxPerWindow:  1,
     },
   },
 
   /**
-   * Provider credential keys — read from Replit Secrets.
+   * ── Msg91 (primary) ───────────────────────────────────────────
+   * Sign up free at https://msg91.com
+   * Required secrets in Replit:
+   *   MSG91_AUTH_KEY      — Dashboard → API Keys → Copy Auth Key
+   *   MSG91_TEMPLATE_ID   — SMS → OTP → Templates → Create → copy Template ID
    *
-   * TWILIO:
-   *   TWILIO_ACCOUNT_SID         (ACxxxxxx...)
-   *   TWILIO_AUTH_TOKEN
-   *   TWILIO_VERIFY_SERVICE_SID  (VAxxxxxx...) ← create at console.twilio.com/verify
-   *
-   * VONAGE (future):
+   * ── Vonage (alternative) ──────────────────────────────────────
+   * https://dashboard.nexmo.com → API Keys
    *   VONAGE_API_KEY
    *   VONAGE_API_SECRET
    *
-   * FIREBASE (future):
-   *   FIREBASE_PROJECT_ID
-   *   FIREBASE_WEB_API_KEY
-   *
-   * CONSOLE (dev only — no credentials needed, prints code to server log):
-   *   (no credentials needed)
+   * ── Console (no credentials) ──────────────────────────────────
+   * Zero config — prints OTP to server stdout for local testing.
    */
   providers: {
-    twilio: {
-      accountSid: process.env["TWILIO_ACCOUNT_SID"] ?? "",
-      authToken:  process.env["TWILIO_AUTH_TOKEN"]  ?? "",
-      verifySid:  process.env["TWILIO_VERIFY_SERVICE_SID"] ?? "",
+    msg91: {
+      authKey:    process.env["MSG91_AUTH_KEY"]    ?? "",
+      templateId: process.env["MSG91_TEMPLATE_ID"] ?? "",
     },
     vonage: {
       apiKey:    process.env["VONAGE_API_KEY"]    ?? "",
       apiSecret: process.env["VONAGE_API_SECRET"] ?? "",
     },
-    firebase: {
-      projectId:  process.env["FIREBASE_PROJECT_ID"]  ?? "",
-      webApiKey:  process.env["FIREBASE_WEB_API_KEY"] ?? "",
-    },
   },
 
-  /** App-level session JWT signed with SESSION_SECRET. */
   session: {
-    secret:        process.env["SESSION_SECRET"] ?? "dev-secret-change-me",
-    ttlSeconds:    60 * 60 * 24 * 30, // 30 days
-    cookieName:    "app_session",
+    secret:     process.env["SESSION_SECRET"] ?? "dev-secret-change-me",
+    ttlSeconds: 60 * 60 * 24 * 30,  // 30-day sessions
   },
 } as const;

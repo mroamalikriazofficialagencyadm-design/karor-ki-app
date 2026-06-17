@@ -54,7 +54,7 @@ const otpSendLimiter = rateLimit({
 
 /* ── POST /api/otp/send ──────────────────────────────────────────────────────*/
 
-router.post("/api/otp/send", otpSendLimiter, async (req: Request, res: Response) => {
+router.post("/otp/send", otpSendLimiter, async (req: Request, res: Response) => {
   const { phone } = req.body as { phone?: string };
 
   if (!phone || !isValidE164(phone)) {
@@ -96,7 +96,7 @@ router.post("/api/otp/send", otpSendLimiter, async (req: Request, res: Response)
 
 /* ── POST /api/otp/verify ────────────────────────────────────────────────────*/
 
-router.post("/api/otp/verify", async (req: Request, res: Response) => {
+router.post("/otp/verify", async (req: Request, res: Response) => {
   const { phone, code } = req.body as { phone?: string; code?: string };
 
   if (!phone || !isValidE164(phone)) {
@@ -142,12 +142,12 @@ router.post("/api/otp/verify", async (req: Request, res: Response) => {
 
 /* ── GET /api/otp/status ─────────────────────────────────────────────────────*/
 
-router.get("/api/otp/status", (_req: Request, res: Response) => {
-  const cfg = AUTH_CONFIG.providers.twilio;
+router.get("/otp/status", (_req: Request, res: Response) => {
+  const { authKey, templateId } = AUTH_CONFIG.providers.msg91;
   res.json({
     provider:    AUTH_CONFIG.otpProvider,
     configured: {
-      twilio: Boolean(cfg.accountSid && cfg.authToken && cfg.verifySid),
+      msg91: Boolean(authKey && templateId),
     },
     otp: {
       ttlSeconds:  AUTH_CONFIG.otp.ttlSeconds,
