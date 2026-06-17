@@ -73,17 +73,20 @@ const BASE = import.meta.env["BASE_URL"] ?? "/";
 const API  = `${BASE.replace(/\/$/, "")}/api`;
 
 async function upsertVerifiedProfile(opts: {
-  id:       string;
-  provider: "email" | "phone" | "google" | "facebook" | "apple";
+  provider:   "email" | "phone" | "google" | "facebook" | "apple";
   identifier?: string;
+  token:       string;   // Supabase access token OR Firebase ID token
 }): Promise<void> {
   try {
     await fetch(`${API}/auth/mark-verified`, {
       method:  "POST",
-      headers: { "Content-Type": "application/json" },
-      body:    JSON.stringify({ uid: opts.id, provider: opts.provider, identifier: opts.identifier }),
+      headers: {
+        "Content-Type":  "application/json",
+        "Authorization": `Bearer ${opts.token}`,   // server validates & extracts UID
+      },
+      body: JSON.stringify({ provider: opts.provider, identifier: opts.identifier }),
     });
-  } catch { /* silent — verification badge is best-effort */ }
+  } catch { /* silent — badge is best-effort; server-side error won't break the UX */ }
 }
 
 async function fetchIsVerified(uid: string): Promise<boolean> {
@@ -169,11 +172,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     // ── Mark verified immediately ──────────────────────────────────────────
     const uid = data.user?.id;
-    if (uid) {
+    if (uid && data.session?.access_token) {
       // 1. Update Supabase auth user_metadata (available in session instantly)
       await supabase.auth.updateUser({ data: { is_verified: true } });
-      // 2. Upsert persistent profile row
-      await upsertVerifiedProfile({ id: uid, provider: "email", identifier: email });
+      // 2. Persist to profiles table — server validates the real JWT, extracts UID
+      await upsertVerifiedProfile({
+        provider:   "email",
+        identifier: email,
+        token:      data.session.access_token,
+      });
       setIsVerified(true);
     }
     return {};
@@ -208,13 +215,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const credential = await confirmationRef.current.confirm(code);
       confirmationRef.current = null;
 
-      // ── Mark verified immediately ────────────────────────────────────────
+      // ── Mark verified immediately — send Firebase ID token to server ────
       const fbUser = credential.user;
       firebaseUidRef.current = fbUser.uid;
+      const idToken = await fbUser.getIdToken();
       await upsertVerifiedProfile({
-        id:         fbUser.uid,
         provider:   "phone",
         identifier: fbUser.phoneNumber ?? undefined,
+        token:      idToken,
       });
       setIsVerified(true);
       return {};
