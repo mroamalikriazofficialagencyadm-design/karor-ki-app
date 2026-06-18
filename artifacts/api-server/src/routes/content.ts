@@ -24,7 +24,7 @@ router.get("/content/channels", async (req, res) => {
   const category = typeof req.query.category === "string" ? req.query.category : null;
   const country  = typeof req.query.country  === "string" ? req.query.country  : null;
   const q        = typeof req.query.q        === "string" ? req.query.q.trim() : null;
-  const limit    = Math.min(parseInt(String(req.query.limit ?? "50"), 10), 200);
+  const limit    = Math.min(parseInt(String(req.query.limit ?? "50"), 10), 500);
 
   try {
     const channels = await db
@@ -38,7 +38,10 @@ router.get("/content/channels", async (req, res) => {
           ...(q        ? [ilike(contentChannels.name, `%${q}%`)]                   : []),
         ),
       )
-      .orderBy(contentChannels.latencyMs)
+      .orderBy(
+        sql`last_healthy DESC NULLS LAST`,
+        sql`latency_ms ASC NULLS LAST`,
+      )
       .limit(limit);
 
     const categories = [...new Set(channels.map((c) => c.category))];

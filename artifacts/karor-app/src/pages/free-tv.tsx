@@ -160,22 +160,34 @@ function searchToCountryCode(q: string): string | null {
 // ── Category metadata ─────────────────────────────────────────────────────────
 
 const CATEGORY_META: Record<string, { emoji: string; label: string }> = {
-  news:         { emoji: "📰", label: "News" },
-  kids:         { emoji: "🧸", label: "Kids" },
-  documentary:  { emoji: "🎬", label: "Docs" },
-  education:    { emoji: "📚", label: "Education" },
-  religious:    { emoji: "🕌", label: "Religious" },
-  weather:      { emoji: "🌤️", label: "Weather" },
-  science:      { emoji: "🔬", label: "Science" },
-  nature:       { emoji: "🌿", label: "Nature" },
-  family:       { emoji: "👨‍👩‍👧", label: "Family" },
-  animation:    { emoji: "🎨", label: "Animation" },
-  cooking:      { emoji: "🍳", label: "Cooking" },
-  health:       { emoji: "💊", label: "Health" },
-  travel:       { emoji: "✈️", label: "Travel" },
-  business:     { emoji: "💼", label: "Business" },
-  general:      { emoji: "📺", label: "General" },
-  culture:      { emoji: "🎭", label: "Culture" },
+  news:          { emoji: "📰", label: "News" },
+  kids:          { emoji: "🧸", label: "Kids" },
+  documentary:   { emoji: "🎬", label: "Docs" },
+  education:     { emoji: "📚", label: "Education" },
+  religious:     { emoji: "🕌", label: "Religious" },
+  weather:       { emoji: "🌤️", label: "Weather" },
+  science:       { emoji: "🔬", label: "Science" },
+  nature:        { emoji: "🌿", label: "Nature" },
+  family:        { emoji: "👨‍👩‍👧", label: "Family" },
+  animation:     { emoji: "🎨", label: "Animation" },
+  cooking:       { emoji: "🍳", label: "Cooking" },
+  health:        { emoji: "💊", label: "Health" },
+  travel:        { emoji: "✈️", label: "Travel" },
+  business:      { emoji: "💼", label: "Business" },
+  general:       { emoji: "📺", label: "General" },
+  culture:       { emoji: "🎭", label: "Culture" },
+  entertainment: { emoji: "🎪", label: "Entertainment" },
+  music:         { emoji: "🎵", label: "Music" },
+  sports:        { emoji: "⚽", label: "Sports" },
+  movies:        { emoji: "🍿", label: "Movies" },
+  lifestyle:     { emoji: "💅", label: "Lifestyle" },
+  comedy:        { emoji: "😂", label: "Comedy" },
+  classic:       { emoji: "📻", label: "Classic" },
+  gaming:        { emoji: "🎮", label: "Gaming" },
+  tech:          { emoji: "💻", label: "Tech" },
+  auto:          { emoji: "🚗", label: "Auto" },
+  military:      { emoji: "🎖️", label: "Military" },
+  outdoor:       { emoji: "🏕️", label: "Outdoor" },
 };
 
 function catMeta(cat: string) {
@@ -425,7 +437,7 @@ export default function FreeTvPage() {
       const cou = opts?.country  !== undefined ? opts.country : activeCountry;
       const q   = opts?.q        !== undefined ? opts.q       : "";
 
-      const params = new URLSearchParams({ limit: "200" });
+      const params = new URLSearchParams({ limit: "300" });
       if (cat && cat !== "all")  params.set("category", cat);
       if (cou)                   params.set("country",  cou.toUpperCase());
       if (q)                     params.set("q",        q);
@@ -583,10 +595,20 @@ export default function FreeTvPage() {
         )}
       </div>
 
-      {/* ── Country quick-filter chips (dynamic from API) ────────────────────── */}
+      {/* ── Country quick-filter chips (regional countries pinned first) ────────── */}
       {countryList.length > 0 && (
         <div className="flex gap-2 overflow-x-auto pb-2 mb-3 scrollbar-none">
-          {countryList.map(({ code, count }) => {
+          {[
+            // Pin key regional countries first so South Asian / Arab users see them immediately
+            ...["PK", "IN", "SA", "AE", "TR", "BD", "ID", "NG", "EG", "IR"].map((pin) => {
+              const entry = countryList.find((c) => c.code.toUpperCase() === pin);
+              return entry ? { code: pin, count: entry.count, pinned: true } : null;
+            }).filter(Boolean) as { code: string; count: number; pinned: boolean }[],
+            // Remaining countries by channel count
+            ...countryList
+              .filter((c) => !["PK","IN","SA","AE","TR","BD","ID","NG","EG","IR"].includes(c.code.toUpperCase()))
+              .map((c) => ({ ...c, pinned: false })),
+          ].map(({ code, count, pinned }) => {
             const upper  = code.toUpperCase();
             const active = activeCountry.toUpperCase() === upper;
             const flag   = isoFlag(upper);
@@ -600,7 +622,9 @@ export default function FreeTvPage() {
                   "flex-shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap border",
                   active
                     ? "border-primary/50 text-black"
-                    : "border-white/10 text-white/50 bg-white/4 hover:bg-white/8 hover:text-white",
+                    : pinned
+                      ? "border-primary/20 text-white/70 bg-primary/8 hover:bg-primary/15 hover:text-white"
+                      : "border-white/10 text-white/50 bg-white/4 hover:bg-white/8 hover:text-white",
                 )}
                 style={active ? { background: "linear-gradient(135deg, #D4AF37, #FFD700)" } : {}}
               >
