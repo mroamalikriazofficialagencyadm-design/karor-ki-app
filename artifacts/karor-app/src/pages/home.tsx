@@ -27,6 +27,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { useLocation } from "wouter";
 import { ReportVideoModal } from "@/components/video/ReportVideoModal";
+import { LiveSportsStrip } from "@/components/sports/LiveSportsStrip";
 
 // ── URL helpers ───────────────────────────────────────────────────────────────
 function youtubeId(url: string): string | null {
@@ -509,6 +510,9 @@ export default function Home() {
           </h2>
           <span className="ml-auto text-[11px] text-white/30 font-medium tracking-wide">STREAMING NOW</span>
         </div>
+
+        {/* ── Live Sports Intelligence Strip ─────────────────────────────── */}
+        <LiveSportsStrip />
 
         {/* ── Scrollable filter pills (Explore · New · Popular · Dramas · Movies · Reels) ── */}
         <div className="flex gap-2 overflow-x-auto pb-3 mb-6 scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">

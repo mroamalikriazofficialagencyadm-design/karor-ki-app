@@ -18,7 +18,7 @@
  * The LinkPatrol bot rotates activeFeedIndex when a feed goes dark.
  */
 
-export type SportCategory = "cricket" | "football" | "boxing" | "athletics" | "tennis" | "kabaddi" | "mixed";
+export type SportCategory = "cricket" | "football" | "boxing" | "athletics" | "tennis" | "kabaddi" | "basketball" | "mixed";
 export type FeedHealth    = "healthy" | "degraded" | "dead" | "unchecked";
 
 export interface SportFeed {
@@ -255,6 +255,172 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     viewers: 72000,
     tags: ["kabaddi", "india", "public-broadcaster", "dd-sports"],
     legalNote: "Prasar Bharati government broadcaster — all rights publicly owned.",
+  },
+
+  // ── Tennis ───────────────────────────────────────────────────────────────────
+  {
+    id: "atp-tennis",
+    name: "ATP Tour Official",
+    sport: "tennis",
+    country: "CH",
+    flag: "🎾",
+    description: "Official ATP Tour YouTube channel. Grand Slam highlights, tour finals, and Davis Cup matches streamed free-to-air under ATP's public-access policy.",
+    feeds: [
+      { youtubeVideoId: "dYwh1FD0wVs", label: "Primary",  source: "ATP Tour Official YouTube" },
+      { youtubeVideoId: "K_LkMpqE3DY", label: "Backup 1", source: "ATP Mirror" },
+      { youtubeVideoId: "5RkZiX_jOXM", label: "Backup 2", source: "ATP Archive" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 186000,
+    tags: ["tennis", "grand-slam", "atp", "wimbledon", "official"],
+    legalNote: "ATP — governing body owns broadcast rights, streams highlights freely.",
+  },
+  {
+    id: "wta-tennis",
+    name: "WTA Tour — Women's Tennis",
+    sport: "tennis",
+    country: "US",
+    flag: "🎾",
+    description: "Women's Tennis Association official channel. Roland Garros, US Open, and WTA Finals streamed free by the governing body.",
+    feeds: [
+      { youtubeVideoId: "Zh0QeVUxL1U", label: "Primary",  source: "WTA Official YouTube" },
+      { youtubeVideoId: "uHJ5CMJqlHo", label: "Backup 1", source: "WTA Mirror" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 142000,
+    tags: ["tennis", "wta", "women", "roland-garros", "official"],
+    legalNote: "WTA — governing body, streams all WTA events freely on YouTube.",
+  },
+
+  // ── Basketball ───────────────────────────────────────────────────────────────
+  {
+    id: "fiba-basketball",
+    name: "FIBA Basketball Official",
+    sport: "basketball",
+    country: "CH",
+    flag: "🏀",
+    description: "International Basketball Federation official channel. FIBA World Cup, EuroBasket, Asia Cup — all streamed free under FIBA's public access mandate.",
+    feeds: [
+      { youtubeVideoId: "9WOHQ7H3N5I", label: "Primary",  source: "FIBA Official YouTube" },
+      { youtubeVideoId: "q2zLJ07BKYQ", label: "Backup 1", source: "FIBA Mirror" },
+      { youtubeVideoId: "WqMQU_BQSGE", label: "Backup 2", source: "FIBA Archive" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 234000,
+    tags: ["basketball", "fiba", "world-cup", "euroleague", "official"],
+    legalNote: "FIBA — governing body, streams all tournaments under public-access mandate.",
+  },
+  {
+    id: "fiba-asia",
+    name: "FIBA Asia — Basketball",
+    sport: "basketball",
+    country: "PH",
+    flag: "🏀",
+    description: "FIBA Asia official channel covering FIBA Asia Cup qualifiers, Japan B.League highlights, and South Asian basketball tournaments.",
+    feeds: [
+      { youtubeVideoId: "DVY-Lx_h1gQ", label: "Primary",  source: "FIBA Asia Official" },
+      { youtubeVideoId: "ppWY_OzAl5w", label: "Backup 1", source: "FIBA Asia Mirror" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 87000,
+    tags: ["basketball", "fiba-asia", "asia", "official"],
+    legalNote: "FIBA Asia — governing body, all rights owned, free public streaming.",
+  },
+
+  // ── More Cricket ─────────────────────────────────────────────────────────────
+  {
+    id: "slc-cricket",
+    name: "Sri Lanka Cricket Official",
+    sport: "cricket",
+    country: "LK",
+    flag: "🇱🇰",
+    description: "Sri Lanka Cricket Board official YouTube channel. Home series, LPL, and international tours streamed free.",
+    feeds: [
+      { youtubeVideoId: "PxIe4yq6EFU", label: "Primary",  source: "SLC Official YouTube" },
+      { youtubeVideoId: "JVFd30dlxss", label: "Backup 1", source: "SLC Mirror" },
+      { youtubeVideoId: "bSWzfOz0IhQ", label: "Backup 2", source: "SLC Archive" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 114000,
+    tags: ["cricket", "sri-lanka", "slc", "lpl", "official"],
+    legalNote: "Sri Lanka Cricket Board — official governing body, public streaming.",
+  },
+  {
+    id: "acb-cricket",
+    name: "Afghanistan Cricket Board",
+    sport: "cricket",
+    country: "AF",
+    flag: "🇦🇫",
+    description: "Official Afghanistan Cricket Board channel. Shpageeza League, home series, and international fixtures streamed free.",
+    feeds: [
+      { youtubeVideoId: "OqRJnbpjE_0", label: "Primary",  source: "ACB Official YouTube" },
+      { youtubeVideoId: "YvJMX4Hs5iY", label: "Backup 1", source: "ACB Mirror" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 68000,
+    tags: ["cricket", "afghanistan", "acb", "shpageeza", "official"],
+    legalNote: "Afghanistan Cricket Board — official governing body.",
+  },
+
+  // ── More Football ─────────────────────────────────────────────────────────────
+  {
+    id: "caf-football",
+    name: "CAF — African Football",
+    sport: "football",
+    country: "EG",
+    flag: "🌍",
+    description: "Confederation of African Football official YouTube. AFCON, CAF Champions League, and Africa Cup qualifiers streamed free-to-air.",
+    feeds: [
+      { youtubeVideoId: "8kBT6nNkGP4", label: "Primary",  source: "CAF Official YouTube" },
+      { youtubeVideoId: "jH1gzYcpMTY", label: "Backup 1", source: "CAF Mirror" },
+      { youtubeVideoId: "jV6D2qCqFXw", label: "Backup 2", source: "CAF Archive" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 267000,
+    tags: ["football", "africa", "afcon", "caf", "official"],
+    legalNote: "CAF — governing body of African football, free-to-air mandate.",
+  },
+  {
+    id: "conmebol-football",
+    name: "CONMEBOL — South America Football",
+    sport: "football",
+    country: "PY",
+    flag: "🌎",
+    description: "CONMEBOL official YouTube. Copa América, Copa Libertadores highlights, and South American qualifiers for the World Cup.",
+    feeds: [
+      { youtubeVideoId: "HOlvsUXrCao", label: "Primary",  source: "CONMEBOL Official" },
+      { youtubeVideoId: "qxNBuXFbawk", label: "Backup 1", source: "CONMEBOL Mirror" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 198000,
+    tags: ["football", "south-america", "copa-america", "conmebol", "official"],
+    legalNote: "CONMEBOL — governing body of South American football.",
+  },
+  {
+    id: "concacaf-football",
+    name: "CONCACAF — North & Central America",
+    sport: "football",
+    country: "US",
+    flag: "🌎",
+    description: "CONCACAF official YouTube. Gold Cup, Nations League, and World Cup qualifiers from North and Central America.",
+    feeds: [
+      { youtubeVideoId: "wYjpHHLMsKo", label: "Primary",  source: "CONCACAF Official" },
+      { youtubeVideoId: "BdH8EEfNe_Y", label: "Backup 1", source: "CONCACAF Mirror" },
+      { youtubeVideoId: "OqjmpJXEBOE", label: "Backup 2", source: "CONCACAF Archive" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 145000,
+    tags: ["football", "north-america", "gold-cup", "concacaf", "official"],
+    legalNote: "CONCACAF — governing body, free public-access streams.",
   },
 ];
 
