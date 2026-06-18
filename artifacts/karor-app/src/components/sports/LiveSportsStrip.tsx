@@ -251,28 +251,19 @@ function SportsPlayer({
   }, [advanceFeed, clearAutoTimeout]);
 
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.fullscreenElement) onClose(); };
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (isFullscreen) setIsFullscreen(false);
+        else onClose();
+      }
+    };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [onClose]);
+  }, [onClose, isFullscreen]);
 
-  // ── Fullscreen ──────────────────────────────────────────────────────────────
-  useEffect(() => {
-    const onFsChange = () => setIsFullscreen(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", onFsChange);
-    document.addEventListener("webkitfullscreenchange", onFsChange);
-    return () => {
-      document.removeEventListener("fullscreenchange", onFsChange);
-      document.removeEventListener("webkitfullscreenchange", onFsChange);
-    };
-  }, []);
-
+  // ── CSS-based fullscreen (works on all browsers incl. mobile) ────────────────
   const toggleFullscreen = useCallback(() => {
-    if (!document.fullscreenElement) {
-      playerRef.current?.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
-    } else {
-      document.exitFullscreen().catch(() => {});
-    }
+    setIsFullscreen(f => !f);
   }, []);
 
   // ── HLS player — fires when the active feed has an HLS stream URL ────────────
@@ -364,8 +355,11 @@ function SportsPlayer({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 backdrop-blur-sm p-3 sm:p-6"
-      onClick={onClose}
+      className={cn(
+        "fixed inset-0 z-50 bg-black/95 backdrop-blur-sm flex",
+        isFullscreen ? "items-stretch p-0" : "items-center justify-center p-3 sm:p-6"
+      )}
+      onClick={isFullscreen ? () => setIsFullscreen(false) : onClose}
     >
       <motion.div
         ref={playerRef}
