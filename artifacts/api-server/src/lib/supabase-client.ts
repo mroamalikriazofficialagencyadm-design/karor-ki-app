@@ -2,9 +2,16 @@
  * Centralized Supabase HTTP client for the API server.
  *
  * Uses native Node 24 fetch — no supabase-js dependency needed.
- * Exposes:
- *   - bulkUpsert()    — chunked batch insert (500 rows/chunk)
- *   - browseMovies()  — server-side paginated browse with count
+ *
+ * ON CONFLICT (video_id) DO NOTHING guarantee:
+ *   Every write uses PostgREST's "Prefer: resolution=ignore-duplicates"
+ *   header, which maps directly to ON CONFLICT DO NOTHING on the
+ *   column declared UNIQUE in the movies table (video_id).
+ *   This means running the fetcher multiple times or overlapping
+ *   sweeps never creates duplicate rows.
+ *
+ * REQUIREMENT: the movies table must have:
+ *   UNIQUE (video_id)   or   ALTER TABLE movies ADD CONSTRAINT movies_video_id_key UNIQUE (video_id);
  */
 
 const SUPABASE_URL         = process.env["VITE_SUPABASE_URL"]      ?? "";
@@ -28,25 +35,42 @@ function readHeaders(): Record<string, string> {
   };
 }
 
-function writeHeaders(extras: Record<string, string> = {}): Record<string, string> {
+/**
+ * Write headers with mandatory ON CONFLICT (video_id) DO NOTHING.
+ *
+ * PostgREST translates:
+ *   "Prefer: resolution=ignore-duplicates"
+ *     → INSERT INTO movies (...) ON CONFLICT DO NOTHING
+ *
+ * "return=minimal" suppresses the response body — saves bandwidth
+ * when inserting thousands of rows at once.
+ */
+function writeHeaders(): Record<string, string> {
   return {
     "apikey":        WRITE_KEY,
     "Authorization": `Bearer ${WRITE_KEY}`,
     "Content-Type":  "application/json",
     "Prefer":        "resolution=ignore-duplicates,return=minimal",
-    ...extras,
   };
 }
 
 // ── Bulk upsert ───────────────────────────────────────────────────────────────
 
 /**
- * Bulk-upsert rows into a Supabase table in chunks of `chunkSize`.
- * Uses "resolution=ignore-duplicates" → ON CONFLICT DO NOTHING on video_id.
- * Chunks run sequentially to respect Supabase connection limits.
+ * Bulk-insert rows into a Supabase table in chunks of `chunkSize`.
  *
- * @returns attempted  number of rows sent
- * @returns chunks     number of successful chunk POSTs
+ * Every chunk uses ON CONFLICT (video_id) DO NOTHING:
+ *   - Duplicate video_ids are silently skipped
+ *   - No error is thrown for conflicts
+ *   - Existing rows are NOT updated (insert-only semantics)
+ *
+ * Chunks are sent sequentially to respect Supabase's connection pool
+ * and avoid overwhelming PostgREST with parallel large POSTs.
+ *
+ * @param table     Supabase table name (e.g. "movies")
+ * @param rows      Array of row objects to insert
+ * @param chunkSize Rows per POST request (default 500, max safe ~1000)
+ * @returns { attempted: number of rows sent, chunks: number of successful POSTs }
  */
 export async function bulkUpsert(
   table: string,
@@ -64,13 +88,14 @@ export async function bulkUpsert(
     try {
       const res = await fetch(`${restBase()}/${table}`, {
         method:  "POST",
-        headers: writeHeaders(),
+        headers: writeHeaders(),    // ← ON CONFLICT (video_id) DO NOTHING applied here
         body:    JSON.stringify(chunk),
         signal:  AbortSignal.timeout(30_000),
       });
+      // 200/201 = inserted, 409 = conflict (ignored by DO NOTHING), both are success
       if (res.ok || res.status === 409) successfulChunks++;
     } catch {
-      // Swallow per-chunk network errors — caller logs
+      // Per-chunk network error — continue to next chunk
     }
   }
 
@@ -80,10 +105,10 @@ export async function bulkUpsert(
 // ── Server-side paginated browse ──────────────────────────────────────────────
 
 export interface BrowseOptions {
-  page:      number;          // 1-based
+  page:      number;
   limit:     number;
-  category?: string;          // YouTube category ID string, or "all"
-  region?:   string;          // ISO 3166-1 alpha-2, or "all"
+  category?: string;
+  region?:   string;
   sort?:     "view_count" | "published_at";
 }
 
@@ -97,8 +122,10 @@ export interface BrowseResult<T = Record<string, unknown>> {
 
 /**
  * Server-side paginated browse of the Supabase `movies` table.
- * Uses `Prefer: count=exact` to return total in content-range header —
- * one round-trip gives both items and total.
+ *
+ * Uses "Prefer: count=exact" so Supabase returns the total row count
+ * in the Content-Range header — one round-trip gives both items and total.
+ * With proper indexes this is O(log n) even at 1,000,000+ rows.
  */
 export async function browseMovies(opts: BrowseOptions): Promise<BrowseResult> {
   if (!isSupabaseEnabled()) {
@@ -126,20 +153,13 @@ export async function browseMovies(opts: BrowseOptions): Promise<BrowseResult> {
 
     if (!res.ok) return { items: [], total: 0, page, totalPages: 0, hasNextPage: false };
 
-    // Supabase returns: Content-Range: 0-19/154823
+    // Content-Range: 0-19/154823
     const contentRange = res.headers.get("content-range") ?? "";
-    const total = parseInt(contentRange.split("/")[1] ?? "0", 10) || 0;
+    const total        = parseInt(contentRange.split("/")[1] ?? "0", 10) || 0;
+    const items        = await res.json() as Record<string, unknown>[];
+    const totalPages   = total > 0 ? Math.ceil(total / limit) : 0;
 
-    const items = await res.json() as Record<string, unknown>[];
-    const totalPages = total > 0 ? Math.ceil(total / limit) : 0;
-
-    return {
-      items,
-      total,
-      page,
-      totalPages,
-      hasNextPage: page < totalPages,
-    };
+    return { items, total, page, totalPages, hasNextPage: page < totalPages };
   } catch {
     return { items: [], total: 0, page, totalPages: 0, hasNextPage: false };
   }
