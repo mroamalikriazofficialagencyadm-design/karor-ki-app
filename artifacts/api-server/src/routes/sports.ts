@@ -26,6 +26,10 @@ import {
   getLiveMatches,
   getDiscoveryStats,
 } from "../lib/sports-discovery.js";
+import {
+  getScannerStatus,
+  getScannerLog,
+} from "../lib/sports-scanner.js";
 
 const router = Router();
 
@@ -125,6 +129,17 @@ router.get("/sports/patrol/report", (_req, res) => {
 router.post("/sports/patrol/force", async (_req, res) => {
   await forcePatrol();
   res.json({ ok: true, stats: getPatrolStats() });
+});
+
+// ── GET /api/sports/scanner/status ───────────────────────────────────────────
+router.get("/sports/scanner/status", (_req, res) => {
+  res.json(getScannerStatus());
+});
+
+// ── GET /api/sports/scanner/log ──────────────────────────────────────────────
+router.get("/sports/scanner/log", (req, res) => {
+  const limit = Math.min(Number(req.query["limit"] ?? 100), 500);
+  res.json({ events: getScannerLog().slice(0, limit), total: getScannerLog().length });
 });
 
 export default router;

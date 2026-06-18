@@ -6,8 +6,9 @@ import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
 import { startPatrolBot }    from "./lib/moderation.js";
-import { startLinkPatrol }   from "./lib/link-patrol.js";
-import { startDiscoveryBot } from "./lib/sports-discovery.js";
+import { startLinkPatrol }    from "./lib/link-patrol.js";
+import { startDiscoveryBot }  from "./lib/sports-discovery.js";
+import { startSportsScanner } from "./lib/sports-scanner.js";
 import { cdnHeaders }        from "./middleware/cdn-headers.js";
 import { startContentRobot }        from "./lib/content-robot.js";
 import { startBotScheduler }        from "./lib/bot-scheduler.js";
@@ -103,6 +104,9 @@ startPatrolBot();
 // Start the 24/7 self-healing link patrol + sports discovery bots
 startLinkPatrol();
 startDiscoveryBot();
+
+// Start the Multi-Bot Sports Scanner (4 parallel crawler bots, 30 s cycle)
+startSportsScanner();
 
 // Start the autonomous content management robot
 // (fetches IPTV channels + Archive.org movies, validates all links every 30min)

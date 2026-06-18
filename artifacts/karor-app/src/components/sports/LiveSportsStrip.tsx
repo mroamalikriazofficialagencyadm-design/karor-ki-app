@@ -396,7 +396,7 @@ export function LiveSportsStrip() {
 
   useEffect(() => {
     fetchMatches();
-    const t = setInterval(fetchMatches, 30_000); // refresh every 30 s
+    const t = setInterval(fetchMatches, 15_000); // refresh every 15 s (aggressive mode)
     return () => clearInterval(t);
   }, [fetchMatches]);
 
