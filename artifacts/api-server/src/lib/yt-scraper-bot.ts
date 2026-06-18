@@ -238,6 +238,35 @@ function inferCountry(channel: string): string {
   return "PK";
 }
 
+// ── Promo / short-content title keywords (checked per "|"-segment) ────────────
+const BLOCKED_SEGMENTS = [
+  "promo", "teaser", "ost", "trailer", "making of", "behind the scene",
+  "review", "reaction", "interview", "press conference", "bts",
+  "highlight", "song", "music video", "mv",
+];
+
+/** Parse a YouTube duration string ("1:23:45" or "43:21" or "2:03") to seconds. */
+function parseDurationSecs(text: string | undefined): number | null {
+  if (!text) return null;
+  const parts = text.trim().split(":").map(Number);
+  if (parts.some(isNaN)) return null;
+  if (parts.length === 3) return parts[0]! * 3600 + parts[1]! * 60 + parts[2]!;
+  if (parts.length === 2) return parts[0]! * 60 + parts[1]!;
+  if (parts.length === 1) return parts[0]!;
+  return null;
+}
+
+/** True if the title contains a blocked keyword in ANY "|"-delimited segment. */
+function hasBlockedSegment(title: string): boolean {
+  const segments = title.toLowerCase().split("|").map(s => s.trim());
+  return segments.some(seg =>
+    BLOCKED_SEGMENTS.some(kw => seg === kw || seg.startsWith(kw + " ") || seg.endsWith(" " + kw) || seg.includes(" " + kw + " "))
+  );
+}
+
+// Minimum duration for a video to be indexed as an Episode/Drama (15 minutes)
+const MIN_EPISODE_SECS = 900;
+
 // ── YouTube page scraper (no API key) ─────────────────────────────────────────
 interface ScrapedVideo {
   videoId:       string;
@@ -250,6 +279,7 @@ interface ScrapedVideo {
   seriesId:      string | null;
   episodeNumber: number | null;
   seasonNumber:  number | null;
+  durationSecs:  number | null;
 }
 
 async function scrapeQuery(query: string): Promise<ScrapedVideo[]> {
@@ -301,12 +331,23 @@ async function scrapeQuery(query: string): Promise<ScrapedVideo[]> {
 
       if (!looksLikeContent) continue;
 
-      if (
-        titleLow.includes(" trailer") || titleLow.includes(" teaser") ||
-        titleLow.includes("review") || titleLow.includes("reaction") ||
-        titleLow.includes("behind the scene") || titleLow.includes("ost ") ||
-        titleLow.includes("promo") || titleLow.includes("making of")
-      ) continue;
+      // ── Segment-aware title guard (catches "| Promo |", "| OST |", etc.) ──
+      if (hasBlockedSegment(title)) continue;
+
+      // ── Parse duration from ytInitialData ────────────────────────────────
+      const durationText: string | undefined =
+        v.lengthText?.simpleText ?? v.lengthText?.accessibility?.accessibilityData?.label;
+      const durationSecs = parseDurationSecs(durationText);
+
+      // ── Enforce 15-minute minimum for drama episodes ──────────────────────
+      const videoType = inferType(title, channel);
+      if (videoType === "drama" && durationSecs !== null && durationSecs < MIN_EPISODE_SECS) {
+        logger.debug(
+          { videoId, title: title.substring(0, 60), durationSecs },
+          "YtScraperBot: skipping short drama (< 15 min)",
+        );
+        continue;
+      }
 
       // ── Series + episode extraction ─────────────────────────────────────
       const epInfo = extractEpisodeInfo(title);
@@ -318,13 +359,14 @@ async function scrapeQuery(query: string): Promise<ScrapedVideo[]> {
         videoId,
         title,
         channel,
-        type:    inferType(title, channel),
+        type:    videoType,
         genre:   inferGenre(title, query),
         lang:    inferLanguage(channel),
         country: inferCountry(channel),
         seriesId,
         episodeNumber,
         seasonNumber,
+        durationSecs,
       });
 
       if (results.length >= 20) break;
@@ -340,6 +382,11 @@ async function scrapeQuery(query: string): Promise<ScrapedVideo[]> {
 async function insertVideos(videos: ScrapedVideo[]): Promise<number> {
   let inserted = 0;
   for (const v of videos) {
+    // ── Second-pass safety check: block any promo/teaser/OST that slipped through ──
+    if (hasBlockedSegment(v.title)) continue;
+    // ── Enforce 15-min minimum for dramas as a DB-layer guard ─────────────────
+    if (v.type === "drama" && v.durationSecs !== null && v.durationSecs < MIN_EPISODE_SECS) continue;
+
     try {
       const r = await db
         .insert(mediaLibrary)
@@ -358,6 +405,7 @@ async function insertVideos(videos: ScrapedVideo[]): Promise<number> {
           seriesId:      v.seriesId,
           episodeNumber: v.episodeNumber,
           seasonNumber:  v.seasonNumber,
+          durationSecs:  v.durationSecs,
         } satisfies Partial<InsertMedia>)
         .onConflictDoNothing({ target: mediaLibrary.videoUrl })
         .returning({ id: mediaLibrary.id });

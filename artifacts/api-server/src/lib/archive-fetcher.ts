@@ -127,8 +127,12 @@ const HARD_BLOCKLIST = [
   "public access", "public access tv", "community television",
   "ctn", "fptv", "midpen media",
   "funny or die",
-  // Trailer-only items (not full content)
+  // Short non-content items (promos, teasers, OSTs, trailers)
+  " promo",           // catches "| Promo |", "Library Promo", etc.
+  " teaser",          // catches "| Teaser |", "Season Teaser", etc.
   " trailer",         // space-prefix avoids matching "trailer park" in middle of text
+  "| ost",            // catches "| OST |" music-only entries
+  " ost ",            // catches mid-title OST tags
   // Vintage re-packaged content
   "trapped in the closet",
   "r kelly",
