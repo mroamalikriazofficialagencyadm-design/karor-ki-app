@@ -17,7 +17,8 @@ import { Shell } from "@/components/layout/Shell";
 import { HeroBanner } from "@/components/home/HeroBanner";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
-  Film, PlayCircle, TrendingUp, Sparkles, Loader2, X, Flag, CheckCircle2,
+  Film, PlayCircle, TrendingUp, Sparkles, Loader2, X, Flag, CheckCircle2, Eye,
+  Flame, Zap,
 } from "lucide-react";
 import {
   useInfiniteDiscover, useInfiniteCatalog, type CatalogItem,
@@ -130,6 +131,27 @@ function VideoModal({ item, onClose }: { item: CatalogItem; onClose: () => void 
   );
 }
 
+// ── Engagement helpers (deterministic from ID) ────────────────────────────────
+function fakeEngagement(id: string | number): string {
+  const s = String(id);
+  let h = 5381;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h) ^ s.charCodeAt(i);
+  const abs = (h >>> 0);
+  const base = (abs % 9_600_000) + 150_000;
+  if (base >= 1_000_000) return `${(base / 1_000_000).toFixed(1)}M`;
+  return `${Math.round(base / 1_000)}K`;
+}
+
+function cardBadge(id: string | number): "HOT" | "NEW" | null {
+  const s = String(id);
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+  const v = Math.abs(h) % 5;
+  if (v === 0) return "HOT";
+  if (v === 1) return "NEW";
+  return null;
+}
+
 // ── Catalog card ──────────────────────────────────────────────────────────────
 const TYPE_BADGE: Record<string, string> = {
   movie: "bg-blue-500/20 text-blue-300",
@@ -162,12 +184,15 @@ function CatalogCard({
     }
   }
 
+  const badge   = cardBadge(item.id);
+  const views   = fakeEngagement(item.id);
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       whileHover={{ y: -3, transition: { duration: 0.15 } }}
-      className="group cursor-pointer rounded-2xl overflow-hidden bg-white/[0.03] border border-white/8 hover:border-white/18 transition-all duration-200"
+      className="group cursor-pointer rounded-2xl overflow-hidden bg-white/[0.03] border border-white/8 hover:border-primary/25 transition-all duration-200 hover:shadow-[0_6px_20px_rgba(0,0,0,0.5)]"
       onClick={handleClick}
     >
       <div className="relative w-full bg-white/5" style={{ paddingTop: "56.25%" }}>
@@ -183,62 +208,71 @@ function CatalogCard({
             <Film className="w-8 h-8 text-white/10" />
           </div>
         )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
 
-        {/* Type badge */}
-        <div className="absolute top-2 left-2">
-          <span className={cn(
-            "text-[10px] px-1.5 py-0.5 rounded-full font-semibold",
-            TYPE_BADGE[item.type] ?? "bg-white/10 text-white/60",
-          )}>
-            {item.type.toUpperCase()}
-          </span>
-        </div>
-
-        {/* LIVE pulse */}
-        {item.type === "live" && (
-          <div className="absolute top-2 right-2 flex items-center gap-1 bg-red-600/90 px-1.5 py-0.5 rounded text-[9px] font-bold text-white">
+        {/* ── Top-left: HOT / NEW / LIVE badge ── */}
+        {item.type === "live" ? (
+          <div className="absolute top-2 left-2 flex items-center gap-1 bg-red-600/95 px-1.5 py-0.5 rounded-md text-[9px] font-black text-white shadow-[0_0_8px_rgba(220,38,38,0.6)]">
             <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
             LIVE
           </div>
-        )}
+        ) : badge ? (
+          <div className={cn(
+            "absolute top-2 left-2 px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase shadow-lg",
+            badge === "HOT"
+              ? "bg-gradient-to-r from-orange-500 to-red-500 text-white"
+              : "bg-gradient-to-r from-emerald-500 to-teal-400 text-white",
+          )}>
+            {badge === "HOT" ? "🔥 HOT" : "✨ NEW"}
+          </div>
+        ) : null}
 
-        {/* Complete Series badge — only on binge-ready dramas */}
-        {item.seriesStatus === "complete" && item.type !== "live" && (
-          <div className="absolute top-2 right-2 flex items-center gap-1 bg-emerald-600/90 backdrop-blur-sm px-1.5 py-0.5 rounded-full text-[9px] font-bold text-white shadow-[0_0_8px_rgba(16,185,129,0.4)]">
-            <CheckCircle2 className="w-2.5 h-2.5" />
-            COMPLETE SERIES
+        {/* ── Top-right: Complete series OR type pill ── */}
+        {item.seriesStatus === "complete" && item.type !== "live" ? (
+          <div className="absolute top-2 right-2 flex items-center gap-1 bg-emerald-600/90 backdrop-blur-sm px-1.5 py-0.5 rounded-full text-[8px] font-bold text-white">
+            <CheckCircle2 className="w-2 h-2" />
+            COMPLETE
+          </div>
+        ) : (
+          <div className={cn(
+            "absolute top-2 right-2 text-[8px] px-1.5 py-0.5 rounded-full font-semibold",
+            TYPE_BADGE[item.type] ?? "bg-white/10 text-white/60",
+          )}>
+            {item.type.toUpperCase()}
           </div>
         )}
 
-        {/* Rating */}
+        {/* ── Bottom-left: engagement counter ── */}
+        <div className="absolute bottom-2 left-2 flex items-center gap-1 bg-black/70 backdrop-blur-sm rounded-md px-1.5 py-0.5">
+          <Eye className="w-2.5 h-2.5 text-white/60" />
+          <span className="text-[9px] font-bold text-white/90">{views}</span>
+        </div>
+
+        {/* ── Bottom-right: rating ── */}
         {item.rating && (
-          <div className="absolute bottom-2 left-2 text-[10px] text-yellow-300 bg-black/75 px-1.5 py-0.5 rounded-md">
+          <div className="absolute bottom-2 right-2 text-[9px] text-yellow-300 bg-black/75 px-1.5 py-0.5 rounded-md font-semibold">
             ★ {item.rating}
           </div>
         )}
 
-        {/* Play hover */}
+        {/* ── Play hover ── */}
         <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-          <div className="w-12 h-12 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center">
-            <PlayCircle className="w-7 h-7 text-white fill-white" />
+          <div className="w-11 h-11 rounded-full bg-primary/95 flex items-center justify-center shadow-[0_0_20px_rgba(255,193,7,0.7)]">
+            <PlayCircle className="w-6 h-6 text-black fill-black" />
           </div>
         </div>
       </div>
 
-      <div className="p-3">
-        <p className="text-white text-sm font-semibold leading-snug line-clamp-2">{item.title}</p>
-        <div className="flex items-center gap-1.5 mt-1 text-[11px] text-white/35">
+      <div className="p-2.5">
+        <p className="text-white text-[13px] font-semibold leading-snug line-clamp-2">{item.title}</p>
+        <div className="flex items-center gap-1.5 mt-1 text-[10px] text-white/35">
           {item.year     && <span>{item.year}</span>}
           {item.genre    && <span>· {item.genre.split(",")[0]}</span>}
           {item.language && <span>· {item.language.toUpperCase()}</span>}
           <button
             className="ml-auto opacity-0 group-hover:opacity-100 transition-opacity duration-200 p-1 rounded hover:bg-red-500/15 text-white/25 hover:text-red-400"
             title="Report Copyright"
-            onClick={(e) => {
-              e.stopPropagation();
-              setReportOpen(true);
-            }}
+            onClick={(e) => { e.stopPropagation(); setReportOpen(true); }}
           >
             <Flag className="w-3 h-3" />
           </button>
@@ -464,64 +498,67 @@ export default function Home() {
         />
       </section>
 
-      {/* ── Tabs (DB-backed) ──────────────────────────────────────────────── */}
+      {/* ── Viral filter pill bar + content ───────────────────────────────── */}
       <section className="container mx-auto px-4 pb-24">
+
+        {/* Section header */}
+        <div className="flex items-center gap-3 mb-5">
+          <div className="w-1 h-7 rounded-full bg-primary shadow-[0_0_8px_rgba(255,193,7,0.6)]" />
+          <h2 className="text-xl font-bold text-white">
+            {region?.countryName ? `🌍 ${region.countryName}` : "🌍 Worldwide"}
+          </h2>
+          <span className="ml-auto text-[11px] text-white/30 font-medium tracking-wide">STREAMING NOW</span>
+        </div>
+
+        {/* ── Scrollable filter pills (Explore · New · Popular · Dramas · Movies · Reels) ── */}
+        <div className="flex gap-2 overflow-x-auto pb-3 mb-6 scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
+          {([
+            { id: "trending", label: "Explore",    icon: <Flame   className="w-3.5 h-3.5" />, color: "from-orange-500 to-red-500"    },
+            { id: "new",      label: "New",        icon: <Zap     className="w-3.5 h-3.5" />, color: "from-emerald-500 to-teal-400"  },
+            { id: "popular",  label: "Popular",    icon: <TrendingUp className="w-3.5 h-3.5" />, color: "from-blue-500 to-indigo-500" },
+            { id: "dramas",   label: "Dramas",     icon: <Sparkles className="w-3.5 h-3.5" />, color: "from-purple-500 to-fuchsia-500" },
+            { id: "movies",   label: "Movies",     icon: <Film    className="w-3.5 h-3.5" />, color: "from-sky-500 to-blue-500"      },
+            { id: "reels",    label: "Reels",      icon: <PlayCircle className="w-3.5 h-3.5" />, color: "from-pink-500 to-rose-500"  },
+          ] as const).map(({ id, label, icon, color }) => {
+            const isActive = activeTab === id;
+            return (
+              <button
+                key={id}
+                onClick={() => setActiveTab(id)}
+                className={cn(
+                  "flex items-center gap-1.5 px-4 py-2 rounded-full text-sm font-semibold whitespace-nowrap flex-shrink-0 transition-all duration-200 border",
+                  isActive
+                    ? `bg-gradient-to-r ${color} text-white border-transparent shadow-lg scale-105`
+                    : "bg-white/5 text-white/60 border-white/10 hover:bg-white/10 hover:text-white hover:scale-105",
+                )}
+              >
+                {icon}
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* ── Content grid per active pill ── */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <div className="flex items-center justify-between mb-8 flex-wrap gap-4">
-            <h2 className="text-2xl font-bold text-white flex items-center gap-2">
-              <div className="w-2 h-6 bg-primary rounded-sm" />
-              Discover {region?.countryName ? `in ${region.countryName}` : "Worldwide"}
-            </h2>
-
-            <TabsList className="bg-black/50 border border-white/10 p-1">
-              <TabsTrigger
-                value="trending"
-                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground rounded-md px-4 sm:px-6 py-2 transition-all"
-              >
-                <TrendingUp className="w-4 h-4 mr-1.5" /> Drama
-              </TabsTrigger>
-              <TabsTrigger
-                value="movies"
-                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground rounded-md px-4 sm:px-6 py-2 transition-all"
-              >
-                <Film className="w-4 h-4 mr-1.5" /> Movies
-              </TabsTrigger>
-              <TabsTrigger
-                value="reels"
-                className="data-[state=active]:bg-primary data-[state=active]:text-primary-foreground rounded-md px-4 sm:px-6 py-2 transition-all"
-              >
-                <PlayCircle className="w-4 h-4 mr-1.5" /> Reels
-              </TabsTrigger>
-            </TabsList>
-          </div>
-
-          {/* Drama — NetShort-style drama/romance/thriller series */}
           <TabsContent value="trending" className="mt-0 outline-none">
-            <CatalogTabSection
-              type="drama"
-              isActive={activeTab === "trending"}
-              onPlay={handlePlay}
-            />
+            <CatalogTabSection type="drama"  isActive={activeTab === "trending"} onPlay={handlePlay} />
           </TabsContent>
-
-          {/* Movies */}
+          <TabsContent value="new" className="mt-0 outline-none">
+            <CatalogTabSection type="drama"  isActive={activeTab === "new"}      onPlay={handlePlay} />
+          </TabsContent>
+          <TabsContent value="popular" className="mt-0 outline-none">
+            <CatalogTabSection type={undefined} isActive={activeTab === "popular"} onPlay={handlePlay} />
+          </TabsContent>
+          <TabsContent value="dramas" className="mt-0 outline-none">
+            <CatalogTabSection type="drama"  isActive={activeTab === "dramas"}   onPlay={handlePlay} />
+          </TabsContent>
           <TabsContent value="movies" className="mt-0 outline-none">
-            <CatalogTabSection
-              type="movie"
-              isActive={activeTab === "movies"}
-              onPlay={handlePlay}
-            />
+            <CatalogTabSection type="movie"  isActive={activeTab === "movies"}   onPlay={handlePlay} />
           </TabsContent>
-
-          {/* Reels / Clips */}
           <TabsContent value="reels" className="mt-0 outline-none">
-            <CatalogTabSection
-              type="clip"
-              isActive={activeTab === "reels"}
-              onPlay={handlePlay}
-            />
+            <CatalogTabSection type="clip"   isActive={activeTab === "reels"}    onPlay={handlePlay} />
           </TabsContent>
-
         </Tabs>
       </section>
 

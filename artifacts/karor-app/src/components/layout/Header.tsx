@@ -1,4 +1,4 @@
-import { Search, Globe, PlayCircle, Radio, Upload, Clapperboard, Trophy, X, Film, LogOut, User } from "lucide-react";
+import { Search, Globe, PlayCircle, Radio, Upload, Clapperboard, Trophy, X, Film, LogOut, User, Crown, Gift } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useState } from "react";
 import { useDetectRegion, getDetectRegionQueryKey } from "@workspace/api-client-react";
@@ -133,6 +133,38 @@ export function Header() {
             aria-label="Search">
             <Search className="w-5 h-5" />
           </button>
+
+          {/* ── VIP crown ── */}
+          <Link href="/rewards">
+            <button
+              className="relative flex items-center justify-center w-9 h-9 rounded-xl transition-all hover:scale-105 active:scale-95"
+              style={{
+                background: "linear-gradient(135deg, #8B5CF6 0%, #6D28D9 100%)",
+                boxShadow: "0 0 12px rgba(139,92,246,0.45)",
+              }}
+              title="VIP"
+              aria-label="VIP"
+            >
+              <Crown className="w-4 h-4 text-yellow-300" fill="currentColor" />
+            </button>
+          </Link>
+
+          {/* ── Rewards / Gift ── */}
+          <Link href="/rewards">
+            <button
+              className="relative flex items-center justify-center w-9 h-9 rounded-xl transition-all hover:scale-105 active:scale-95"
+              style={{
+                background: "linear-gradient(135deg, #F59E0B 0%, #D97706 100%)",
+                boxShadow: "0 0 12px rgba(245,158,11,0.45)",
+              }}
+              title="Rewards"
+              aria-label="Rewards"
+            >
+              <Gift className="w-4 h-4 text-white" />
+              {/* Notification dot */}
+              <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-red-500 border border-background animate-pulse" />
+            </button>
+          </Link>
 
           {/* ── Auth area ── */}
           {isGuest ? (
