@@ -649,7 +649,10 @@ export function LiveSportsStrip() {
       const res = await fetch(buildApiUrl("/sports/live"));
       if (!res.ok) return;
       const data = await res.json() as { matches: LiveMatch[]; total: number };
-      setMatches(data.matches ?? []);
+      // Deduplicate by match ID — safety net against any duplicate entries
+      const seen = new Map<string, LiveMatch>();
+      for (const m of (data.matches ?? [])) seen.set(m.id, m);
+      setMatches([...seen.values()]);
     } catch {
       // Non-fatal — strip simply stays hidden
     } finally {

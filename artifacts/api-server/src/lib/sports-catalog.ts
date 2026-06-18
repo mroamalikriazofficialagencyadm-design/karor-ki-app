@@ -107,8 +107,8 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🇮🇳",
     description: "India's official public broadcaster for sports. Airs cricket, kabaddi, athletics, hockey — all zero-copyright as a government Prasar Bharati channel.",
     feeds: [
-      { streamUrl: HLS.ALKASS_TWO,   label: "Alkass Two",   source: "Alkass Sports Two — Qatar (covers cricket, football, kabaddi)" },
-      { streamUrl: HLS.KSA_SPORT_2,  label: "KSA Sports 2", source: "KSA Sports 2 — Saudi Arabia (covers cricket & athletics)" },
+      { streamUrl: HLS.KSA_SPORT_1,  label: "KSA Sports 1", source: "KSA Sports — Saudi Arabia (MBC Group; extensive India cricket coverage)" },
+      { streamUrl: HLS.BAHRAIN_S1,   label: "Bahrain Sports 1", source: "Bahrain Sports 1 (covers South Asian cricket)" },
       { streamUrl: HLS.AL_IRAQIA,    label: "Al Iraqia Sport", source: "Al Iraqia Sport — Iraq state broadcaster" },
       { youtubeVideoId: "UCBdDrm1CEM9lWbDhz3D5ZgA", label: "DD YouTube", source: "DD Sports / Prasar Bharati (when channel is live)" },
     ],

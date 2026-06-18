@@ -32,6 +32,7 @@ import {
 import { cn } from "@/lib/utils";
 import { adMobManager } from "@/lib/admob";
 import { AdMobCountdown } from "@/components/video/AdMobCountdown";
+import { LiveSportsStrip } from "@/components/sports/LiveSportsStrip";
 
 const PAGE_SIZE = 12;
 
@@ -137,6 +138,13 @@ export default function Reels() {
       {!preRollDone && (
         <AdMobCountdown onComplete={() => setPreRollDone(true)} skipAfter={5} />
       )}
+
+      {/* Live Sports Strip — floating overlay at bottom, above nav */}
+      <div className="fixed bottom-20 inset-x-0 z-40 px-3 pointer-events-none">
+        <div className="pointer-events-auto bg-black/75 backdrop-blur-sm rounded-2xl border border-white/10 px-3 pt-2 pb-1 shadow-xl">
+          <LiveSportsStrip />
+        </div>
+      </div>
 
       {/* Back button */}
       <Link
