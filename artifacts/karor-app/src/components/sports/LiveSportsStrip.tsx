@@ -189,8 +189,15 @@ function SportsPlayer({
   const activeFeed = channel?.feeds[feedIdx];
   // enablejsapi=1 + origin lets YouTube send postMessage events to this page
   const origin = encodeURIComponent(typeof window !== "undefined" ? window.location.origin : "");
-  const ytSrc = activeFeed
-    ? `https://www.youtube.com/embed/${activeFeed.youtubeVideoId}?autoplay=1&controls=1&rel=0&modestbranding=1&enablejsapi=1&origin=${origin}`
+  // Channel IDs start with "UC" — embed via live_stream?channel= (shows current live broadcast).
+  // Legacy video IDs use the standard embed/ID format.
+  const ytId   = activeFeed?.youtubeVideoId ?? "";
+  const isChannelEmbed = ytId.startsWith("UC") && ytId.length >= 20;
+  const embedBase = isChannelEmbed
+    ? `https://www.youtube.com/embed/live_stream?channel=${ytId}`
+    : `https://www.youtube.com/embed/${ytId}`;
+  const ytSrc = ytId
+    ? `${embedBase}&autoplay=1&controls=1&rel=0&modestbranding=1&enablejsapi=1&origin=${origin}`
     : null;
 
   // YouTube search fallback URL for when all feeds are offline

@@ -48,6 +48,11 @@ export function getPatrolLog(): PatrolEvent[] {
 // ── Health check via YouTube oEmbed (no API key needed) ───────────────────────
 
 async function checkFeedHealth(videoId: string): Promise<FeedHealth> {
+  // Channel IDs (UC…) are live-stream embeds — they can't be verified via oEmbed.
+  // Mark them as healthy so the patrol doesn't erroneously rotate away from them.
+  // Actual offline detection happens client-side via YouTube IFrame API postMessage.
+  if (videoId.startsWith("UC") && videoId.length >= 20) return "healthy";
+
   const url = `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`;
   try {
     const res = await fetch(url, {

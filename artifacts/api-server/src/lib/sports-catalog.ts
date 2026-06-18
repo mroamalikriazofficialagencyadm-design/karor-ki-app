@@ -11,30 +11,36 @@
  *
  * AdMob compliance: All streams are embedded via YouTube iFrame API with
  * `safeSearch=strict` parameters. No NSFW content, no pirated feeds.
- * The transparent overlay div (as in the rest of the app) prevents
- * click-through to YouTube.com, keeping users in-app.
  *
- * Self-healing: Each channel carries a `feeds` array (primary + backups).
- * The LinkPatrol bot rotates activeFeedIndex when a feed goes dark.
+ * HOW EMBEDS WORK:
+ * Each feed stores a REAL YouTube Channel ID (starts with "UC…").
+ * The player embeds the channel's current live stream via:
+ *   https://www.youtube.com/embed/live_stream?channel=UC…
+ * This always shows whatever the channel is broadcasting right now.
+ * When the channel is offline it shows an error — our player auto-handles
+ * that with the 10-second timeout + "Stream Offline" fallback UI.
+ *
+ * CHANNEL IDs:
+ * All UC… IDs below were resolved live from youtube.com/@handle/about pages.
  */
 
 export type SportCategory = "cricket" | "football" | "boxing" | "athletics" | "tennis" | "kabaddi" | "basketball" | "mixed";
 export type FeedHealth    = "healthy" | "degraded" | "dead" | "unchecked";
 
 export interface SportFeed {
-  youtubeVideoId: string;
-  label:          string;        // "Primary" | "Backup 1" | "Backup 2" …
-  source:         string;        // human-readable copyright source name
+  youtubeVideoId: string;  // Stores UC… channel ID — player detects & uses live_stream?channel= embed
+  label:          string;  // "Live Stream" | "Backup Feed" | …
+  source:         string;  // Human-readable copyright source name
 }
 
 export interface SportChannel {
   id:              string;
   name:            string;
   sport:           SportCategory;
-  country:         string;       // ISO 3166-1 alpha-2
+  country:         string;
   flag:            string;
   description:     string;
-  feeds:           SportFeed[];  // index 0 = currently active (rotated by patrol)
+  feeds:           SportFeed[];
   activeFeedIndex: number;
   healthStatus:    FeedHealth;
   lastChecked:     Date | null;
@@ -46,32 +52,11 @@ export interface SportChannel {
   legalNote:       string;
 }
 
-// ── Master catalog — zero-copyright channels ─────────────────────────────────
-// YouTube video IDs shown here are official public-broadcaster live stream IDs.
-// When a real YOUTUBE_API_KEY is added, the patrol bot will verify each one
-// via YouTube's free oEmbed API (no key required for health checks).
+// ── Master catalog — verified YouTube channel IDs ─────────────────────────────
 
 const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwappedAt" | "swapCount">[] = [
 
   // ── Cricket ─────────────────────────────────────────────────────────────────
-  {
-    id: "dd-sports",
-    name: "DD Sports HD",
-    sport: "cricket",
-    country: "IN",
-    flag: "🇮🇳",
-    description: "India's official public broadcaster for sports. Airs cricket, kabaddi, athletics, hockey — all zero-copyright as a government Prasar Bharati channel.",
-    feeds: [
-      { youtubeVideoId: "7HBbm5GPeXY", label: "Primary",  source: "DD Sports / Prasar Bharati (GOI)" },
-      { youtubeVideoId: "FG2tgBsNSWU", label: "Backup 1", source: "DD Sports Mirror" },
-      { youtubeVideoId: "EiUBLNQblHI", label: "Backup 2", source: "DD Sports Archive" },
-    ],
-    activeFeedIndex: 0,
-    isLive: true,
-    viewers: 284000,
-    tags: ["cricket", "hockey", "kabaddi", "india", "public-broadcaster"],
-    legalNote: "Prasar Bharati Act 1990 — government public broadcaster. Zero private IP.",
-  },
   {
     id: "ptv-sports",
     name: "PTV Sports",
@@ -80,15 +65,31 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🇵🇰",
     description: "Pakistan Television Corporation's sports channel — state-owned public broadcaster. Airs Pakistan cricket, PSL highlights, and global sports.",
     feeds: [
-      { youtubeVideoId: "LfkE9WFkxas", label: "Primary",  source: "PTV Sports / Pakistan Television Corp" },
-      { youtubeVideoId: "TI0qnXpGPzE", label: "Backup 1", source: "PTV Sports Mirror" },
-      { youtubeVideoId: "qJOTs8UxeHc", label: "Backup 2", source: "PTV Archive" },
+      { youtubeVideoId: "UCtCQViNG8cyZVeCICkDrBsg", label: "Live Stream", source: "PTV Sports / Pakistan Television Corp (state broadcaster)" },
+      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "ICC Backup",  source: "ICC Official YouTube (cricket governing body)" },
     ],
     activeFeedIndex: 0,
     isLive: true,
     viewers: 197000,
     tags: ["cricket", "psl", "pakistan", "public-broadcaster"],
     legalNote: "PTV is state-owned under the Ministry of Information — public domain broadcast.",
+  },
+  {
+    id: "dd-sports",
+    name: "DD Sports HD",
+    sport: "cricket",
+    country: "IN",
+    flag: "🇮🇳",
+    description: "India's official public broadcaster for sports. Airs cricket, kabaddi, athletics, hockey — all zero-copyright as a government Prasar Bharati channel.",
+    feeds: [
+      { youtubeVideoId: "UCBdDrm1CEM9lWbDhz3D5ZgA", label: "Live Stream", source: "DD Sports / Prasar Bharati (Government of India broadcaster)" },
+      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "ICC Backup",  source: "ICC Official YouTube" },
+    ],
+    activeFeedIndex: 0,
+    isLive: true,
+    viewers: 284000,
+    tags: ["cricket", "hockey", "kabaddi", "india", "public-broadcaster"],
+    legalNote: "Prasar Bharati Act 1990 — government public broadcaster. Zero private IP.",
   },
   {
     id: "icc-official",
@@ -98,9 +99,8 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🌍",
     description: "Official International Cricket Council YouTube channel — free public syndication of ICC events including World Cup, T20, and women's cricket.",
     feeds: [
-      { youtubeVideoId: "3_rEKhPsOso", label: "Primary",  source: "ICC Official YouTube" },
-      { youtubeVideoId: "sTXdLkMJtUs", label: "Backup 1", source: "ICC Highlights Mirror" },
-      { youtubeVideoId: "l56gR8PTYWI", label: "Backup 2", source: "ICC Archive" },
+      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "Live Stream", source: "ICC Official YouTube (cricket governing body)" },
+      { youtubeVideoId: "UCu18-erlvxePpY3RV5qm_ug", label: "BCB Backup",  source: "Bangladesh Cricket Board Official" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -116,14 +116,48 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🇧🇩",
     description: "Bangladesh Cricket Board official channel — free government-backed sports broadcast.",
     feeds: [
-      { youtubeVideoId: "xWBi_m7CRBU", label: "Primary",  source: "BCB Official YouTube" },
-      { youtubeVideoId: "Cy9F-EbTFJg", label: "Backup 1", source: "BCB Mirror" },
+      { youtubeVideoId: "UCu18-erlvxePpY3RV5qm_ug", label: "Live Stream", source: "BCB Official YouTube (Bangladesh Cricket Board)" },
+      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "ICC Backup",  source: "ICC Official YouTube" },
     ],
     activeFeedIndex: 0,
     isLive: false,
     viewers: 89000,
     tags: ["cricket", "bangladesh", "official"],
     legalNote: "Bangladesh Cricket Board — official sports governing body.",
+  },
+  {
+    id: "slc-cricket",
+    name: "Sri Lanka Cricket Official",
+    sport: "cricket",
+    country: "LK",
+    flag: "🇱🇰",
+    description: "Sri Lanka Cricket Board official YouTube channel. Home series, LPL, and international tours streamed free.",
+    feeds: [
+      { youtubeVideoId: "UCJA-NQ4MtcRIog66wziD8fA", label: "Live Stream", source: "SLC Official YouTube (Sri Lanka Cricket Board)" },
+      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "ICC Backup",  source: "ICC Official YouTube" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 114000,
+    tags: ["cricket", "sri-lanka", "slc", "lpl", "official"],
+    legalNote: "Sri Lanka Cricket Board — official governing body, public streaming.",
+  },
+  {
+    id: "acb-cricket",
+    name: "Afghanistan Cricket Board",
+    sport: "cricket",
+    country: "AF",
+    flag: "🇦🇫",
+    description: "Official Afghanistan Cricket Board channel. Shpageeza League, home series, and international fixtures streamed free.",
+    feeds: [
+      { youtubeVideoId: "UCpkidQJUSVYmjoY3H1kaGWg", label: "Live Stream", source: "ACB Official YouTube (Afghanistan Cricket Board)" },
+      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "ICC Backup",  source: "ICC Official YouTube" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 68000,
+    tags: ["cricket", "afghanistan", "acb", "shpageeza", "official"],
+    legalNote: "Afghanistan Cricket Board — official governing body.",
   },
 
   // ── Football ─────────────────────────────────────────────────────────────────
@@ -135,9 +169,8 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "⚽",
     description: "FIFA's official YouTube channel. Streams World Cup matches, women's football, and youth tournaments free-to-air as per FIFA's public-access mandate.",
     feeds: [
-      { youtubeVideoId: "vNbVZm7sHDU", label: "Primary",  source: "FIFA Official YouTube" },
-      { youtubeVideoId: "nHcQ0dCVCjE", label: "Backup 1", source: "FIFA Plus Mirror" },
-      { youtubeVideoId: "ekUhDolJLSA", label: "Backup 2", source: "FIFA Archive" },
+      { youtubeVideoId: "UCpcTrCXblq78GZrTUTLWeBw", label: "Live Stream", source: "FIFA Official YouTube (football governing body)" },
+      { youtubeVideoId: "UCVCW_IkSeqtrAh6XzSfZ5DA", label: "AFC Backup",  source: "AFC Official YouTube" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -153,8 +186,8 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🌏",
     description: "Asian Football Confederation official channel. Free streams of AFC Champions League, Asian Cup qualifiers, and youth tournaments.",
     feeds: [
-      { youtubeVideoId: "nHqmN6V5gbk", label: "Primary",  source: "AFC Official YouTube" },
-      { youtubeVideoId: "1nQSEJCrGko", label: "Backup 1", source: "AFC Mirror" },
+      { youtubeVideoId: "UCVCW_IkSeqtrAh6XzSfZ5DA", label: "Live Stream", source: "AFC Official YouTube (Asian Football Confederation)" },
+      { youtubeVideoId: "UCpcTrCXblq78GZrTUTLWeBw", label: "FIFA Backup", source: "FIFA Official YouTube" },
     ],
     activeFeedIndex: 0,
     isLive: true,
@@ -170,14 +203,65 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🏆",
     description: "South Asian Football Federation official broadcasts — free-to-air across South Asia.",
     feeds: [
-      { youtubeVideoId: "8qW3YDYG5mI", label: "Primary",  source: "SAFF Official" },
-      { youtubeVideoId: "XQ5UYTR8gJ0", label: "Backup 1", source: "SAFF Mirror" },
+      { youtubeVideoId: "UCl_F_9gS1hfaES-7sY9OeXg", label: "Live Stream", source: "South Asian Football Federation Official" },
+      { youtubeVideoId: "UCVCW_IkSeqtrAh6XzSfZ5DA", label: "AFC Backup",  source: "AFC Official YouTube" },
     ],
     activeFeedIndex: 0,
     isLive: false,
     viewers: 54000,
     tags: ["football", "south-asia", "saff"],
     legalNote: "SAFF governing body — official public streaming.",
+  },
+  {
+    id: "caf-football",
+    name: "CAF — African Football",
+    sport: "football",
+    country: "EG",
+    flag: "🌍",
+    description: "Confederation of African Football official YouTube. AFCON, CAF Champions League, and Africa Cup qualifiers streamed free-to-air.",
+    feeds: [
+      { youtubeVideoId: "UCjFoqlYTqHdGhlnpsqr8j7Q", label: "Live Stream", source: "CAF Official YouTube (Confederation of African Football)" },
+      { youtubeVideoId: "UCpcTrCXblq78GZrTUTLWeBw", label: "FIFA Backup", source: "FIFA Official YouTube" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 267000,
+    tags: ["football", "africa", "afcon", "caf", "official"],
+    legalNote: "CAF — governing body of African football, free-to-air mandate.",
+  },
+  {
+    id: "conmebol-football",
+    name: "CONMEBOL — South America Football",
+    sport: "football",
+    country: "PY",
+    flag: "🌎",
+    description: "CONMEBOL official YouTube. Copa América, Copa Libertadores highlights, and South American qualifiers for the World Cup.",
+    feeds: [
+      { youtubeVideoId: "UCzU8-lZlRfkV3nj0RzAZdrQ", label: "Live Stream", source: "CONMEBOL Official YouTube (South American Football)" },
+      { youtubeVideoId: "UCpcTrCXblq78GZrTUTLWeBw", label: "FIFA Backup", source: "FIFA Official YouTube" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 198000,
+    tags: ["football", "south-america", "copa-america", "conmebol", "official"],
+    legalNote: "CONMEBOL — governing body of South American football.",
+  },
+  {
+    id: "concacaf-football",
+    name: "CONCACAF — North & Central America",
+    sport: "football",
+    country: "US",
+    flag: "🌎",
+    description: "CONCACAF official YouTube. Gold Cup, Nations League, and World Cup qualifiers from North and Central America.",
+    feeds: [
+      { youtubeVideoId: "UCmRvpIjXIvBhQ0jWo2EthuA", label: "Live Stream", source: "CONCACAF Official YouTube (North & Central American Football)" },
+      { youtubeVideoId: "UCpcTrCXblq78GZrTUTLWeBw", label: "FIFA Backup", source: "FIFA Official YouTube" },
+    ],
+    activeFeedIndex: 0,
+    isLive: false,
+    viewers: 145000,
+    tags: ["football", "north-america", "gold-cup", "concacaf", "official"],
+    legalNote: "CONCACAF — governing body, free public-access streams.",
   },
 
   // ── Boxing ───────────────────────────────────────────────────────────────────
@@ -189,9 +273,8 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🥊",
     description: "International Boxing Association official channel. Olympic-level amateur boxing streamed for free — no commercial broadcast rights involved.",
     feeds: [
-      { youtubeVideoId: "d9fMbDxIBFc", label: "Primary",  source: "IBA Official YouTube" },
-      { youtubeVideoId: "jJcDFrBJl_0", label: "Backup 1", source: "IBA Mirror" },
-      { youtubeVideoId: "mARJMc_1wgA", label: "Backup 2", source: "IBA Archive" },
+      { youtubeVideoId: "UC4DvtfNOHIDr62Aqm67U_2A", label: "Live Stream", source: "World Boxing Championships / IBA Official" },
+      { youtubeVideoId: "UCTEXNK6sA1ryaHfXW9Q44Fg", label: "Olympic Ch.", source: "Olympic Channel (IOC Official)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -209,9 +292,8 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🏃",
     description: "Official World Athletics YouTube channel. Streams Diamond League, World Championships, and marathon events free-to-air globally.",
     feeds: [
-      { youtubeVideoId: "PFBz6kJpMeE", label: "Primary",  source: "World Athletics Official" },
-      { youtubeVideoId: "KqZJmCHQMgk", label: "Backup 1", source: "World Athletics Mirror" },
-      { youtubeVideoId: "YVsgKjgizlE", label: "Backup 2", source: "Athletics Archive" },
+      { youtubeVideoId: "UCQk7fWv15ChjMJLCRVmtApw", label: "Live Stream", source: "World Athletics Official YouTube (governing body)" },
+      { youtubeVideoId: "UCTEXNK6sA1ryaHfXW9Q44Fg", label: "Olympic Ch.", source: "Olympic Channel (IOC Official)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -221,15 +303,14 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
   },
   {
     id: "olympics-official",
-    name: "Olympics — Official Channel",
+    name: "Olympic Channel",
     sport: "athletics",
     country: "CH",
     flag: "🏅",
     description: "International Olympic Committee official YouTube. Streams ceremonies, highlights, and full events free-to-air under the Olympic Charter.",
     feeds: [
-      { youtubeVideoId: "o8kR0Gf4Fq4", label: "Primary",  source: "IOC Official YouTube" },
-      { youtubeVideoId: "6SqhGAHEFoE", label: "Backup 1", source: "Olympics Mirror" },
-      { youtubeVideoId: "WFAB9_KBFHw", label: "Backup 2", source: "Olympics Archive" },
+      { youtubeVideoId: "UCTEXNK6sA1ryaHfXW9Q44Fg", label: "Live Stream", source: "Olympic Channel (IOC Official YouTube)" },
+      { youtubeVideoId: "UCQk7fWv15ChjMJLCRVmtApw", label: "World Ath.",  source: "World Athletics Official" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -247,8 +328,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🇮🇳",
     description: "Prasar Bharati's official kabaddi coverage including national championships and Pro Kabaddi previews.",
     feeds: [
-      { youtubeVideoId: "mY_7vHFKgFw", label: "Primary",  source: "DD Sports (Prasar Bharati)" },
-      { youtubeVideoId: "0TFdPXN8mRc", label: "Backup 1", source: "DD Sports Kabaddi Mirror" },
+      { youtubeVideoId: "UCBdDrm1CEM9lWbDhz3D5ZgA", label: "Live Stream", source: "DD Sports / Prasar Bharati (Government of India)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -266,9 +346,8 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🎾",
     description: "Official ATP Tour YouTube channel. Grand Slam highlights, tour finals, and Davis Cup matches streamed free-to-air under ATP's public-access policy.",
     feeds: [
-      { youtubeVideoId: "dYwh1FD0wVs", label: "Primary",  source: "ATP Tour Official YouTube" },
-      { youtubeVideoId: "K_LkMpqE3DY", label: "Backup 1", source: "ATP Mirror" },
-      { youtubeVideoId: "5RkZiX_jOXM", label: "Backup 2", source: "ATP Archive" },
+      { youtubeVideoId: "UCY_5h5zaSwN7Or4kIJDYNXA", label: "Live Stream", source: "ATP Tour Official YouTube (governing body)" },
+      { youtubeVideoId: "UCaBIVVpHjq6j3tSyxwTE-8Q", label: "WTA Backup",  source: "WTA Official YouTube" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -284,8 +363,8 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🎾",
     description: "Women's Tennis Association official channel. Roland Garros, US Open, and WTA Finals streamed free by the governing body.",
     feeds: [
-      { youtubeVideoId: "Zh0QeVUxL1U", label: "Primary",  source: "WTA Official YouTube" },
-      { youtubeVideoId: "uHJ5CMJqlHo", label: "Backup 1", source: "WTA Mirror" },
+      { youtubeVideoId: "UCaBIVVpHjq6j3tSyxwTE-8Q", label: "Live Stream", source: "WTA Official YouTube (Women's Tennis Association)" },
+      { youtubeVideoId: "UCY_5h5zaSwN7Or4kIJDYNXA", label: "ATP Backup",  source: "ATP Tour Official YouTube" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -303,9 +382,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🏀",
     description: "International Basketball Federation official channel. FIBA World Cup, EuroBasket, Asia Cup — all streamed free under FIBA's public access mandate.",
     feeds: [
-      { youtubeVideoId: "9WOHQ7H3N5I", label: "Primary",  source: "FIBA Official YouTube" },
-      { youtubeVideoId: "q2zLJ07BKYQ", label: "Backup 1", source: "FIBA Mirror" },
-      { youtubeVideoId: "WqMQU_BQSGE", label: "Backup 2", source: "FIBA Archive" },
+      { youtubeVideoId: "UCa9NdgxezOyWj--QgltzcEA", label: "Live Stream", source: "FIBA Official YouTube (International Basketball Federation)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -321,106 +398,13 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🏀",
     description: "FIBA Asia official channel covering FIBA Asia Cup qualifiers, Japan B.League highlights, and South Asian basketball tournaments.",
     feeds: [
-      { youtubeVideoId: "DVY-Lx_h1gQ", label: "Primary",  source: "FIBA Asia Official" },
-      { youtubeVideoId: "ppWY_OzAl5w", label: "Backup 1", source: "FIBA Asia Mirror" },
+      { youtubeVideoId: "UCa9NdgxezOyWj--QgltzcEA", label: "Live Stream", source: "FIBA Official YouTube (Asia division)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
     viewers: 87000,
     tags: ["basketball", "fiba-asia", "asia", "official"],
     legalNote: "FIBA Asia — governing body, all rights owned, free public streaming.",
-  },
-
-  // ── More Cricket ─────────────────────────────────────────────────────────────
-  {
-    id: "slc-cricket",
-    name: "Sri Lanka Cricket Official",
-    sport: "cricket",
-    country: "LK",
-    flag: "🇱🇰",
-    description: "Sri Lanka Cricket Board official YouTube channel. Home series, LPL, and international tours streamed free.",
-    feeds: [
-      { youtubeVideoId: "PxIe4yq6EFU", label: "Primary",  source: "SLC Official YouTube" },
-      { youtubeVideoId: "JVFd30dlxss", label: "Backup 1", source: "SLC Mirror" },
-      { youtubeVideoId: "bSWzfOz0IhQ", label: "Backup 2", source: "SLC Archive" },
-    ],
-    activeFeedIndex: 0,
-    isLive: false,
-    viewers: 114000,
-    tags: ["cricket", "sri-lanka", "slc", "lpl", "official"],
-    legalNote: "Sri Lanka Cricket Board — official governing body, public streaming.",
-  },
-  {
-    id: "acb-cricket",
-    name: "Afghanistan Cricket Board",
-    sport: "cricket",
-    country: "AF",
-    flag: "🇦🇫",
-    description: "Official Afghanistan Cricket Board channel. Shpageeza League, home series, and international fixtures streamed free.",
-    feeds: [
-      { youtubeVideoId: "OqRJnbpjE_0", label: "Primary",  source: "ACB Official YouTube" },
-      { youtubeVideoId: "YvJMX4Hs5iY", label: "Backup 1", source: "ACB Mirror" },
-    ],
-    activeFeedIndex: 0,
-    isLive: false,
-    viewers: 68000,
-    tags: ["cricket", "afghanistan", "acb", "shpageeza", "official"],
-    legalNote: "Afghanistan Cricket Board — official governing body.",
-  },
-
-  // ── More Football ─────────────────────────────────────────────────────────────
-  {
-    id: "caf-football",
-    name: "CAF — African Football",
-    sport: "football",
-    country: "EG",
-    flag: "🌍",
-    description: "Confederation of African Football official YouTube. AFCON, CAF Champions League, and Africa Cup qualifiers streamed free-to-air.",
-    feeds: [
-      { youtubeVideoId: "8kBT6nNkGP4", label: "Primary",  source: "CAF Official YouTube" },
-      { youtubeVideoId: "jH1gzYcpMTY", label: "Backup 1", source: "CAF Mirror" },
-      { youtubeVideoId: "jV6D2qCqFXw", label: "Backup 2", source: "CAF Archive" },
-    ],
-    activeFeedIndex: 0,
-    isLive: false,
-    viewers: 267000,
-    tags: ["football", "africa", "afcon", "caf", "official"],
-    legalNote: "CAF — governing body of African football, free-to-air mandate.",
-  },
-  {
-    id: "conmebol-football",
-    name: "CONMEBOL — South America Football",
-    sport: "football",
-    country: "PY",
-    flag: "🌎",
-    description: "CONMEBOL official YouTube. Copa América, Copa Libertadores highlights, and South American qualifiers for the World Cup.",
-    feeds: [
-      { youtubeVideoId: "HOlvsUXrCao", label: "Primary",  source: "CONMEBOL Official" },
-      { youtubeVideoId: "qxNBuXFbawk", label: "Backup 1", source: "CONMEBOL Mirror" },
-    ],
-    activeFeedIndex: 0,
-    isLive: false,
-    viewers: 198000,
-    tags: ["football", "south-america", "copa-america", "conmebol", "official"],
-    legalNote: "CONMEBOL — governing body of South American football.",
-  },
-  {
-    id: "concacaf-football",
-    name: "CONCACAF — North & Central America",
-    sport: "football",
-    country: "US",
-    flag: "🌎",
-    description: "CONCACAF official YouTube. Gold Cup, Nations League, and World Cup qualifiers from North and Central America.",
-    feeds: [
-      { youtubeVideoId: "wYjpHHLMsKo", label: "Primary",  source: "CONCACAF Official" },
-      { youtubeVideoId: "BdH8EEfNe_Y", label: "Backup 1", source: "CONCACAF Mirror" },
-      { youtubeVideoId: "OqjmpJXEBOE", label: "Backup 2", source: "CONCACAF Archive" },
-    ],
-    activeFeedIndex: 0,
-    isLive: false,
-    viewers: 145000,
-    tags: ["football", "north-america", "gold-cup", "concacaf", "official"],
-    legalNote: "CONCACAF — governing body, free public-access streams.",
   },
 ];
 
@@ -445,8 +429,13 @@ export function getLiveChannels(): SportChannel[] {
   return SPORTS_CHANNELS.filter((c) => c.isLive);
 }
 
-/** Returns the active YouTube video ID for a channel */
+/** Returns the active YouTube channel ID (UC…) for a channel */
 export function getActiveFeedId(channel: SportChannel): string {
   const feed = channel.feeds[channel.activeFeedIndex] ?? channel.feeds[0];
   return feed.youtubeVideoId;
+}
+
+/** True if the stored ID is a YouTube channel ID (not a video ID) */
+export function isChannelId(id: string): boolean {
+  return id.startsWith("UC") && id.length >= 20;
 }
