@@ -144,6 +144,13 @@ export const DRAMA_POOL: PoolEntry[] = [
 
   // ── HAR PAL GEO ──────────────────────────────────────────────────────────
   {
+    title:        "Kuch Ankahi — Episode 1 | Sajal Aly | Bilal Abbas | ARY Digital (Eng Sub)",
+    videoUrl:     yt("ePoY-f0Ll8s"),
+    country:      "PK", language: "ur", year: 2023, genre: "Romantic Drama",
+    thumbnailUrl: th("ePoY-f0Ll8s"),
+    description:  "Pakistan's biggest 2023 hit — 21M+ views. Stars Sajal Aly & Bilal Abbas Khan.",
+  },
+  {
     title:        "Tere Bin — Episode 1 | Yumna Zaidi | Wahaj Ali | HAR PAL GEO (Eng Sub)",
     videoUrl:     yt("wykbxHM2Ch4"),
     country:      "PK", language: "ur", year: 2023, genre: "Romantic Drama",
