@@ -1,14 +1,31 @@
 /**
- * YouTube service — serves content from the media_library DB first,
- * with a MOCK_VIDEOS fallback for items not yet indexed.
- * Uses real YouTube video IDs so iFrame embeds and ytimg.com thumbnails work
- * with zero API keys required.
+ * YouTube service — two operating modes:
+ *
+ *  LIVE MODE   (YOUTUBE_API_KEY is set)
+ *    Search, feeds, and trending all hit the YouTube Data API v3 directly
+ *    through this backend proxy. The browser never sees youtube.com in its
+ *    network tab. NSFW filter + safeSearch=strict are applied as a core
+ *    system requirement. Results are returned in our VideoItem format.
+ *
+ *  OFFLINE MODE  (no API key)
+ *    Falls back to the indexed media_library DB + a curated mock pool so
+ *    the app stays functional without a quota-consuming API key.
  */
 import { MOCK_VIDEOS, MOCK_CATEGORIES, type MockVideo } from "./mock-data.js";
 import { db } from "@workspace/db";
 import { mediaLibrary } from "@workspace/db";
 import { eq, ilike, or, and, sql } from "drizzle-orm";
 import type { MediaItem } from "@workspace/db";
+import { isSafeVideo } from "./nsfw-filter.js";
+
+// ── Live YouTube API config ───────────────────────────────────────────────────
+const YT_API_BASE = "https://www.googleapis.com/youtube/v3";
+const YT_API_KEY  = process.env.YOUTUBE_API_KEY ?? "";
+
+/** True when the YouTube Data API key is configured — enables live mode */
+export function hasYouTubeApiKey(): boolean {
+  return YT_API_KEY.trim().length > 0;
+}
 
 export interface Thumbnail {
   url: string;
@@ -234,6 +251,186 @@ function paginate(
   return { items: page, nextPageToken: next, prevPageToken: prev };
 }
 
+// ── Live YouTube API types ─────────────────────────────────────────────────────
+
+interface YTSnippet {
+  title: string;
+  description: string;
+  channelId: string;
+  channelTitle: string;
+  publishedAt: string;
+  thumbnails: {
+    default?: { url: string; width?: number; height?: number };
+    medium?:  { url: string; width?: number; height?: number };
+    high?:    { url: string; width?: number; height?: number };
+    maxres?:  { url: string; width?: number; height?: number };
+  };
+  liveBroadcastContent?: string;
+  categoryId?: string;
+}
+
+interface YTSearchItem {
+  id: { videoId: string };
+  snippet: YTSnippet;
+}
+
+interface YTVideoItem {
+  id: string;
+  snippet: YTSnippet;
+  contentDetails?: { duration: string };
+  statistics?: { viewCount?: string; likeCount?: string };
+}
+
+interface YTListResponse<T> {
+  nextPageToken?: string;
+  prevPageToken?: string;
+  pageInfo?: { totalResults?: number };
+  items: T[];
+}
+
+/** Map a raw YouTube /videos item → our VideoItem format */
+function ytVideoToItem(v: YTVideoItem, regionCode: string, feedType: string): VideoItem {
+  const sn = v.snippet;
+  return {
+    id:            v.id,
+    title:         sn.title,
+    description:   sn.description,
+    channelId:     sn.channelId,
+    channelTitle:  sn.channelTitle,
+    publishedAt:   sn.publishedAt,
+    thumbnails: {
+      default: sn.thumbnails.default ?? { url: `https://i.ytimg.com/vi/${v.id}/default.jpg` },
+      medium:  sn.thumbnails.medium  ?? sn.thumbnails.high,
+      high:    sn.thumbnails.maxres  ?? sn.thumbnails.high,
+    },
+    duration:      v.contentDetails?.duration ?? null,
+    viewCount:     v.statistics?.viewCount    ?? null,
+    likeCount:     v.statistics?.likeCount    ?? null,
+    categoryId:    sn.categoryId              ?? null,
+    regionCode,
+    liveStatus:    sn.liveBroadcastContent === "live" ? "live" : null,
+    feedType,
+    seriesId:      null,
+    episodeNumber: null,
+  };
+}
+
+/**
+ * Batch-fetch full video details (duration, stats) for a list of IDs.
+ * One call to /videos?part=snippet,contentDetails,statistics
+ */
+async function ytFetchDetails(ids: string[], regionCode: string, feedType: string): Promise<VideoItem[]> {
+  if (!ids.length) return [];
+  const url = new URL(`${YT_API_BASE}/videos`);
+  url.searchParams.set("part", "snippet,contentDetails,statistics");
+  url.searchParams.set("id", ids.join(","));
+  url.searchParams.set("key", YT_API_KEY);
+  const res = await fetch(url.toString());
+  if (!res.ok) throw new Error(`YouTube /videos ${res.status}`);
+  const data = await res.json() as YTListResponse<YTVideoItem>;
+  return (data.items ?? [])
+    .map((v) => ytVideoToItem(v, regionCode, feedType))
+    .filter((v) => isSafeVideo(v.title, v.description, v.categoryId));
+}
+
+/**
+ * Live search — calls /search then enriches with /videos for duration+stats.
+ * safeSearch=strict + NSFW keyword filter applied as a core system requirement.
+ * Results arrive in YouTube's own relevance order, untouched.
+ */
+async function liveYouTubeSearch(
+  q: string,
+  regionCode: string,
+  feedType: string,
+  pageToken: string | undefined,
+  hl: string,
+): Promise<VideoFeed> {
+  const url = new URL(`${YT_API_BASE}/search`);
+  url.searchParams.set("part", "snippet");
+  url.searchParams.set("q", q);
+  url.searchParams.set("type", "video");
+  url.searchParams.set("safeSearch", "strict");
+  url.searchParams.set("regionCode", regionCode);
+  url.searchParams.set("hl", hl);
+  url.searchParams.set("maxResults", "20");
+  url.searchParams.set("key", YT_API_KEY);
+  if (pageToken)             url.searchParams.set("pageToken", pageToken);
+  if (feedType === "live")   url.searchParams.set("eventType", "live");
+  if (feedType === "reels")  url.searchParams.set("videoDuration", "short");
+  if (feedType === "movies") url.searchParams.set("videoType", "movie");
+
+  const res = await fetch(url.toString());
+  if (!res.ok) throw new Error(`YouTube /search ${res.status}: ${await res.text()}`);
+  const data = await res.json() as YTListResponse<YTSearchItem>;
+
+  const ids = (data.items ?? []).map((i) => i.id.videoId).filter(Boolean);
+  const items = await ytFetchDetails(ids, regionCode, feedType);
+
+  return {
+    items,
+    nextPageToken: data.nextPageToken ?? null,
+    prevPageToken: data.prevPageToken ?? null,
+    totalResults:  data.pageInfo?.totalResults ?? items.length,
+    regionCode,
+    feedType,
+  };
+}
+
+/**
+ * Live trending/feed — YouTube mostPopular chart for the user's region.
+ */
+async function liveYouTubeFeed(
+  regionCode: string,
+  categoryId: string | undefined,
+  feedType: string,
+  pageToken: string | undefined,
+  hl: string,
+): Promise<VideoFeed> {
+  const url = new URL(`${YT_API_BASE}/videos`);
+  url.searchParams.set("part", "snippet,contentDetails,statistics");
+  url.searchParams.set("chart", "mostPopular");
+  url.searchParams.set("regionCode", regionCode);
+  url.searchParams.set("hl", hl);
+  url.searchParams.set("maxResults", "20");
+  url.searchParams.set("key", YT_API_KEY);
+  if (pageToken) url.searchParams.set("pageToken", pageToken);
+  if (categoryId) url.searchParams.set("videoCategoryId", categoryId);
+
+  const res = await fetch(url.toString());
+  if (!res.ok) throw new Error(`YouTube /videos trending ${res.status}`);
+  const data = await res.json() as YTListResponse<YTVideoItem>;
+
+  const items = (data.items ?? [])
+    .map((v) => ytVideoToItem(v, regionCode, feedType))
+    .filter((v) => isSafeVideo(v.title, v.description, v.categoryId));
+
+  return {
+    items,
+    nextPageToken: data.nextPageToken ?? null,
+    prevPageToken: data.prevPageToken ?? null,
+    totalResults:  data.pageInfo?.totalResults ?? items.length,
+    regionCode,
+    feedType,
+  };
+}
+
+/**
+ * Live single-video detail lookup via /videos?id=
+ */
+async function liveYouTubeVideoById(videoId: string): Promise<VideoItem | null> {
+  const url = new URL(`${YT_API_BASE}/videos`);
+  url.searchParams.set("part", "snippet,contentDetails,statistics");
+  url.searchParams.set("id", videoId);
+  url.searchParams.set("key", YT_API_KEY);
+  const res = await fetch(url.toString());
+  if (!res.ok) return null;
+  const data = await res.json() as YTListResponse<YTVideoItem>;
+  const v = data.items?.[0];
+  if (!v) return null;
+  const item = ytVideoToItem(v, "US", "any");
+  return isSafeVideo(item.title, item.description, item.categoryId) ? item : null;
+}
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 export async function getVideoFeed(
@@ -241,8 +438,13 @@ export async function getVideoFeed(
   categoryId?: string,
   feedType = "trending",
   pageToken?: string,
-  _hl = "en"
+  hl = "en"
 ): Promise<VideoFeed> {
+  // LIVE MODE — YouTube mostPopular chart for this region
+  if (hasYouTubeApiKey()) {
+    return liveYouTubeFeed(regionCode, categoryId, feedType, pageToken, hl);
+  }
+  // OFFLINE MODE — DB + mock pool
   const regional = byRegion(MOCK_VIDEOS, regionCode);
   let filtered = regional.filter((v) => v.feedTypes.includes(feedType));
   if (categoryId) filtered = filtered.filter((v) => v.categoryId === categoryId);
@@ -256,6 +458,11 @@ export async function getTrendingVideos(
   categoryId?: string,
   maxResults = 20
 ): Promise<VideoFeed> {
+  // LIVE MODE — YouTube mostPopular chart
+  if (hasYouTubeApiKey()) {
+    return liveYouTubeFeed(regionCode, categoryId, "trending", undefined, "en");
+  }
+  // OFFLINE MODE
   const regional = byRegion(MOCK_VIDEOS, regionCode);
   let filtered = regional.filter((v) => v.feedTypes.includes("trending"));
   if (categoryId) filtered = filtered.filter((v) => v.categoryId === categoryId);
@@ -268,12 +475,14 @@ export async function searchVideos(
   regionCode = "US",
   feedType = "any",
   pageToken?: string,
-  _hl = "en"
+  hl = "en"
 ): Promise<VideoFeed> {
-  // 1) Search media_library DB — this is the indexed drama/movie content
+  // LIVE MODE — direct YouTube search, results in YouTube's own order
+  if (hasYouTubeApiKey()) {
+    return liveYouTubeSearch(q, regionCode, feedType, pageToken, hl);
+  }
+  // OFFLINE MODE — DB first, mock pool supplement
   const dbResults = await dbSearchVideos(q, feedType, 60);
-
-  // 2) Also search mock pool (global/sample content) for breadth
   const lower = q.toLowerCase();
   const regional = byRegion(MOCK_VIDEOS, regionCode);
   let filtered = regional.filter(
@@ -284,11 +493,8 @@ export async function searchVideos(
   );
   if (feedType !== "any") filtered = filtered.filter((v) => v.feedTypes.includes(feedType));
   const mockItems = filtered.map((v) => toVideoItem(v, regionCode, feedType));
-
-  // 3) Merge: DB results first (priority), then unique mock items
   const seen = new Set(dbResults.map((v) => v.id));
   const merged = [...dbResults, ...mockItems.filter((v) => !seen.has(v.id))];
-
   const { items, nextPageToken, prevPageToken } = paginate(merged, pageToken);
   return { items, nextPageToken, prevPageToken, totalResults: merged.length, regionCode, feedType };
 }
@@ -298,6 +504,9 @@ export async function getVideosByIds(
   regionCode = "US",
   feedType = "trending"
 ): Promise<VideoItem[]> {
+  if (hasYouTubeApiKey()) {
+    return ytFetchDetails(ids, regionCode, feedType);
+  }
   return ids
     .map((id) => MOCK_VIDEOS.find((v) => v.id === id))
     .filter(Boolean)
@@ -305,11 +514,17 @@ export async function getVideosByIds(
 }
 
 export async function getVideoById(videoId: string): Promise<VideoItem | null> {
-  // 1) Check mock pool first (fast, synchronous)
+  // 1) Check mock pool (fast, synchronous)
   const v = MOCK_VIDEOS.find((m) => m.id === videoId);
   if (v) return toVideoItem(v, "US", v.feedTypes[0] || "trending");
-  // 2) Fall back to the indexed media_library
-  return dbGetVideoById(videoId);
+  // 2) Check media_library DB
+  const dbItem = await dbGetVideoById(videoId);
+  if (dbItem) return dbItem;
+  // 3) LIVE MODE — look up via YouTube API (handles live search results)
+  if (hasYouTubeApiKey()) {
+    return liveYouTubeVideoById(videoId);
+  }
+  return null;
 }
 
 export async function getRelatedVideos(
