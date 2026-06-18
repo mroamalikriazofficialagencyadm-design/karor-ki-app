@@ -621,7 +621,7 @@ export default function MediaBrowsePage() {
                           onClick={() => {
                             markWatched(item.id, Math.min(prog + 0.1, 0.95));
                             const ytId2 = youtubeId(item.videoUrl);
-                            if (ytId2) navigate(`/watch?v=${ytId2}`);
+                            if (ytId2) navigate(`/watch/${ytId2}`);
                             else setSelected(item);
                           }}>
                           <div className="relative rounded-lg overflow-hidden bg-[#1c1c2a]" style={{ paddingTop: "56.25%" }}>
@@ -672,7 +672,7 @@ export default function MediaBrowsePage() {
                       onClick={() => {
                         markWatched(item.id, 0.12);
                         const ytId = youtubeId(item.videoUrl);
-                        if (ytId) navigate(`/watch?v=${ytId}`);
+                        if (ytId) navigate(`/watch/${ytId}`);
                         else      setSelected(item);
                       }}
                     />

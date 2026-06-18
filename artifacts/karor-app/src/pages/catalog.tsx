@@ -341,7 +341,7 @@ export default function CatalogPage() {
   const handlePlay = useCallback((item: CatalogItem) => {
     markWatched(item.id, 0.12);
     const ytId = extractYouTubeId(item.videoUrl);
-    if (ytId) { navigate(`/watch?v=${ytId}`); return; }
+    if (ytId) { navigate(`/watch/${ytId}`); return; }
     setArchiveItem(item);
   }, [navigate, markWatched]);
 
