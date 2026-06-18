@@ -104,7 +104,18 @@ function SportsPlayer({
     if (timeoutRef.current) { clearTimeout(timeoutRef.current); timeoutRef.current = null; }
   }, []);
 
-  // Advance to next feed (ref-safe — no stale closure)
+  // Arm a fresh N-second watchdog for the current feed.
+  // Uses timeoutRef directly so advanceFeed can call it without a circular dep.
+  const armWatchdog = useCallback((ms: number, reason: string, advance: () => void) => {
+    clearAutoTimeout();
+    timeoutRef.current = setTimeout(() => {
+      if (!playingRef.current) advance();
+    }, ms);
+    void reason; // captured by advance closure
+  }, [clearAutoTimeout]);
+
+  // Advance to next feed (ref-safe — no stale closure).
+  // Re-arms a watchdog for the new feed automatically.
   const advanceFeed = useCallback((reason = "Feed unavailable") => {
     clearAutoTimeout();
     const ch   = channelRef.current;
@@ -117,6 +128,10 @@ function SportsPlayer({
         setSwitching(false);
         setError(false);
         playingRef.current = false;
+        // ↓ Re-arm watchdog for backup feed — catches channels stuck on "unavailable"
+        timeoutRef.current = setTimeout(() => {
+          if (!playingRef.current) advanceFeed("Backup feed also unavailable");
+        }, 10_000);
       }, 600);
     } else {
       setOfflineReason(reason);
@@ -124,13 +139,12 @@ function SportsPlayer({
     }
   }, [clearAutoTimeout]);
 
-  // Arm a 10 s timeout: if YouTube hasn't sent a "playing" signal → try next feed
+  // Arm the initial 10 s watchdog (used on first channel load and manual selection)
   const armTimeout = useCallback(() => {
-    clearAutoTimeout();
-    timeoutRef.current = setTimeout(() => {
-      if (!playingRef.current) advanceFeed("Stream not responding — trying next feed");
-    }, 10_000);
-  }, [advanceFeed, clearAutoTimeout]);
+    armWatchdog(10_000, "Stream not responding", () =>
+      advanceFeed("Channel not currently streaming live"),
+    );
+  }, [armWatchdog, advanceFeed]);
 
   // Fetch channel detail (feeds array)
   useEffect(() => {
@@ -152,14 +166,29 @@ function SportsPlayer({
     return clearAutoTimeout;
   }, [channelId, armTimeout, clearAutoTimeout]);
 
-  // YouTube IFrame API postMessage error detection
-  // YouTube sends messages from https://www.youtube.com with event "onError" and "onStateChange"
+  // YouTube IFrame API postMessage error detection.
+  //
+  // YouTube sends these events from https://www.youtube.com when enablejsapi=1:
+  //   onError         — explicit player error (codes 2/5/100/101/150)
+  //   onStateChange   — player state changed:
+  //     -1 = unstarted (player init OR live_stream channel offline — give 5 s)
+  //      0 = ended
+  //      1 = playing  ✅ disarm all timers
+  //      2 = paused
+  //      3 = buffering (trying to load — extend timer to 8 s)
+  //      5 = video cued
+  //
+  // live_stream?channel=UC… when channel is OFFLINE never fires onError.
+  // Instead it fires onStateChange: -1 and stays there, or shows YouTube's
+  // native "This video is unavailable" UI without any further events.
+  // We detect this via the -1 watchdog.
   useEffect(() => {
     function onMsg(e: MessageEvent) {
       if (e.origin !== "https://www.youtube.com") return;
       try {
         const data = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
-        // Error codes: 2=invalid ID, 5=HTML5 error, 100=not found, 101/150=restricted
+
+        // ── Explicit errors → immediate advance ──────────────────────────────
         if (data?.event === "onError") {
           const code: number = data.info ?? 0;
           const reason =
@@ -168,11 +197,45 @@ function SportsPlayer({
             code === 2   ? "Invalid stream ID" :
             "Stream player error";
           advanceFeed(reason);
+          return;
         }
-        // State 1 = playing: disarm the timeout, stream is healthy
-        if (data?.event === "onStateChange" && data?.info === 1) {
-          playingRef.current = true;
-          clearAutoTimeout();
+
+        // ── State changes ────────────────────────────────────────────────────
+        if (data?.event === "onStateChange") {
+          const state: number = data.info;
+
+          if (state === 1) {
+            // ✅ Playing — channel is live, stream is healthy
+            playingRef.current = true;
+            clearAutoTimeout();
+
+          } else if (state === 3) {
+            // Buffering — channel IS streaming but still loading.
+            // Extend timeout to 8 s; if it doesn't reach state 1 → advance.
+            clearAutoTimeout();
+            timeoutRef.current = setTimeout(() => {
+              if (!playingRef.current)
+                advanceFeed("Stream buffering timeout — checking backup");
+            }, 8_000);
+
+          } else if (state === -1) {
+            // Unstarted — happens on player init AND when live_stream channel is offline.
+            // Normal flow: -1 → 3 (buffering) → 1 (playing).
+            // Offline flow: -1 → stays -1 forever (YouTube shows "unavailable" UI).
+            // Give 5 s from this event; if we don't hit state 3 or 1, advance.
+            // We only set the timer if a longer one isn't already running
+            // (the initial 10 s armTimeout may already be active).
+            if (!timeoutRef.current) {
+              timeoutRef.current = setTimeout(() => {
+                if (!playingRef.current)
+                  advanceFeed("Channel is not currently streaming live");
+              }, 5_000);
+            }
+
+          } else if (state === 0) {
+            // Ended — live stream stopped mid-watch
+            advanceFeed("Live stream ended — checking backup");
+          }
         }
       } catch { /* ignore non-JSON messages */ }
     }
