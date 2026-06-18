@@ -14,6 +14,7 @@ import { db } from "@workspace/db";
 import { contentChannels, contentMovies, contentHealthLog } from "@workspace/db";
 import { eq, desc, and, sql, ilike, isNotNull, ne } from "drizzle-orm";
 import { getRobotStatus, triggerManualRefresh } from "../lib/content-robot.js";
+import { getValidationLog } from "../lib/link-validator.js";
 import { logger } from "../lib/logger.js";
 
 const router = Router();
@@ -188,6 +189,20 @@ router.post("/content/robot/refresh", async (req, res) => {
     ok:      true,
     message: `${type} refresh triggered — running in background`,
     type,
+  });
+});
+
+// ── GET /content/validation-log ───────────────────────────────────────────────
+// Real-time ring buffer of last 200 validation events (disabled, recovered, pruned)
+router.get("/content/validation-log", (_req, res) => {
+  const log   = getValidationLog();
+  const stats = getRobotStatus().validator;
+  res.json({
+    events:      log,
+    totalEvents: log.length,
+    config:      stats.config,
+    lastRunAt:   stats.lastRunAt,
+    lastStats:   stats.lastStats,
   });
 });
 
