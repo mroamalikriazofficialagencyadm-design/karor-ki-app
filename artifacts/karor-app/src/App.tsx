@@ -43,6 +43,7 @@ const Login        = lazy(() => import("@/pages/login"));
 const MediaBrowse  = lazy(() => import("@/pages/media-browse"));
 const AdminContent = lazy(() => import("@/pages/admin-content"));
 const AdminBots    = lazy(() => import("@/pages/admin-bots"));
+const AdminHealth  = lazy(() => import("@/pages/admin-health"));
 const Profile      = lazy(() => import("@/pages/profile"));
 const Catalog        = lazy(() => import("@/pages/catalog"));
 const Legal          = lazy(() => import("@/pages/legal"));
@@ -118,6 +119,7 @@ function Router() {
         <Route path="/progress"             component={IndexProgress} />
         <Route path="/admin/content"        component={AdminContent} />
         <Route path="/admin/bots"           component={AdminBots} />
+        <Route path="/admin/health"         component={AdminHealth} />
         <Route path="/legal"                component={Legal} />
         <Route                               component={NotFound} />
       </Switch>

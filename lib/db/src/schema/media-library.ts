@@ -46,6 +46,14 @@ export const mediaLibrary = pgTable("media_library", {
   index("idx_ml_series_ep").on(t.seriesId, t.seasonNumber, t.episodeNumber),
   index("idx_ml_series_status").on(t.seriesStatus),
   index("idx_ml_type_status").on(t.type, t.seriesStatus, t.isActive),
+  // Browse queries: country-filtered listing (most common path)
+  index("idx_ml_country_active").on(t.country, t.isActive),
+  // Catalog queries: type + country + active compound (catalog.ts browse)
+  index("idx_ml_type_country_active").on(t.type, t.country, t.isActive),
+  // Pagination / recent-first ordering used on most list queries
+  index("idx_ml_created_at").on(t.createdAt),
+  // Genre browsing (catalog genre filter)
+  index("idx_ml_genre").on(t.genre),
 ]);
 
 export const MEDIA_TYPES = ["movie", "drama", "clip", "live"] as const;

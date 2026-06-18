@@ -76,23 +76,40 @@ router.get("/health/ready", async (_req, res) => {
 // ── GET /api/health/status — full diagnostic ──────────────────────────────────
 // Detailed status for monitoring dashboards (Datadog, Grafana, etc.).
 // Not used by load balancers — intentionally verbose.
+
+// CPU usage sampler: compare two snapshots 500ms apart for a real percentage.
+async function sampleCpuPercent(): Promise<number> {
+  const t0 = process.cpuUsage();
+  const wall0 = Date.now();
+  await new Promise(r => setTimeout(r, 500));
+  const t1 = process.cpuUsage(t0);
+  const wallMs = Date.now() - wall0;
+  // user + sys microseconds consumed in wallMs milliseconds of real time
+  const cpuMs = (t1.user + t1.system) / 1000;
+  return Math.min(100, Math.round((cpuMs / wallMs) * 100));
+}
+
 router.get("/health/status", async (_req, res) => {
   const mem  = process.memoryUsage();
   const toMB = (b: number) => `${(b / 1_048_576).toFixed(1)} MB`;
+  const toMBRaw = (b: number) => parseFloat((b / 1_048_576).toFixed(1));
 
-  let dbStatus    = "unknown";
-  let dbLatencyMs: number | null = null;
-  try {
-    const t0 = Date.now();
-    await pool.query("SELECT 1");
-    dbLatencyMs = Date.now() - t0;
-    dbStatus    = "ok";
-  } catch {
-    dbStatus = "error";
-  }
+  // Run DB check and CPU sample in parallel
+  const [dbResult, cpuPercent] = await Promise.all([
+    (async () => {
+      try {
+        const t0 = Date.now();
+        await pool.query("SELECT 1");
+        return { status: "ok", latencyMs: Date.now() - t0 };
+      } catch {
+        return { status: "error", latencyMs: null };
+      }
+    })(),
+    sampleCpuPercent(),
+  ]);
 
   res.json({
-    status:      dbStatus === "ok" ? "healthy" : "degraded",
+    status:      dbResult.status === "ok" ? "healthy" : "degraded",
     version:     process.env["npm_package_version"] ?? "unknown",
     nodeVersion: process.version,
     uptime: {
@@ -100,19 +117,28 @@ router.get("/health/status", async (_req, res) => {
       human:   formatUptime(Date.now() - START_TIME),
     },
     database: {
-      status:      dbStatus,
-      latencyMs:   dbLatencyMs,
+      status:      dbResult.status,
+      latencyMs:   dbResult.latencyMs,
       poolTotal:   pool.totalCount,
       poolIdle:    pool.idleCount,
       poolWaiting: pool.waitingCount,
+      poolMax:     20,
     },
     cache:     cache.stats(),
     coalescer: coalescerStats(),
     memory: {
-      rss:       toMB(mem.rss),
-      heapUsed:  toMB(mem.heapUsed),
-      heapTotal: toMB(mem.heapTotal),
-      external:  toMB(mem.external),
+      rss:           toMB(mem.rss),
+      rssRaw:        toMBRaw(mem.rss),
+      heapUsed:      toMB(mem.heapUsed),
+      heapUsedRaw:   toMBRaw(mem.heapUsed),
+      heapTotal:     toMB(mem.heapTotal),
+      heapTotalRaw:  toMBRaw(mem.heapTotal),
+      external:      toMB(mem.external),
+      heapPercent:   Math.round((mem.heapUsed / mem.heapTotal) * 100),
+    },
+    cpu: {
+      percent:    cpuPercent,
+      cores:      1,
     },
     time: new Date().toISOString(),
   });
