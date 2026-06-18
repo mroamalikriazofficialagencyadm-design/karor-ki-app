@@ -1,53 +1,45 @@
 /**
  * EpisodeQueue — Binge-watch episode browser.
  *
- * Shows a horizontally-scrollable episode strip + a full Season/Episode selector
- * panel below the video player. Fetches episodes from /api/videos/series-episodes
- * using the current video title. Highlights the active episode.
+ * Strict Series-Lock: fetches episodes using the current videoId which the
+ * server resolves to the exact seriesId. No fuzzy title matching.
+ * If the video is standalone (no series), the panel hides automatically.
  *
  * Features:
  *   - Episode strip: tap any card to jump straight to that episode
  *   - Season picker: dropdown when multiple seasons exist
- *   - "Auto-Play Next" badge on the next queued episode
+ *   - "Next" badge on the auto-queued episode
  *   - Skeleton loading state
- *   - Graceful hide when < 2 episodes found (no episode info in title)
+ *   - Graceful hide when video is standalone or has only 1 episode indexed
  */
 
 import { useState, useMemo, useRef, useEffect } from "react";
-import { useLocation } from "wouter";
 import { useGetSeriesEpisodes, getGetSeriesEpisodesQueryKey } from "@workspace/api-client-react";
-import { detectEpisode } from "@/lib/episode-detect";
 import { useAdMob } from "@/contexts/AdMobContext";
 import { PlayCircle, ChevronDown, ListVideo } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Skeleton } from "@/components/ui/skeleton";
 
 interface Props {
+  /** YouTube video ID of the currently playing episode */
   currentVideoId: string;
-  currentTitle:   string;
-  /** ID of the episode queued for auto-play (from findNextEpisode) */
+  /** ID of the episode queued for auto-play (from strict series order) */
   nextEpisodeId?: string | null;
 }
 
-export function EpisodeQueue({ currentVideoId, currentTitle, nextEpisodeId }: Props) {
-  const [, navigate]         = useLocation();
+export function EpisodeQueue({ currentVideoId, nextEpisodeId }: Props) {
   const { interceptNavigation } = useAdMob();
-  const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
+  const [selectedSeason, setSelectedSeason]     = useState<number | null>(null);
   const [showSeasonPicker, setShowSeasonPicker] = useState(false);
   const activeRef = useRef<HTMLButtonElement>(null);
 
-  // Derive series title by stripping episode tokens client-side
-  const cleanTitle = useMemo(() => {
-    const ep = detectEpisode(currentTitle);
-    return ep?.seriesName ?? currentTitle;
-  }, [currentTitle]);
-
+  // ── Strict series lookup: server resolves videoId → exact seriesId ──────────
   const { data, isLoading } = useGetSeriesEpisodes(
-    { title: cleanTitle, maxResults: 120 },
+    { videoId: currentVideoId, maxResults: 120 },
     {
       query: {
-        queryKey:  getGetSeriesEpisodesQueryKey({ title: cleanTitle, maxResults: 120 }),
-        enabled:   !!cleanTitle && cleanTitle.length > 3,
+        queryKey:  getGetSeriesEpisodesQueryKey({ videoId: currentVideoId, maxResults: 120 }),
+        enabled:   !!currentVideoId,
         staleTime: 5 * 60 * 1000,
       },
     },
@@ -64,15 +56,19 @@ export function EpisodeQueue({ currentVideoId, currentTitle, nextEpisodeId }: Pr
     return Array.from(s).sort((a, b) => a - b);
   }, [allEpisodes]);
 
-  // Active season defaults to current video's season
-  const currentEpInfo = useMemo(() => detectEpisode(currentTitle), [currentTitle]);
-  const activeSeason = selectedSeason ?? currentEpInfo?.seasonNum ?? seasons[0] ?? null;
+  // Active season defaults to whatever season the current episode belongs to
+  const currentEpSeason = useMemo(() => {
+    const ep = allEpisodes.find(e => e.videoId === currentVideoId);
+    return ep?.seasonNumber ?? null;
+  }, [allEpisodes, currentVideoId]);
+
+  const activeSeason = selectedSeason ?? currentEpSeason ?? seasons[0] ?? null;
 
   // Filter episodes by active season (if seasons exist)
   const displayEpisodes = useMemo(() => {
     if (!seasons.length || activeSeason === null) return allEpisodes;
     return allEpisodes.filter(ep =>
-      ep.seasonNumber === activeSeason || ep.seasonNumber == null
+      ep.seasonNumber === activeSeason || ep.seasonNumber == null,
     );
   }, [allEpisodes, seasons, activeSeason]);
 
@@ -81,7 +77,7 @@ export function EpisodeQueue({ currentVideoId, currentTitle, nextEpisodeId }: Pr
     activeRef.current?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
   }, [data, currentVideoId]);
 
-  // Hide if not enough episodes to form a queue
+  // Hide when standalone (no series) or only 1 episode indexed so far
   if (!isLoading && allEpisodes.length < 2) return null;
 
   const handleEpisodeClick = (videoId: string) => {
@@ -234,14 +230,14 @@ export function EpisodeQueue({ currentVideoId, currentTitle, nextEpisodeId }: Pr
         </div>
       </div>
 
-      {/* Jump-to-episode grid (full list for season) */}
+      {/* Jump-to-episode number grid */}
       {!isLoading && displayEpisodes.some(ep => ep.episodeNumber != null) && (
         <div className="border-t border-white/8 px-4 py-3">
           <p className="text-[10px] text-white/30 uppercase tracking-wider font-semibold mb-2">Jump to Episode</p>
           <div className="flex flex-wrap gap-2">
             {displayEpisodes
               .filter(ep => ep.episodeNumber != null)
-              .slice(0, 40) // show up to 40 episode number pills
+              .slice(0, 40)
               .map(ep => {
                 const isActive = ep.videoId === currentVideoId;
                 return (

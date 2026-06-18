@@ -88,7 +88,9 @@ export const GetVideoFeedResponse = zod.object({
   "categoryId": zod.string().nullish(),
   "regionCode": zod.string().nullish(),
   "liveStatus": zod.string().nullish().describe('none | live | upcoming'),
-  "feedType": zod.string().nullish().describe('movies | reels | live | trending')
+  "feedType": zod.string().nullish().describe('movies | reels | live | trending'),
+  "seriesId": zod.string().nullish().describe('Series slug from media_library (null for standalone content)'),
+  "episodeNumber": zod.number().nullish().describe('Episode number within the series (null for non-episodic content)')
 })),
   "nextPageToken": zod.string().nullish(),
   "prevPageToken": zod.string().nullish(),
@@ -138,7 +140,9 @@ export const GetTrendingVideosResponse = zod.object({
   "categoryId": zod.string().nullish(),
   "regionCode": zod.string().nullish(),
   "liveStatus": zod.string().nullish().describe('none | live | upcoming'),
-  "feedType": zod.string().nullish().describe('movies | reels | live | trending')
+  "feedType": zod.string().nullish().describe('movies | reels | live | trending'),
+  "seriesId": zod.string().nullish().describe('Series slug from media_library (null for standalone content)'),
+  "episodeNumber": zod.number().nullish().describe('Episode number within the series (null for non-episodic content)')
 })),
   "nextPageToken": zod.string().nullish(),
   "prevPageToken": zod.string().nullish(),
@@ -190,7 +194,9 @@ export const SearchVideosResponse = zod.object({
   "categoryId": zod.string().nullish(),
   "regionCode": zod.string().nullish(),
   "liveStatus": zod.string().nullish().describe('none | live | upcoming'),
-  "feedType": zod.string().nullish().describe('movies | reels | live | trending')
+  "feedType": zod.string().nullish().describe('movies | reels | live | trending'),
+  "seriesId": zod.string().nullish().describe('Series slug from media_library (null for standalone content)'),
+  "episodeNumber": zod.number().nullish().describe('Episode number within the series (null for non-episodic content)')
 })),
   "nextPageToken": zod.string().nullish(),
   "prevPageToken": zod.string().nullish(),
@@ -237,21 +243,25 @@ export const GetVideoByIdResponse = zod.object({
   "categoryId": zod.string().nullish(),
   "regionCode": zod.string().nullish(),
   "liveStatus": zod.string().nullish().describe('none | live | upcoming'),
-  "feedType": zod.string().nullish().describe('movies | reels | live | trending')
+  "feedType": zod.string().nullish().describe('movies | reels | live | trending'),
+  "seriesId": zod.string().nullish().describe('Series slug from media_library (null for standalone content)'),
+  "episodeNumber": zod.number().nullish().describe('Episode number within the series (null for non-episodic content)')
 })
 
 
 /**
- * Searches the local media library for all episodes sharing the same
-series name (or seriesId). Returns them sorted by season + episode
-number so the client can render an episode queue.
+ * Returns all episodes of the exact same series, ordered by season +
+episode number. Accepts either a YouTube videoId (resolves to its
+seriesId automatically) or an explicit seriesId slug. The fuzzy
+title-match path has been removed — only exact series membership
+is returned, so the queue is always 100% series-locked.
 
  * @summary Get all episodes of a drama/series from the media library
  */
 export const GetSeriesEpisodesQueryParams = zod.object({
-  "title": zod.coerce.string().optional().describe('Title of any episode in the series. The API strips episode tokens (Episode 5, EP 5, S01E05 …) and matches on the series base name.\n'),
-  "seriesId": zod.coerce.string().optional().describe('Explicit series slug (overrides title-based lookup)'),
-  "maxResults": zod.coerce.number().optional().describe('Max results to return (default 60)')
+  "videoId": zod.coerce.string().optional().describe('YouTube video ID. The server resolves this to the video\'s seriesId in the DB and returns all sibling episodes. Returns an empty list when the video is not part of any indexed series.\n'),
+  "seriesId": zod.coerce.string().optional().describe('Explicit series slug — exact match only, no fuzzy fallback.'),
+  "maxResults": zod.coerce.number().optional().describe('Max results to return (default 120)')
 })
 
 export const GetSeriesEpisodesResponse = zod.object({
@@ -309,7 +319,9 @@ export const GetRelatedVideosResponse = zod.object({
   "categoryId": zod.string().nullish(),
   "regionCode": zod.string().nullish(),
   "liveStatus": zod.string().nullish().describe('none | live | upcoming'),
-  "feedType": zod.string().nullish().describe('movies | reels | live | trending')
+  "feedType": zod.string().nullish().describe('movies | reels | live | trending'),
+  "seriesId": zod.string().nullish().describe('Series slug from media_library (null for standalone content)'),
+  "episodeNumber": zod.number().nullish().describe('Episode number within the series (null for non-episodic content)')
 })),
   "nextPageToken": zod.string().nullish(),
   "prevPageToken": zod.string().nullish(),

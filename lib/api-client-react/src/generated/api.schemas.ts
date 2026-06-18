@@ -75,6 +75,16 @@ export interface VideoItem {
      * @nullable
      */
   feedType?: string | null;
+  /**
+     * Series slug from media_library (null for standalone content)
+     * @nullable
+     */
+  seriesId?: string | null;
+  /**
+     * Episode number within the series (null for non-episodic content)
+     * @nullable
+     */
+  episodeNumber?: number | null;
 }
 
 export interface VideoFeed {
@@ -210,16 +220,16 @@ export const SearchVideosFeedType = {
 
 export type GetSeriesEpisodesParams = {
 /**
- * Title of any episode in the series. The API strips episode tokens (Episode 5, EP 5, S01E05 …) and matches on the series base name.
+ * YouTube video ID. The server resolves this to the video's seriesId in the DB and returns all sibling episodes. Returns an empty list when the video is not part of any indexed series.
 
  */
-title?: string;
+videoId?: string;
 /**
- * Explicit series slug (overrides title-based lookup)
+ * Explicit series slug — exact match only, no fuzzy fallback.
  */
 seriesId?: string;
 /**
- * Max results to return (default 60)
+ * Max results to return (default 120)
  */
 maxResults?: number;
 };

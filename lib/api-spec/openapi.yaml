@@ -212,36 +212,39 @@ paths:
       tags: [videos]
       summary: Get all episodes of a drama/series from the media library
       description: |
-        Searches the local media library for all episodes sharing the same
-        series name (or seriesId). Returns them sorted by season + episode
-        number so the client can render an episode queue.
+        Returns all episodes of the exact same series, ordered by season +
+        episode number. Accepts either a YouTube videoId (resolves to its
+        seriesId automatically) or an explicit seriesId slug. The fuzzy
+        title-match path has been removed — only exact series membership
+        is returned, so the queue is always 100% series-locked.
       parameters:
         - in: query
-          name: title
+          name: videoId
           schema:
             type: string
           description: >
-            Title of any episode in the series. The API strips episode tokens
-            (Episode 5, EP 5, S01E05 …) and matches on the series base name.
+            YouTube video ID. The server resolves this to the video's
+            seriesId in the DB and returns all sibling episodes. Returns
+            an empty list when the video is not part of any indexed series.
         - in: query
           name: seriesId
           schema:
             type: string
-          description: Explicit series slug (overrides title-based lookup)
+          description: Explicit series slug — exact match only, no fuzzy fallback.
         - in: query
           name: maxResults
           schema:
             type: integer
-          description: Max results to return (default 60)
+          description: Max results to return (default 120)
       responses:
         "200":
-          description: Ordered list of series episodes
+          description: Ordered list of series episodes (empty when no series found)
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/SeriesEpisodesResponse"
         "400":
-          description: Missing title or seriesId
+          description: Missing videoId or seriesId
           content:
             application/json:
               schema:
@@ -378,6 +381,12 @@ components:
         feedType:
           type: ["string", "null"]
           description: movies | reels | live | trending
+        seriesId:
+          type: ["string", "null"]
+          description: Series slug from media_library (null for standalone content)
+        episodeNumber:
+          type: ["integer", "null"]
+          description: Episode number within the series (null for non-episodic content)
       required:
         - id
         - title

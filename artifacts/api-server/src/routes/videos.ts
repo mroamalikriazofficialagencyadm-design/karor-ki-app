@@ -8,7 +8,7 @@ import {
 } from "../lib/youtube.js";
 import { db } from "@workspace/db";
 import { mediaLibrary } from "@workspace/db";
-import { sql, ilike, or, eq, asc, isNotNull } from "drizzle-orm";
+import { sql, ilike, or, and, eq, asc, isNotNull } from "drizzle-orm";
 
 const router = Router();
 
@@ -96,79 +96,81 @@ router.get("/videos/search", async (req, res) => {
 });
 
 // ── GET /api/videos/series-episodes ──────────────────────────────────────────
-// Must be registered BEFORE /videos/:videoId to avoid param collision.
+// Strict Series-Lock: NO fuzzy title matching. Only exact seriesId membership.
+//
+// Accepts:
+//   ?videoId=<ytId>    → resolves the video's seriesId from DB, returns siblings
+//   ?seriesId=<slug>   → direct exact series lookup
+//
+// Returns empty episode list (not 400) when the video is standalone or unknown,
+// so the client can gracefully hide the queue panel.
 router.get("/videos/series-episodes", async (req, res) => {
-  const rawTitle    = typeof req.query.title    === "string" ? req.query.title    : null;
+  const rawVideoId  = typeof req.query.videoId  === "string" ? req.query.videoId  : null;
   const rawSeriesId = typeof req.query.seriesId === "string" ? req.query.seriesId : null;
   const maxResults  = Math.min(
-    typeof req.query.maxResults === "string" ? parseInt(req.query.maxResults, 10) : 60,
+    typeof req.query.maxResults === "string" ? parseInt(req.query.maxResults, 10) : 120,
     200,
   );
 
-  if (!rawTitle && !rawSeriesId) {
-    res.status(400).json({ error: "Provide title or seriesId" });
+  if (!rawVideoId && !rawSeriesId) {
+    res.status(400).json({ error: "Provide videoId or seriesId" });
     return;
   }
 
   try {
-    let rows;
-    let resolvedSeriesName = rawTitle ?? rawSeriesId ?? "";
     let resolvedSeriesId: string | null = rawSeriesId;
+    let resolvedSeriesName = rawSeriesId ?? "";
 
-    if (rawSeriesId) {
-      // Direct series_id lookup — fastest path
-      rows = await db
-        .select({
-          videoUrl:      mediaLibrary.videoUrl,
-          title:         mediaLibrary.title,
-          thumbnailUrl:  mediaLibrary.thumbnailUrl,
-          seriesId:      mediaLibrary.seriesId,
-          episodeNumber: mediaLibrary.episodeNumber,
-          seasonNumber:  mediaLibrary.seasonNumber,
-        })
+    // ── Path 1: videoId → resolve to seriesId via DB lookup ─────────────────
+    if (rawVideoId && !resolvedSeriesId) {
+      const videoRow = await db
+        .select({ seriesId: mediaLibrary.seriesId, title: mediaLibrary.title })
         .from(mediaLibrary)
-        .where(eq(mediaLibrary.seriesId, rawSeriesId))
-        .orderBy(
-          asc(mediaLibrary.seasonNumber),
-          asc(mediaLibrary.episodeNumber),
-        )
-        .limit(maxResults);
-    } else {
-      // Title-based: strip episode token → fuzzy LIKE match
-      const seriesBase = extractSeriesName(rawTitle!);
-      resolvedSeriesName = seriesBase;
-      const words = seriesBase
-        .split(/\s+/)
-        .filter(w => w.length > 2)
-        .slice(0, 4); // use top-4 words to avoid too-broad queries
+        .where(ilike(mediaLibrary.videoUrl, `%${rawVideoId}%`))
+        .limit(1);
 
-      if (!words.length) {
-        res.json({ seriesName: seriesBase, seriesId: null, episodes: [], total: 0 });
+      if (!videoRow.length || !videoRow[0]?.seriesId) {
+        // Video is not part of any series — return empty queue, not an error
+        res.json({ seriesName: "", seriesId: null, episodes: [], total: 0 });
         return;
       }
 
-      const conditions = words.map(w => ilike(mediaLibrary.title, `%${w}%`));
-      rows = await db
-        .select({
-          videoUrl:      mediaLibrary.videoUrl,
-          title:         mediaLibrary.title,
-          thumbnailUrl:  mediaLibrary.thumbnailUrl,
-          seriesId:      mediaLibrary.seriesId,
-          episodeNumber: mediaLibrary.episodeNumber,
-          seasonNumber:  mediaLibrary.seasonNumber,
-        })
-        .from(mediaLibrary)
-        .where(or(...conditions))
-        .orderBy(
-          asc(mediaLibrary.seasonNumber),
-          asc(mediaLibrary.episodeNumber),
-          asc(mediaLibrary.id),
-        )
-        .limit(maxResults);
+      resolvedSeriesId   = videoRow[0].seriesId;
+      resolvedSeriesName = resolvedSeriesId;
+    }
 
-      if (rows.length > 0 && rows[0]?.seriesId) {
-        resolvedSeriesId = rows[0].seriesId;
-      }
+    if (!resolvedSeriesId) {
+      res.json({ seriesName: "", seriesId: null, episodes: [], total: 0 });
+      return;
+    }
+
+    // ── Path 2: exact seriesId lookup — strictly same series, ordered EP1→N ──
+    const rows = await db
+      .select({
+        videoUrl:      mediaLibrary.videoUrl,
+        title:         mediaLibrary.title,
+        thumbnailUrl:  mediaLibrary.thumbnailUrl,
+        seriesId:      mediaLibrary.seriesId,
+        episodeNumber: mediaLibrary.episodeNumber,
+        seasonNumber:  mediaLibrary.seasonNumber,
+      })
+      .from(mediaLibrary)
+      .where(
+        and(
+          eq(mediaLibrary.seriesId, resolvedSeriesId),
+          eq(mediaLibrary.isActive, true),
+        ),
+      )
+      .orderBy(
+        asc(mediaLibrary.seasonNumber),
+        asc(mediaLibrary.episodeNumber),
+        asc(mediaLibrary.id),
+      )
+      .limit(maxResults);
+
+    // Use the first episode's title prefix as the series display name
+    if (rows.length > 0 && rows[0]?.title) {
+      resolvedSeriesName = extractSeriesName(rows[0].title);
     }
 
     const episodes = rows.map(r => {
@@ -178,7 +180,7 @@ router.get("/videos/series-episodes", async (req, res) => {
         title:         r.title,
         episodeNumber: r.episodeNumber ?? null,
         seasonNumber:  r.seasonNumber  ?? null,
-        thumbnailUrl:  r.thumbnailUrl  ?? null,
+        thumbnailUrl:  r.thumbnailUrl  ?? (ytId ? `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg` : null),
         seriesId:      r.seriesId      ?? null,
       };
     });

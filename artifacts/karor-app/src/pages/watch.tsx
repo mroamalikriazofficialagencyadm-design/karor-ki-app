@@ -16,9 +16,11 @@ import { useParams, useLocation } from "wouter";
 import {
   useGetVideoById,
   useGetRelatedVideos,
+  useGetSeriesEpisodes,
   useDetectRegion,
   getGetVideoByIdQueryKey,
   getGetRelatedVideosQueryKey,
+  getGetSeriesEpisodesQueryKey,
   getDetectRegionQueryKey,
 } from "@workspace/api-client-react";
 import { Shell } from "@/components/layout/Shell";
@@ -35,7 +37,7 @@ import {
   type AdCreative,
   FREQUENCY_CAP_MS,
 } from "@/lib/admob";
-import { findNextEpisode, detectEpisode } from "@/lib/episode-detect";
+import { detectEpisode } from "@/lib/episode-detect";
 import { formatDistanceToNow } from "date-fns";
 import { formatViewCount, parseDuration } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -84,6 +86,33 @@ export default function Watch() {
       },
     }
   );
+
+  // ── Strict series episodes — series-locked queue (no fuzzy title match) ────
+  const { data: seriesData } = useGetSeriesEpisodes(
+    { videoId, maxResults: 120 },
+    {
+      query: {
+        enabled:   !!videoId,
+        queryKey:  getGetSeriesEpisodesQueryKey({ videoId, maxResults: 120 }),
+        staleTime: 5 * 60 * 1000,
+      },
+    },
+  );
+
+  // Next episode in strict series order (EP N+1 of the SAME series)
+  const seriesNextEpisode: NextVideoInfo | null = (() => {
+    const eps = seriesData?.episodes ?? [];
+    if (eps.length < 2) return null;
+    const currentIdx = eps.findIndex(e => e.videoId === videoId);
+    if (currentIdx === -1 || currentIdx >= eps.length - 1) return null;
+    const next = eps[currentIdx + 1]!;
+    return {
+      id:           next.videoId,
+      title:        next.title,
+      channelTitle: seriesData?.seriesName ?? "",
+      thumbnailUrl: next.thumbnailUrl ?? "",
+    };
+  })();
 
   // ── Frequency-cap timer — starts after pre-roll ─────────────────────────
   useEffect(() => {
@@ -145,27 +174,27 @@ export default function Watch() {
   }, [videoId]);
 
   // ── Auto-play: video ended handler ─────────────────────────────────────
+  // Priority: (1) strict series next episode → (2) first related video
   const handleVideoEnded = useCallback(() => {
-    if (!related?.items?.length) return;
+    // Prefer series-order next episode (same series, EP N+1)
+    const next: NextVideoInfo | null = seriesNextEpisode ?? (() => {
+      const first = related?.items?.[0];
+      if (!first) return null;
+      return {
+        id:           first.id,
+        title:        first.title,
+        channelTitle: first.channelTitle,
+        thumbnailUrl: first.thumbnails.medium?.url ?? first.thumbnails.default?.url ?? "",
+      };
+    })();
 
-    const next = findNextEpisode(video?.title ?? "", related.items);
     if (!next) return;
 
-    const thumbnailUrl =
-      (next.thumbnails.medium?.url) ||
-      (next.thumbnails.default?.url) ||
-      "";
-
-    setNextEpisode({
-      id:           next.id,
-      title:        next.title,
-      channelTitle: next.channelTitle,
-      thumbnailUrl,
-    });
+    setNextEpisode(next);
     setAutoPlayCreative(pickAdCreative());
     adMobManager.pausePlayback();
     setAutoPlayPhase("inter-ad");
-  }, [video, related]);
+  }, [seriesNextEpisode, related]);
 
   // Called after the between-episode interstitial completes
   const handleBetweenEpisodeAdDone = useCallback(() => {
@@ -190,12 +219,9 @@ export default function Watch() {
     adMobManager.startPlayback();
   }, []);
 
-  // ── Detect next episode ID for sidebar badge ───────────────────────────
-  const nextEpisodeId = nextEpisode?.id ?? (() => {
-    if (!related?.items?.length || !video?.title) return null;
-    const n = findNextEpisode(video.title, related.items);
-    return n?.id ?? null;
-  })();
+  // ── Next episode ID for sidebar "Next" badge ───────────────────────────
+  // Use strict series order; fall back to first related video
+  const nextEpisodeId = nextEpisode?.id ?? seriesNextEpisode?.id ?? related?.items?.[0]?.id ?? null;
 
   return (
     <Shell>
@@ -326,7 +352,6 @@ export default function Watch() {
                   {/* ── Episode Queue / Binge-Watch panel ─────────────────── */}
                   <EpisodeQueue
                     currentVideoId={videoId}
-                    currentTitle={video.title}
                     nextEpisodeId={nextEpisodeId}
                   />
 
@@ -354,81 +379,149 @@ export default function Watch() {
               <h3 className="text-lg font-bold text-white">Up Next</h3>
             </div>
 
-            <div className="flex flex-col gap-4">
-              {isRelatedLoading ? (
-                Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="flex gap-3">
-                    <Skeleton className="w-[140px] aspect-video rounded-lg bg-white/5 shrink-0" />
-                    <div className="flex-1 space-y-2 py-1">
-                      <Skeleton className="h-4 w-full bg-white/5" />
-                      <Skeleton className="h-3 w-2/3 bg-white/5" />
-                    </div>
+            {/* When this video belongs to a series: show sibling episodes (excluding current).
+                Otherwise: fall back to related-videos recommendations. */}
+            {(() => {
+              const seriesEps = (seriesData?.episodes ?? []).filter(e => e.videoId !== videoId);
+              const useSeriesSidebar = seriesEps.length > 0;
+
+              if (useSeriesSidebar) {
+                return (
+                  <div className="flex flex-col gap-4">
+                    {seriesEps.slice(0, 20).map(ep => {
+                      const isNext = ep.videoId === nextEpisodeId;
+                      return (
+                        <a
+                          key={ep.videoId}
+                          href={`/watch/${ep.videoId}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            interceptNavigation(`/watch/${ep.videoId}`);
+                          }}
+                          className={[
+                            "group flex gap-3 p-2 -mx-2 rounded-xl transition-colors cursor-pointer",
+                            isNext
+                              ? "bg-primary/5 border border-primary/15 hover:bg-primary/10"
+                              : "hover:bg-white/5",
+                          ].join(" ")}
+                        >
+                          <div className="w-[140px] aspect-video rounded-lg overflow-hidden shrink-0 relative border border-white/5 group-hover:border-primary/30 transition-colors">
+                            {ep.thumbnailUrl ? (
+                              <img
+                                src={ep.thumbnailUrl}
+                                alt={ep.title}
+                                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <div className="w-full h-full bg-white/5 flex items-center justify-center">
+                                <PlayCircle className="w-7 h-7 text-white/20" />
+                              </div>
+                            )}
+                            {ep.episodeNumber != null && (
+                              <div className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-medium text-white">
+                                EP {ep.episodeNumber}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0 py-0.5">
+                            {isNext && (
+                              <div className="inline-flex items-center gap-1 px-1.5 py-0.5 mb-1 rounded bg-primary/20 border border-primary/30 text-primary text-[10px] font-bold">
+                                <PlayCircle className="w-2.5 h-2.5" />
+                                Auto-Play Next
+                              </div>
+                            )}
+                            <h4 className="text-sm font-semibold text-white/90 line-clamp-2 group-hover:text-primary transition-colors leading-tight">
+                              {ep.title}
+                            </h4>
+                            {seriesData?.seriesName && (
+                              <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">{seriesData.seriesName}</p>
+                            )}
+                          </div>
+                        </a>
+                      );
+                    })}
                   </div>
-                ))
-              ) : (
-                related?.items?.map((item) => {
-                  const isNext = item.id === nextEpisodeId;
-                  const epInfo = detectEpisode(item.title);
-                  return (
-                    <a
-                      key={item.id}
-                      href={`/watch/${item.id}`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        interceptNavigation(`/watch/${item.id}`);
-                      }}
-                      className={[
-                        "group flex gap-3 p-2 -mx-2 rounded-xl transition-colors cursor-pointer",
-                        isNext
-                          ? "bg-primary/5 border border-primary/15 hover:bg-primary/10"
-                          : "hover:bg-white/5",
-                      ].join(" ")}
-                      data-testid={`card-related-${item.id}`}
-                    >
-                      <div className="w-[140px] aspect-video rounded-lg overflow-hidden shrink-0 relative border border-white/5 group-hover:border-primary/30 transition-colors">
-                        <img
-                          src={item.thumbnails.medium?.url || item.thumbnails.default.url}
-                          alt={item.title}
-                          className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                          loading="lazy"
-                        />
-                        <div className="absolute inset-0 bg-black/20 group-hover:bg-transparent transition-colors" />
-                        {item.duration && item.duration !== "P0D" && (
-                          <div className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-medium text-white">
-                            {parseDuration(item.duration)}
-                          </div>
-                        )}
+                );
+              }
+
+              // Fallback: related videos
+              return (
+                <div className="flex flex-col gap-4">
+                  {isRelatedLoading ? (
+                    Array.from({ length: 8 }).map((_, i) => (
+                      <div key={i} className="flex gap-3">
+                        <Skeleton className="w-[140px] aspect-video rounded-lg bg-white/5 shrink-0" />
+                        <div className="flex-1 space-y-2 py-1">
+                          <Skeleton className="h-4 w-full bg-white/5" />
+                          <Skeleton className="h-3 w-2/3 bg-white/5" />
+                        </div>
                       </div>
-                      <div className="flex-1 min-w-0 py-0.5">
-                        {/* Next-episode badge */}
-                        {isNext && (
-                          <div className="inline-flex items-center gap-1 px-1.5 py-0.5 mb-1 rounded bg-primary/20 border border-primary/30 text-primary text-[10px] font-bold">
-                            <PlayCircle className="w-2.5 h-2.5" />
-                            Auto-Play Next
+                    ))
+                  ) : (
+                    related?.items?.map((item) => {
+                      const isNext = item.id === nextEpisodeId;
+                      const epInfo = detectEpisode(item.title);
+                      return (
+                        <a
+                          key={item.id}
+                          href={`/watch/${item.id}`}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            interceptNavigation(`/watch/${item.id}`);
+                          }}
+                          className={[
+                            "group flex gap-3 p-2 -mx-2 rounded-xl transition-colors cursor-pointer",
+                            isNext
+                              ? "bg-primary/5 border border-primary/15 hover:bg-primary/10"
+                              : "hover:bg-white/5",
+                          ].join(" ")}
+                          data-testid={`card-related-${item.id}`}
+                        >
+                          <div className="w-[140px] aspect-video rounded-lg overflow-hidden shrink-0 relative border border-white/5 group-hover:border-primary/30 transition-colors">
+                            <img
+                              src={item.thumbnails.medium?.url || item.thumbnails.default.url}
+                              alt={item.title}
+                              className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                              loading="lazy"
+                            />
+                            <div className="absolute inset-0 bg-black/20 group-hover:bg-transparent transition-colors" />
+                            {item.duration && item.duration !== "P0D" && (
+                              <div className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-medium text-white">
+                                {parseDuration(item.duration)}
+                              </div>
+                            )}
                           </div>
-                        )}
-                        {/* Episode badge for series */}
-                        {!isNext && epInfo && (
-                          <div className="inline-flex items-center gap-1 px-1.5 py-0.5 mb-1 rounded bg-white/5 border border-white/10 text-white/40 text-[10px] font-semibold">
-                            EP {epInfo.episodeNum}
+                          <div className="flex-1 min-w-0 py-0.5">
+                            {isNext && (
+                              <div className="inline-flex items-center gap-1 px-1.5 py-0.5 mb-1 rounded bg-primary/20 border border-primary/30 text-primary text-[10px] font-bold">
+                                <PlayCircle className="w-2.5 h-2.5" />
+                                Auto-Play Next
+                              </div>
+                            )}
+                            {!isNext && epInfo && (
+                              <div className="inline-flex items-center gap-1 px-1.5 py-0.5 mb-1 rounded bg-white/5 border border-white/10 text-white/40 text-[10px] font-semibold">
+                                EP {epInfo.episodeNum}
+                              </div>
+                            )}
+                            <h4 className="text-sm font-semibold text-white/90 line-clamp-2 group-hover:text-primary transition-colors leading-tight mb-1">
+                              {item.title}
+                            </h4>
+                            <p className="text-xs text-muted-foreground line-clamp-1 mb-1">{item.channelTitle}</p>
+                            {item.viewCount && (
+                              <div className="text-[11px] text-white/40">{formatViewCount(item.viewCount)} views</div>
+                            )}
                           </div>
-                        )}
-                        <h4 className="text-sm font-semibold text-white/90 line-clamp-2 group-hover:text-primary transition-colors leading-tight mb-1">
-                          {item.title}
-                        </h4>
-                        <p className="text-xs text-muted-foreground line-clamp-1 mb-1">{item.channelTitle}</p>
-                        {item.viewCount && (
-                          <div className="text-[11px] text-white/40">{formatViewCount(item.viewCount)} views</div>
-                        )}
-                      </div>
-                    </a>
-                  );
-                })
-              )}
-              {!isRelatedLoading && !related?.items?.length && (
-                <div className="py-8 text-center text-white/30 text-sm">No related videos found.</div>
-              )}
-            </div>
+                        </a>
+                      );
+                    })
+                  )}
+                  {!isRelatedLoading && !related?.items?.length && (
+                    <div className="py-8 text-center text-white/30 text-sm">No related videos found.</div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
         </div>

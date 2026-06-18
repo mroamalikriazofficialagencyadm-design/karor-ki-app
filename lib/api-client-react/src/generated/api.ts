@@ -629,9 +629,11 @@ export const getGetSeriesEpisodesUrl = (params?: GetSeriesEpisodesParams,) => {
 }
 
 /**
- * Searches the local media library for all episodes sharing the same
-series name (or seriesId). Returns them sorted by season + episode
-number so the client can render an episode queue.
+ * Returns all episodes of the exact same series, ordered by season +
+episode number. Accepts either a YouTube videoId (resolves to its
+seriesId automatically) or an explicit seriesId slug. The fuzzy
+title-match path has been removed — only exact series membership
+is returned, so the queue is always 100% series-locked.
 
  * @summary Get all episodes of a drama/series from the media library
  */

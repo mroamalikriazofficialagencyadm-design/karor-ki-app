@@ -37,6 +37,9 @@ export interface VideoItem {
   regionCode: string | null;
   liveStatus: string | null;
   feedType: string | null;
+  // Series membership — only populated for DB-sourced (media_library) videos
+  seriesId: string | null;
+  episodeNumber: number | null;
 }
 
 export interface VideoFeed {
@@ -74,20 +77,22 @@ function mlToVideoItem(row: MediaItem): VideoItem | null {
   const ytId = ytIdFromUrl(row.videoUrl);
   if (!ytId) return null;
   return {
-    id:           ytId,
-    title:        row.title,
-    description:  row.description ?? "",
-    channelId:    row.source ?? "unknown",
-    channelTitle: row.addedBy ?? row.source ?? "Karor",
-    publishedAt:  row.createdAt.toISOString(),
-    thumbnails:   ytThumbs(ytId),
-    duration:     null,
-    viewCount:    null,
-    likeCount:    null,
-    categoryId:   null,
-    regionCode:   row.country ?? null,
-    liveStatus:   row.type === "live" ? "live" : null,
-    feedType:     row.type ?? "trending",
+    id:            ytId,
+    title:         row.title,
+    description:   row.description ?? "",
+    channelId:     row.source ?? "unknown",
+    channelTitle:  row.addedBy ?? row.source ?? "Karor",
+    publishedAt:   row.createdAt.toISOString(),
+    thumbnails:    ytThumbs(ytId),
+    duration:      null,
+    viewCount:     null,
+    likeCount:     null,
+    categoryId:    null,
+    regionCode:    row.country ?? null,
+    liveStatus:    row.type === "live" ? "live" : null,
+    feedType:      row.type ?? "trending",
+    seriesId:      row.seriesId      ?? null,
+    episodeNumber: row.episodeNumber ?? null,
   };
 }
 
@@ -129,20 +134,22 @@ async function dbGetRelated(videoId: string, maxResults: number): Promise<VideoI
 
 function toVideoItem(v: MockVideo, regionCode: string, feedType: string): VideoItem {
   return {
-    id: v.id,
-    title: v.title,
-    description: v.description,
-    channelId: v.channelId,
-    channelTitle: v.channelTitle,
-    publishedAt: v.publishedAt,
-    thumbnails: ytThumbs(v.id),
-    duration: v.duration || null,
-    viewCount: v.viewCount || null,
-    likeCount: v.likeCount || null,
-    categoryId: v.categoryId || null,
+    id:            v.id,
+    title:         v.title,
+    description:   v.description,
+    channelId:     v.channelId,
+    channelTitle:  v.channelTitle,
+    publishedAt:   v.publishedAt,
+    thumbnails:    ytThumbs(v.id),
+    duration:      v.duration || null,
+    viewCount:     v.viewCount || null,
+    likeCount:     v.likeCount || null,
+    categoryId:    v.categoryId || null,
     regionCode,
-    liveStatus: v.liveStatus || null,
+    liveStatus:    v.liveStatus || null,
     feedType,
+    seriesId:      null,  // mock/pool videos are standalone
+    episodeNumber: null,
   };
 }
 

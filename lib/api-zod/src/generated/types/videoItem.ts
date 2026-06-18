@@ -39,4 +39,14 @@ export interface VideoItem {
      * @nullable
      */
   feedType?: string | null;
+  /**
+     * Series slug from media_library (null for standalone content)
+     * @nullable
+     */
+  seriesId?: string | null;
+  /**
+     * Episode number within the series (null for non-episodic content)
+     * @nullable
+     */
+  episodeNumber?: number | null;
 }
