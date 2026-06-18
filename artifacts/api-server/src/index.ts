@@ -2,6 +2,7 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { pool } from "@workspace/db";
 import { createMalikWsServer } from "./lib/malik-ws.js";
+import { startYouTubeFetcher } from "./lib/youtube-fetcher.js";
 
 const rawPort = process.env["PORT"];
 
@@ -27,6 +28,9 @@ const server = app.listen(port, (err?: Error) => {
 
 // Attach Malik WebSocket signaling server to the same HTTP server
 createMalikWsServer(server);
+
+// Start the daily YouTube content fetcher (fires 60s after boot + 02:00 UTC daily)
+startYouTubeFetcher();
 
 // ── Graceful shutdown ─────────────────────────────────────────────────────────
 // Handles SIGTERM (container stop, rolling deployment, load-balancer drain).

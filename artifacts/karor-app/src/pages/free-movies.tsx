@@ -176,32 +176,34 @@ function YouTubeTab() {
   const offsetRef   = useRef(0);
   const fetchingRef = useRef(false);
 
-  // ── Browse mode: direct Supabase query with infinite scroll ─────────────────
+  // ── Browse mode: server-side paginated API (fast for 100k+ rows) ─────────────
   const fetchBrowse = useCallback(async (reset = false) => {
     if (fetchingRef.current && !reset) return;
-    if (!supabase) { setError("no_supabase"); setLoading(false); return; }
     fetchingRef.current = true;
-    const offset = reset ? 0 : offsetRef.current;
+    const nextPage = reset ? 1 : (offsetRef.current + 1);
     if (reset) { setLoading(true); setVideos([]); offsetRef.current = 0; setHasMore(true); setError(null); setSource(null); }
     else        { setLoadingMore(true); }
     try {
-      let q = supabase
-        .from("movies")
-        .select("id,video_id,title,thumbnail_url,channel_title,category,region,view_count,published_at,description")
-        .order("view_count", { ascending: false })
-        .range(offset, offset + YT_PAGE - 1);
-      if (category !== "all") q = q.eq("category", category);
-      const { data, error: sbErr } = await q;
-      if (sbErr) throw sbErr;
-      const items = (data ?? []) as YtVideo[];
+      const params = new URLSearchParams({ page: String(nextPage), limit: String(YT_PAGE) });
+      if (category !== "all") params.set("category", category);
+      const res = await fetch(buildApiUrl(`/movies?${params}`));
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      const data = await res.json() as {
+        items: YtVideo[];
+        total: number;
+        page: number;
+        totalPages: number;
+        hasNextPage: boolean;
+      };
+      const items = data.items ?? [];
       setVideos((prev) => reset ? items : [...prev, ...items]);
-      offsetRef.current = offset + items.length;
-      setHasMore(items.length === YT_PAGE);
+      offsetRef.current = data.page;
+      setHasMore(data.hasNextPage);
       setSource("supabase");
       setError(null);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      setError(msg.includes("does not exist") ? "no_table" : msg);
+      setError(msg);
     } finally { setLoading(false); setLoadingMore(false); fetchingRef.current = false; }
   }, [category]);
 

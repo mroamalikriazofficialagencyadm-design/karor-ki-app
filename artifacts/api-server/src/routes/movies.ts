@@ -23,39 +23,28 @@ import { Router } from "express";
 import { searchVideos, hasYouTubeApiKey } from "../lib/youtube.js";
 import { isSafeVideo } from "../lib/nsfw-filter.js";
 import { cache, TTL } from "../lib/cache.js";
+import {
+  isSupabaseEnabled,
+  bulkUpsert,
+  browseMovies,
+} from "../lib/supabase-client.js";
+import { runYoutubeFetch } from "../lib/youtube-fetcher.js";
 import type { VideoItem } from "../lib/youtube.js";
 
 const router = Router();
 
-// ── Supabase credentials ──────────────────────────────────────────────────────
-// Uses anon key for reads (RLS enforces public SELECT).
-// Uses service key for writes (bypasses RLS so saves always work).
-// Falls back to anon key for writes when service key is not set — this works if
-// the user creates an INSERT policy; service key is strongly preferred.
-
+// ── Legacy single-insert Supabase credentials (kept for sbSearch / persistToSupabase) ──
+// These are still read directly here for the search route's fire-and-forget save.
 const SUPABASE_URL          = process.env["VITE_SUPABASE_URL"]      ?? "";
 const SUPABASE_ANON_KEY     = process.env["VITE_SUPABASE_ANON_KEY"] ?? "";
 const SUPABASE_SERVICE_KEY  = process.env["SUPABASE_SERVICE_KEY"]   ?? "";
 const WRITE_KEY             = SUPABASE_SERVICE_KEY || SUPABASE_ANON_KEY;
-
-function sbEnabled(): boolean {
-  return SUPABASE_URL.startsWith("https://") && SUPABASE_ANON_KEY.length > 10;
-}
 
 function sbReadHeaders(): Record<string, string> {
   return {
     "apikey":        SUPABASE_ANON_KEY,
     "Authorization": `Bearer ${SUPABASE_ANON_KEY}`,
     "Content-Type":  "application/json",
-  };
-}
-
-function sbWriteHeaders(): Record<string, string> {
-  return {
-    "apikey":        WRITE_KEY,
-    "Authorization": `Bearer ${WRITE_KEY}`,
-    "Content-Type":  "application/json",
-    "Prefer":        "resolution=ignore-duplicates",  // ON CONFLICT video_id DO NOTHING
   };
 }
 
@@ -92,7 +81,7 @@ export interface MovieSearchResponse {
  * Each word in the query is matched independently with OR semantics.
  */
 async function sbSearch(q: string, limit: number): Promise<DbMovie[]> {
-  if (!sbEnabled()) return [];
+  if (!isSupabaseEnabled()) return [];
 
   try {
     // Build OR filter: each space-separated word is a separate ilike
@@ -148,24 +137,14 @@ function vtToRow(v: VideoItem, regionCode: string): Record<string, unknown> {
 /**
  * Persist a batch of VideoItems to Supabase.
  * Fire-and-forget — does NOT block the HTTP response.
+ * Uses bulkUpsert (500-row chunks) from supabase-client.
  */
 function persistToSupabase(videos: VideoItem[], regionCode: string): void {
-  if (!WRITE_KEY || !SUPABASE_URL) return;
-
-  // Filter NSFW before saving
   const safe = videos.filter((v) => isSafeVideo(v.title, v.description, v.categoryId));
   if (!safe.length) return;
-
   const rows = safe.map((v) => vtToRow(v, regionCode));
-
-  fetch(`${SUPABASE_URL}/rest/v1/movies`, {
-    method:  "POST",
-    headers: sbWriteHeaders(),
-    body:    JSON.stringify(rows),
-    signal:  AbortSignal.timeout(15_000),
-  }).catch(() => {
-    // Background save — swallow silently; next search will retry
-  });
+  // Fire-and-forget — no await
+  bulkUpsert("movies", rows, 500).catch(() => {});
 }
 
 /**
@@ -192,7 +171,60 @@ function vtToDbMovie(v: VideoItem, regionCode: string, idx: number): DbMovie {
   };
 }
 
-// ── Route ─────────────────────────────────────────────────────────────────────
+// ── Routes ────────────────────────────────────────────────────────────────────
+
+/**
+ * GET /api/movies
+ *
+ * Server-side paginated browse — fast even at 100k+ rows thanks to DB indexes.
+ *
+ * Query params:
+ *   page     — 1-based page number (default 1)
+ *   limit    — items per page (default 20, max 50)
+ *   category — YouTube category ID or "all" (default "all")
+ *   region   — ISO 3166-1 alpha-2 or "all" (default "all")
+ *   sort     — "view_count" | "published_at" (default "view_count")
+ *
+ * Response:
+ *   { items, total, page, totalPages, hasNextPage }
+ */
+router.get("/movies", async (req, res) => {
+  const page  = Math.max(1, parseInt(req.query.page as string  ?? "1",  10) || 1);
+  const limit = Math.min(50, Math.max(1,
+    parseInt(req.query.limit as string ?? "20", 10) || 20,
+  ));
+  const category = (req.query.category as string | undefined) ?? "all";
+  const region   = (req.query.region   as string | undefined) ?? "all";
+  const sort     = (req.query.sort as string | undefined) === "published_at"
+    ? "published_at" : "view_count";
+
+  const cacheKey = `movies:browse:${category}:${region}:${sort}:p${page}:l${limit}`;
+  const cached = cache.get<ReturnType<typeof browseMovies>>(cacheKey);
+  if (cached) {
+    res.setHeader("X-Cache", "HIT");
+    res.json(await cached);
+    return;
+  }
+  res.setHeader("X-Cache", "MISS");
+
+  const result = await browseMovies({ page, limit, category, region, sort });
+  // Cache browse pages for 2 minutes — content changes from the daily fetcher
+  cache.set(cacheKey, result, 120);
+  res.json(result);
+});
+
+/**
+ * POST /api/movies/fetch
+ *
+ * Admin endpoint to manually trigger a YouTube content sweep.
+ * Responds immediately (202 Accepted) — sweep runs in the background.
+ * Requires the server to have YOUTUBE_API_KEY + Supabase configured.
+ */
+router.post("/movies/fetch", (_req, res) => {
+  res.status(202).json({ status: "accepted", message: "YouTube fetch sweep started in background" });
+  // Run asynchronously — do not await
+  runYoutubeFetch().catch(() => {});
+});
 
 /**
  * GET /api/movies/search
