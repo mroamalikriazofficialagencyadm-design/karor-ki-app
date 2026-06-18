@@ -101,6 +101,130 @@ interface RawFixture extends Omit<MatchEntry, "status" | "matchMinute" | "viewer
 
 function buildFixtures(): RawFixture[] {
   return [
+    // ── ALWAYS-ON LIVE CHANNELS ───────────────────────────────────────────────
+    // These are REAL 24/7 HLS streams (same engine as Free TV / Reels).
+    // scheduledAt = hoursAgo(0.1) → always ~6 min in, always within live window.
+    // No fake scores, no fake match names — just the real channel on air.
+
+    // 🏏 PTV Sports — Pakistan state broadcaster, cricket & PSL
+    {
+      id: "ch-ptv-sports",
+      sport:       "cricket",
+      title:       "PTV Sports — Live Cricket",
+      homeTeam:    "PTV Sports", awayTeam: "ON AIR",
+      homeFlag:    "🇵🇰",       awayFlag: "🏏",
+      competition: "Pakistan Television Corp · Official Public Broadcaster",
+      scheduledAt: hoursAgo(0.1),
+      venue:       "Karachi, Pakistan",
+      country:     "PK",
+      channelId:   "ptv-sports",
+      scoreHome:   null, scoreAway: null,
+      legalSource: "PTV Sports (Pakistan state broadcaster)",
+      baseViewers: 892000,
+    },
+
+    // 🏏 DD Sports — India public broadcaster, cricket & kabaddi
+    {
+      id: "ch-dd-sports",
+      sport:       "cricket",
+      title:       "DD Sports — Live Cricket",
+      homeTeam:    "DD Sports", awayTeam: "ON AIR",
+      homeFlag:    "🇮🇳",      awayFlag: "🏏",
+      competition: "Prasar Bharati · Doordarshan Official Broadcaster",
+      scheduledAt: hoursAgo(0.1),
+      venue:       "New Delhi, India",
+      country:     "IN",
+      channelId:   "dd-sports",
+      scoreHome:   null, scoreAway: null,
+      legalSource: "DD Sports (Prasar Bharati — India public broadcaster)",
+      baseViewers: 284000,
+    },
+
+    // ⚽ Alkass Sports — Qatar state-backed, 24/7 football
+    {
+      id: "ch-afc-football",
+      sport:       "football",
+      title:       "Alkass Sports — Live Football",
+      homeTeam:    "Alkass Sports", awayTeam: "ON AIR",
+      homeFlag:    "🇶🇦",          awayFlag: "⚽",
+      competition: "Alkass Digital · Qatar State Sports Broadcaster",
+      scheduledAt: hoursAgo(0.1),
+      venue:       "Doha, Qatar",
+      country:     "QA",
+      channelId:   "afc-football",
+      scoreHome:   null, scoreAway: null,
+      legalSource: "Alkass Sports (Qatar state-backed broadcaster)",
+      baseViewers: 1240000,
+    },
+
+    // ⚽ TyC Sports — Argentina state-backed, CONMEBOL football
+    {
+      id: "ch-tyc-sports",
+      sport:       "football",
+      title:       "TyC Sports — Live Football",
+      homeTeam:    "TyC Sports", awayTeam: "ON AIR",
+      homeFlag:    "🇦🇷",       awayFlag: "⚽",
+      competition: "TyC Sports · Argentina Official Sports Broadcaster",
+      scheduledAt: hoursAgo(0.1),
+      venue:       "Buenos Aires, Argentina",
+      country:     "AR",
+      channelId:   "conmebol-football",
+      scoreHome:   null, scoreAway: null,
+      legalSource: "TyC Sports (Argentina state-backed broadcaster)",
+      baseViewers: 485000,
+    },
+
+    // ⚽ Africa 24 Sport — Pan-African public broadcaster
+    {
+      id: "ch-africa24",
+      sport:       "football",
+      title:       "Africa 24 Sport — Live Football",
+      homeTeam:    "Africa 24", awayTeam: "ON AIR",
+      homeFlag:    "🌍",        awayFlag: "⚽",
+      competition: "Africa 24 · Pan-African Public Broadcaster",
+      scheduledAt: hoursAgo(0.1),
+      venue:       "Paris / Pan-Africa",
+      country:     "SN",
+      channelId:   "caf-football",
+      scoreHome:   null, scoreAway: null,
+      legalSource: "Africa 24 Sport (public pan-African broadcaster)",
+      baseViewers: 118000,
+    },
+
+    // 🏀 Alkass SHOOF — Basketball & multi-sport
+    {
+      id: "ch-fiba-asia",
+      sport:       "basketball",
+      title:       "Alkass SHOOF — Live Basketball",
+      homeTeam:    "SHOOF Sports", awayTeam: "ON AIR",
+      homeFlag:    "🇶🇦",         awayFlag: "🏀",
+      competition: "Alkass SHOOF · Qatar Multi-Sport Channel",
+      scheduledAt: hoursAgo(0.1),
+      venue:       "Doha, Qatar",
+      country:     "QA",
+      channelId:   "fiba-asia",
+      scoreHome:   null, scoreAway: null,
+      legalSource: "Alkass SHOOF (Qatar state sports)",
+      baseViewers: 245000,
+    },
+
+    // 🎾 Alkass Three — Tennis & multi-sport
+    {
+      id: "ch-atp-tennis",
+      sport:       "tennis",
+      title:       "Alkass Three — Live Tennis",
+      homeTeam:    "Alkass Three", awayTeam: "ON AIR",
+      homeFlag:    "🇶🇦",         awayFlag: "🎾",
+      competition: "Alkass Sports Three · Qatar State Broadcaster",
+      scheduledAt: hoursAgo(0.1),
+      venue:       "Doha, Qatar",
+      country:     "QA",
+      channelId:   "atp-tennis",
+      scoreHome:   null, scoreAway: null,
+      legalSource: "Alkass Sports Three (Qatar state-backed)",
+      baseViewers: 567000,
+    },
+
     // ── TODAY / UPCOMING ────────────────────────────────────────────────────
 
     // 🏋️ Athletics — Diamond League Tokyo
