@@ -56,7 +56,11 @@ interface YtVideo {
   region:        string | null;
   view_count:    number;
   published_at:  string | null;
+  /** true = just fetched from YouTube this request, being saved to DB now */
+  _fresh?:       boolean;
 }
+
+type SearchSource = "supabase" | "youtube" | "supabase+youtube" | "none" | null;
 
 function fmtViews(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
@@ -94,6 +98,11 @@ function YtCard({ video, onClick }: { video: YtVideo; onClick: () => void }) {
         {video.view_count > 0 && (
           <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 px-1.5 py-0.5 rounded bg-black/80 text-white/60 text-[9px]">
             <Eye className="w-2.5 h-2.5" />{fmtViews(video.view_count)}
+          </div>
+        )}
+        {video._fresh && (
+          <div className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-green-500/90 text-[8px] font-bold text-black leading-none">
+            SAVED
           </div>
         )}
       </div>
@@ -145,6 +154,14 @@ function YtPlayer({ video, onClose }: { video: YtVideo; onClose: () => void }) {
   );
 }
 
+// Source badge label + colour for the info strip
+const SOURCE_META: Record<string, { label: string; color: string }> = {
+  supabase:           { label: "⚡ From database",          color: "text-blue-400"  },
+  youtube:            { label: "🎬 Fetched from YouTube",   color: "text-red-400"   },
+  "supabase+youtube": { label: "🔀 DB + YouTube",           color: "text-yellow-400"},
+  none:               { label: "No results",                color: "text-white/30"  },
+};
+
 function YouTubeTab() {
   const [videos,      setVideos]      = useState<YtVideo[]>([]);
   const [loading,     setLoading]     = useState(true);
@@ -154,21 +171,19 @@ function YouTubeTab() {
   const [search,      setSearch]      = useState("");
   const [category,    setCategory]    = useState("all");
   const [playing,     setPlaying]     = useState<YtVideo | null>(null);
+  const [source,      setSource]      = useState<SearchSource>(null);
+  const [savedCount,  setSavedCount]  = useState(0);
   const offsetRef   = useRef(0);
   const fetchingRef = useRef(false);
 
-  const fetchVideos = useCallback(async (reset = false) => {
+  // ── Browse mode: direct Supabase query with infinite scroll ─────────────────
+  const fetchBrowse = useCallback(async (reset = false) => {
     if (fetchingRef.current && !reset) return;
-    if (!supabase) {
-      setError("no_supabase");
-      setLoading(false);
-      return;
-    }
+    if (!supabase) { setError("no_supabase"); setLoading(false); return; }
     fetchingRef.current = true;
     const offset = reset ? 0 : offsetRef.current;
-    if (reset) { setLoading(true); setVideos([]); offsetRef.current = 0; setHasMore(true); setError(null); }
+    if (reset) { setLoading(true); setVideos([]); offsetRef.current = 0; setHasMore(true); setError(null); setSource(null); }
     else        { setLoadingMore(true); }
-
     try {
       let q = supabase
         .from("movies")
@@ -176,64 +191,127 @@ function YouTubeTab() {
         .order("view_count", { ascending: false })
         .range(offset, offset + YT_PAGE - 1);
       if (category !== "all") q = q.eq("category", category);
-      if (search.trim())      q = q.ilike("title", `%${search.trim()}%`);
       const { data, error: sbErr } = await q;
       if (sbErr) throw sbErr;
       const items = (data ?? []) as YtVideo[];
       setVideos((prev) => reset ? items : [...prev, ...items]);
       offsetRef.current = offset + items.length;
       setHasMore(items.length === YT_PAGE);
+      setSource("supabase");
       setError(null);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       setError(msg.includes("does not exist") ? "no_table" : msg);
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
-      fetchingRef.current = false;
-    }
-  }, [category, search]);
+    } finally { setLoading(false); setLoadingMore(false); fetchingRef.current = false; }
+  }, [category]);
 
-  useEffect(() => { fetchVideos(true); }, [category]); // eslint-disable-line
+  // ── Search mode: API endpoint with Supabase-first + YouTube fallback ─────────
+  const fetchSearch = useCallback(async (q: string) => {
+    if (fetchingRef.current) return;
+    fetchingRef.current = true;
+    setLoading(true); setVideos([]); offsetRef.current = 0;
+    setHasMore(false); setError(null); setSource(null); setSavedCount(0);
+    try {
+      const params = new URLSearchParams({ q, limit: "30" });
+      const res = await fetch(buildApiUrl(`/movies/search?${params}`));
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      const data = await res.json() as {
+        items: YtVideo[];
+        source: SearchSource;
+        total: number;
+        savedToDb: number;
+      };
+      setVideos(data.items ?? []);
+      setSource(data.source);
+      setSavedCount(data.savedToDb ?? 0);
+      // Search results are a fixed batch — no infinite scroll needed
+      setHasMore(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Search failed");
+    } finally { setLoading(false); fetchingRef.current = false; }
+  }, []);
+
+  // Category change → always browse mode
+  useEffect(() => { fetchBrowse(true); }, [category]); // eslint-disable-line
+
+  // Search input → debounced; empty → back to browse, non-empty → search mode
   useEffect(() => {
-    const t = setTimeout(() => fetchVideos(true), 400);
+    const t = setTimeout(() => {
+      if (search.trim()) fetchSearch(search.trim());
+      else               fetchBrowse(true);
+    }, 450);
     return () => clearTimeout(t);
   }, [search]); // eslint-disable-line
 
   const onEndReached = useCallback(() => {
-    if (!loadingMore && hasMore && !fetchingRef.current) fetchVideos(false);
-  }, [loadingMore, hasMore, fetchVideos]);
+    // Only infinite-scroll in browse mode (no active search)
+    if (!search.trim() && !loadingMore && hasMore && !fetchingRef.current) fetchBrowse(false);
+  }, [search, loadingMore, hasMore, fetchBrowse]);
+
+  const isSearchMode = search.trim().length > 0;
 
   return (
     <div>
-      {/* Category pills */}
-      <div className="flex gap-2 overflow-x-auto pb-2 mb-4 scrollbar-none">
-        {YT_CATS.map((c) => (
-          <button key={c.id} onClick={() => setCategory(c.id)}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all border shrink-0",
-              category === c.id
-                ? "bg-primary text-black border-primary"
-                : "bg-white/5 text-white/55 border-white/10 hover:border-white/25"
-            )}>
-            {c.emoji} {c.label}
-          </button>
-        ))}
-      </div>
+      {/* Category pills — hidden during active search */}
+      {!isSearchMode && (
+        <div className="flex gap-2 overflow-x-auto pb-2 mb-4 scrollbar-none">
+          {YT_CATS.map((c) => (
+            <button key={c.id} onClick={() => setCategory(c.id)}
+              className={cn(
+                "flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all border shrink-0",
+                category === c.id
+                  ? "bg-primary text-black border-primary"
+                  : "bg-white/5 text-white/55 border-white/10 hover:border-white/25"
+              )}>
+              {c.emoji} {c.label}
+            </button>
+          ))}
+        </div>
+      )}
 
-      {/* Search */}
-      <div className="relative mb-5">
+      {/* Search bar */}
+      <div className="relative mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30 pointer-events-none" />
-        <input value={search} onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search videos…"
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search any movie, drama, or video…"
           className="w-full pl-9 pr-4 py-2.5 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/25 focus:outline-none focus:border-primary/50 transition-colors"
         />
+        {isSearchMode && (
+          <button
+            onClick={() => setSearch("")}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30 hover:text-white/70 transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
-      {/* States */}
+      {/* Source indicator strip — shown after a search */}
+      {isSearchMode && !loading && source && source !== null && (
+        <div className="flex items-center gap-3 mb-4 px-1">
+          <span className={cn("text-xs", SOURCE_META[source]?.color ?? "text-white/30")}>
+            {SOURCE_META[source]?.label}
+          </span>
+          {savedCount > 0 && (
+            <span className="text-xs text-green-400/80 flex items-center gap-1">
+              · <span className="inline-block w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
+              {savedCount} new {savedCount === 1 ? "video" : "videos"} saved to database
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* ── States ── */}
       {loading && (
-        <div className="flex justify-center py-20">
+        <div className="flex flex-col items-center gap-3 py-20">
           <Loader2 className="w-8 h-8 text-primary animate-spin" />
+          {isSearchMode && (
+            <p className="text-white/30 text-xs">
+              Checking database · fetching from YouTube if needed…
+            </p>
+          )}
         </div>
       )}
 
@@ -251,7 +329,7 @@ function YouTubeTab() {
             <p>3. <span className="text-green-400/70">python scripts/fetch-youtube.py --mock 10000</span></p>
             <p className="text-white/25"># instant 10k test videos, no API key needed</p>
           </div>
-          <button onClick={() => fetchVideos(true)}
+          <button onClick={() => search.trim() ? fetchSearch(search.trim()) : fetchBrowse(true)}
             className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/6 border border-white/10 text-white/50 text-sm hover:text-white hover:border-white/25 transition-all">
             <RefreshCw className="w-3.5 h-3.5" /> Retry
           </button>
@@ -262,19 +340,21 @@ function YouTubeTab() {
         <div className="flex flex-col items-center gap-3 py-16">
           <Film className="w-11 h-11 text-white/15" />
           <p className="text-white/35 text-sm">
-            {search ? `No results for "${search}"` : "No videos — run the fetcher first"}
+            {search ? `No results found for "${search}"` : "No videos — run the fetcher first"}
           </p>
         </div>
       )}
 
       {!loading && !error && videos.length > 0 && (
         <>
-          <p className="text-white/22 text-xs mb-4">{videos.length.toLocaleString()} videos loaded</p>
+          {!isSearchMode && (
+            <p className="text-white/22 text-xs mb-4">{videos.length.toLocaleString()} videos loaded</p>
+          )}
           <VirtualGrid
             items={videos}
             pageSize={YT_PAGE}
             gridClass="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3"
-            renderItem={(v) => <YtCard key={v.id} video={v} onClick={() => setPlaying(v)} />}
+            renderItem={(v) => <YtCard key={v.video_id} video={v} onClick={() => setPlaying(v)} />}
             onEndReached={onEndReached}
           />
           {loadingMore && (
@@ -282,7 +362,7 @@ function YouTubeTab() {
               <Loader2 className="w-5 h-5 text-primary animate-spin" />
             </div>
           )}
-          {!hasMore && (
+          {!isSearchMode && !hasMore && videos.length > 0 && (
             <p className="text-center text-white/20 text-xs py-5">
               All {videos.length.toLocaleString()} videos loaded ✓
             </p>
