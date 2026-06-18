@@ -92,44 +92,93 @@ function SportsPlayer({
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(false);
   const [switching, setSwitching] = useState(false);
-  const iframeRef                 = useRef<HTMLIFrameElement>(null);
-  const failoverTimer             = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [offlineReason, setOfflineReason] = useState<string>("All feeds exhausted");
+  const iframeRef   = useRef<HTMLIFrameElement>(null);
+  // Use a ref so the postMessage handler always has the current feedIdx/channel
+  const feedIdxRef  = useRef(0);
+  const channelRef  = useRef<ChannelDetail | null>(null);
+  const timeoutRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const playingRef  = useRef(false);
+
+  const clearAutoTimeout = useCallback(() => {
+    if (timeoutRef.current) { clearTimeout(timeoutRef.current); timeoutRef.current = null; }
+  }, []);
+
+  // Advance to next feed (ref-safe — no stale closure)
+  const advanceFeed = useCallback((reason = "Feed unavailable") => {
+    clearAutoTimeout();
+    const ch   = channelRef.current;
+    const next = feedIdxRef.current + 1;
+    if (ch && next < ch.feeds.length) {
+      setSwitching(true);
+      setTimeout(() => {
+        feedIdxRef.current = next;
+        setFeedIdx(next);
+        setSwitching(false);
+        setError(false);
+        playingRef.current = false;
+      }, 600);
+    } else {
+      setOfflineReason(reason);
+      setError(true);
+    }
+  }, [clearAutoTimeout]);
+
+  // Arm a 10 s timeout: if YouTube hasn't sent a "playing" signal → try next feed
+  const armTimeout = useCallback(() => {
+    clearAutoTimeout();
+    timeoutRef.current = setTimeout(() => {
+      if (!playingRef.current) advanceFeed("Stream not responding — trying next feed");
+    }, 10_000);
+  }, [advanceFeed, clearAutoTimeout]);
 
   // Fetch channel detail (feeds array)
   useEffect(() => {
     fetch(buildApiUrl(`/sports/channels/${channelId}`))
       .then((r) => r.json())
       .then((d: ChannelDetail) => {
+        channelRef.current  = d;
+        feedIdxRef.current  = d.activeFeedIndex;
         setChannel(d);
         setFeedIdx(d.activeFeedIndex);
         setLoading(false);
+        armTimeout();
       })
       .catch(() => {
+        setOfflineReason("Could not reach stream server");
         setError(true);
         setLoading(false);
       });
-  }, [channelId]);
+    return clearAutoTimeout;
+  }, [channelId, armTimeout, clearAutoTimeout]);
 
-  // Auto-failover: if the iframe fires an error event we advance the feed index
-  const advanceFeed = useCallback(() => {
-    if (!channel) return;
-    const next = feedIdx + 1;
-    if (next < channel.feeds.length) {
-      setSwitching(true);
-      setTimeout(() => {
-        setFeedIdx(next);
-        setSwitching(false);
-        setError(false);
-      }, 800);
-    } else {
-      setError(true);
+  // YouTube IFrame API postMessage error detection
+  // YouTube sends messages from https://www.youtube.com with event "onError" and "onStateChange"
+  useEffect(() => {
+    function onMsg(e: MessageEvent) {
+      if (e.origin !== "https://www.youtube.com") return;
+      try {
+        const data = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+        // Error codes: 2=invalid ID, 5=HTML5 error, 100=not found, 101/150=restricted
+        if (data?.event === "onError") {
+          const code: number = data.info ?? 0;
+          const reason =
+            code === 100 ? "Video not found (removed or private)" :
+            code === 101 || code === 150 ? "Video restricted — broadcaster blocked embedding" :
+            code === 2   ? "Invalid stream ID" :
+            "Stream player error";
+          advanceFeed(reason);
+        }
+        // State 1 = playing: disarm the timeout, stream is healthy
+        if (data?.event === "onStateChange" && data?.info === 1) {
+          playingRef.current = true;
+          clearAutoTimeout();
+        }
+      } catch { /* ignore non-JSON messages */ }
     }
-  }, [channel, feedIdx]);
-
-  // Clear any pending failover timer on unmount
-  useEffect(() => () => {
-    if (failoverTimer.current) clearTimeout(failoverTimer.current);
-  }, []);
+    window.addEventListener("message", onMsg);
+    return () => window.removeEventListener("message", onMsg);
+  }, [advanceFeed, clearAutoTimeout]);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -138,9 +187,24 @@ function SportsPlayer({
   }, [onClose]);
 
   const activeFeed = channel?.feeds[feedIdx];
+  // enablejsapi=1 + origin lets YouTube send postMessage events to this page
+  const origin = encodeURIComponent(typeof window !== "undefined" ? window.location.origin : "");
   const ytSrc = activeFeed
-    ? `https://www.youtube.com/embed/${activeFeed.youtubeVideoId}?autoplay=1&controls=1&rel=0&modestbranding=1`
+    ? `https://www.youtube.com/embed/${activeFeed.youtubeVideoId}?autoplay=1&controls=1&rel=0&modestbranding=1&enablejsapi=1&origin=${origin}`
     : null;
+
+  // YouTube search fallback URL for when all feeds are offline
+  const ytSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(match.title + " live stream")}`;
+  const ytChannelSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(match.competition + " live " + new Date().getFullYear())}`;
+
+  const manualSelectFeed = useCallback((i: number) => {
+    clearAutoTimeout();
+    feedIdxRef.current = i;
+    setFeedIdx(i);
+    setError(false);
+    playingRef.current = false;
+    armTimeout();
+  }, [clearAutoTimeout, armTimeout]);
 
   return (
     <motion.div
@@ -213,25 +277,78 @@ function SportsPlayer({
         {/* Player */}
         <div className="relative aspect-video bg-black">
           {(loading || switching) && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 z-10">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 z-10 bg-black">
               <Loader2 className="w-8 h-8 text-primary animate-spin" />
               <p className="text-white/50 text-sm">
                 {switching ? "Switching to backup feed…" : "Loading stream…"}
               </p>
             </div>
           )}
+
+          {/* ── Stream Offline fallback ─────────────────────────────────────── */}
           {error && !switching && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 z-10">
-              <AlertCircle className="w-10 h-10 text-white/30" />
-              <p className="text-white/50 text-sm">All feeds exhausted</p>
-              <button
-                onClick={() => { setFeedIdx(0); setError(false); }}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary/20 border border-primary/30 text-primary text-sm hover:bg-primary/30 transition-colors"
-              >
-                <RefreshCw className="w-4 h-4" />Retry Primary
-              </button>
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-5 z-10 bg-zinc-950 px-6">
+              {/* Icon + status */}
+              <div className="flex flex-col items-center gap-2 text-center">
+                <div className="w-14 h-14 rounded-full bg-white/6 border border-white/10 flex items-center justify-center">
+                  <AlertCircle className="w-7 h-7 text-white/30" />
+                </div>
+                <p className="text-white font-bold text-base">Stream Offline</p>
+                <p className="text-white/35 text-xs max-w-[260px] leading-relaxed">{offlineReason}</p>
+              </div>
+
+              {/* Match context — still visible even when stream is offline */}
+              <div className="flex items-center gap-3 px-4 py-2 rounded-xl bg-white/4 border border-white/8 text-sm">
+                <span className="text-lg">{match.homeFlag}</span>
+                <span className="text-white/60 text-xs">{match.homeTeam}</span>
+                <span className="text-white/20 text-xs">vs</span>
+                <span className="text-white/60 text-xs">{match.awayTeam}</span>
+                <span className="text-lg">{match.awayFlag}</span>
+              </div>
+
+              {/* Action buttons */}
+              <div className="flex flex-col gap-2 w-full max-w-[280px]">
+                <button
+                  onClick={() => {
+                    feedIdxRef.current = 0;
+                    setFeedIdx(0);
+                    setError(false);
+                    playingRef.current = false;
+                    armTimeout();
+                  }}
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-primary/20 border border-primary/30 text-primary text-sm font-semibold hover:bg-primary/30 transition-colors"
+                >
+                  <RefreshCw className="w-4 h-4" />
+                  Retry All Feeds
+                </button>
+                <a
+                  href={ytSearchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-600/15 border border-red-500/25 text-red-400 text-sm font-semibold hover:bg-red-600/25 transition-colors"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+                  </svg>
+                  Search on YouTube
+                </a>
+                <a
+                  href={ytChannelSearchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-white/5 border border-white/8 text-white/40 text-xs hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  Search "{match.competition}" streams
+                </a>
+              </div>
+
+              <p className="text-white/20 text-[10px] text-center max-w-[260px]">
+                Broadcaster streams during official match hours only.
+                Our bots auto-detect when it goes live.
+              </p>
             </div>
           )}
+
           {ytSrc && !error && (
             <iframe
               ref={iframeRef}
@@ -241,11 +358,11 @@ function SportsPlayer({
               allow="autoplay; encrypted-media; fullscreen"
               allowFullScreen
               onLoad={() => setLoading(false)}
-              onError={advanceFeed}
+              onError={() => advanceFeed("Iframe network error")}
             />
           )}
-          {/* Transparent overlay to prevent click-through to YouTube */}
-          <div className="absolute inset-0 pointer-events-none" />
+          {/* Transparent overlay — prevents click-through to YouTube.com */}
+          {!error && <div className="absolute inset-0 pointer-events-none" />}
         </div>
 
         {/* Feed selector */}
@@ -258,7 +375,7 @@ function SportsPlayer({
               {channel.feeds.map((f, i) => (
                 <button
                   key={i}
-                  onClick={() => { setFeedIdx(i); setError(false); }}
+                  onClick={() => manualSelectFeed(i)}
                   className={cn(
                     "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all border",
                     i === feedIdx
@@ -266,12 +383,12 @@ function SportsPlayer({
                       : "border-white/10 bg-white/4 text-white/40 hover:text-white hover:bg-white/8",
                   )}
                 >
-                  {i === feedIdx && <Wifi className="w-3 h-3 animate-pulse" />}
+                  {i === feedIdx && !error && <Wifi className="w-3 h-3 animate-pulse" />}
                   {f.label}
                 </button>
               ))}
               <button
-                onClick={advanceFeed}
+                onClick={() => advanceFeed()}
                 className="ml-auto flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs border border-white/8 text-white/30 hover:text-white hover:bg-white/8 transition-all"
               >
                 <ChevronRight className="w-3 h-3" />Next Feed
