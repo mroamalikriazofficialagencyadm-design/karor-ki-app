@@ -136,6 +136,24 @@ const HARD_BLOCKLIST = [
   // Vintage re-packaged content
   "trapped in the closet",
   "r kelly",
+  // ── Local government / municipal / public-affairs content ─────────────────
+  // These slip through archive.org when tagged with romance/drama subject labels
+  "town council", "city council", "county council",
+  "committee of the whole", " c.o.w.",
+  " r.t.m.", "representative town meeting",
+  "board of education", "board of selectmen",
+  "planning commission", "planning board",
+  "aldermen", "alderman", "selectmen",
+  "public meeting", "government meeting",
+  "municipal", "township meeting",
+  "crime stoppers",     // local TV segment (not drama)
+  "library update", "checking in at the library",
+  "community update", "neighborhood update",
+  "friendship walk",
+  // Low-effort archive.org uploads (a few more seconds, old misc)
+  "a few more seconds",
+  "classic tv",         // old American TV compilations — not short drama
+  "ryan's hope",        // specific old soap opera that slipped through
 ];
 
 /** Languages explicitly allowed. Any other known language is rejected. */
@@ -370,27 +388,20 @@ const NO = "NOT subject:documentary NOT subject:cartoon NOT subject:educational 
 // ═══════════════════════════════════════════════════════════════════════════
 export const ARCHIVE_QUERIES: ArchiveQuery[] = [
 
-  // ── English Drama & Series (curated feature collections only, NOT tvarchive) ─
-  { q: `collection:feature_films AND mediatype:movies AND subject:drama AND language:english ${YR} ${NO}`,      label: "EN Drama Film",         type: "movie",  language: "en", country: "US" },
-  { q: `collection:feature_films AND mediatype:movies AND subject:romance AND language:english ${YR} ${NO}`,    label: "EN Romance Film",       type: "movie",  language: "en", country: "US" },
-  { q: `collection:feature_films AND mediatype:movies AND subject:thriller AND language:english ${YR} ${NO}`,   label: "EN Thriller Film",      type: "movie",  language: "en", country: "US" },
-  { q: `collection:moviesandfilms AND mediatype:movies AND subject:drama AND language:english ${YR} ${NO}`,     label: "EN Movies Drama",       type: "movie",  language: "en", country: "US" },
-  { q: `collection:moviesandfilms AND mediatype:movies AND subject:romance AND language:english ${YR} ${NO}`,   label: "EN Movies Romance",     type: "movie",  language: "en", country: "US" },
-  { q: `collection:moviesandfilms AND mediatype:movies AND subject:thriller AND language:english ${YR} ${NO}`,  label: "EN Movies Thriller",    type: "movie",  language: "en", country: "US" },
-
-  // ── English — genre-specific ──────────────────────────────────────────────
-  { q: `mediatype:movies AND subject:"short drama" AND language:english ${YR} ${NO}`,        label: "EN Short Drama",        type: "drama",  language: "en", country: "US" },
-  { q: `mediatype:movies AND subject:"serial drama" AND language:english ${YR} ${NO}`,       label: "EN Serial Drama",       type: "drama",  language: "en", country: "US" },
-  { q: `mediatype:movies AND subject:"romantic drama" AND language:english ${YR} ${NO}`,     label: "EN Romantic Drama",     type: "drama",  language: "en", country: "US" },
-  { q: `mediatype:movies AND subject:"soap opera" AND language:english ${YR} ${NO}`,         label: "EN Soap Opera",         type: "drama",  language: "en", country: "US" },
-  { q: `mediatype:movies AND subject:"crime drama" AND language:english ${YR} ${NO}`,        label: "EN Crime Drama",        type: "drama",  language: "en", country: "US" },
-  { q: `mediatype:movies AND subject:"mystery drama" AND language:english ${YR} ${NO}`,      label: "EN Mystery Drama",      type: "drama",  language: "en", country: "US" },
-  { q: `mediatype:movies AND subject:suspense AND language:english ${YR} ${NO}`,             label: "EN Suspense",           type: "drama",  language: "en", country: "US" },
-  { q: `mediatype:movies AND subject:"love story" AND language:english ${YR} ${NO}`,         label: "EN Love Story",         type: "movie",  language: "en", country: "US" },
-  { q: `mediatype:movies AND subject:"romantic comedy" AND language:english ${YR} ${NO}`,    label: "EN Rom-Com",            type: "movie",  language: "en", country: "US" },
-  { q: `mediatype:movies AND subject:romance AND language:english ${YR} ${NO}`,              label: "EN Romance",            type: "movie",  language: "en", country: "US" },
-  { q: `mediatype:movies AND subject:thriller AND language:english ${YR} ${NO}`,             label: "EN Thriller",           type: "movie",  language: "en", country: "US" },
-  { q: `mediatype:movies AND subject:action AND subject:drama AND language:english ${YR} ${NO}`,  label: "EN Action Drama",   type: "movie",  language: "en", country: "US" },
+  // ── English — curated film collections ONLY (no broad mediatype queries) ─────
+  // Restricted to feature_films + moviesandfilms to prevent local TV / govt content
+  { q: `collection:feature_films AND mediatype:movies AND subject:drama AND language:english ${YR} ${NO}`,            label: "EN Drama Film",        type: "movie",  language: "en", country: "US" },
+  { q: `collection:feature_films AND mediatype:movies AND subject:romance AND language:english ${YR} ${NO}`,          label: "EN Romance Film",      type: "movie",  language: "en", country: "US" },
+  { q: `collection:feature_films AND mediatype:movies AND subject:thriller AND language:english ${YR} ${NO}`,         label: "EN Thriller Film",     type: "movie",  language: "en", country: "US" },
+  { q: `collection:feature_films AND mediatype:movies AND subject:suspense AND language:english ${YR} ${NO}`,         label: "EN Suspense Film",     type: "drama",  language: "en", country: "US" },
+  { q: `collection:feature_films AND mediatype:movies AND subject:"romantic drama" AND language:english ${YR} ${NO}`, label: "EN Romantic Drama",    type: "drama",  language: "en", country: "US" },
+  { q: `collection:feature_films AND mediatype:movies AND subject:"love story" AND language:english ${YR} ${NO}`,     label: "EN Love Story",        type: "movie",  language: "en", country: "US" },
+  { q: `collection:moviesandfilms AND mediatype:movies AND subject:drama AND language:english ${YR} ${NO}`,           label: "EN Movies Drama",      type: "movie",  language: "en", country: "US" },
+  { q: `collection:moviesandfilms AND mediatype:movies AND subject:romance AND language:english ${YR} ${NO}`,         label: "EN Movies Romance",    type: "movie",  language: "en", country: "US" },
+  { q: `collection:moviesandfilms AND mediatype:movies AND subject:thriller AND language:english ${YR} ${NO}`,        label: "EN Movies Thriller",   type: "movie",  language: "en", country: "US" },
+  { q: `collection:moviesandfilms AND mediatype:movies AND subject:"short drama" AND language:english ${YR} ${NO}`,   label: "EN Short Drama",       type: "drama",  language: "en", country: "US" },
+  { q: `collection:moviesandfilms AND mediatype:movies AND subject:"romantic comedy" AND language:english ${YR} ${NO}`, label: "EN Rom-Com",         type: "movie",  language: "en", country: "US" },
+  { q: `collection:moviesandfilms AND mediatype:movies AND subject:action AND subject:drama AND language:english ${YR} ${NO}`, label: "EN Action Drama", type: "movie", language: "en", country: "US" },
 
   // ── Bollywood / Hindi — dedicated collections first ───────────────────────
   { q: `collection:bollywood_films AND mediatype:movies AND subject:romance ${YR} ${NO}`,    label: "Bollywood Romance",     type: "movie",  language: "hi", country: "IN" },
@@ -417,12 +428,12 @@ export const ARCHIVE_QUERIES: ArchiveQuery[] = [
   { q: `mediatype:movies AND subject:action AND language:urdu ${YR} ${NO}`,                  label: "Urdu Action",           type: "movie",  language: "ur", country: "PK" },
   { q: `mediatype:movies AND subject:suspense AND language:urdu ${YR} ${NO}`,                label: "Urdu Suspense",         type: "drama",  language: "ur", country: "PK" },
 
-  // ── Fresh daily — EN/HI/UR newest first ──────────────────────────────────
-  { q: `mediatype:movies AND subject:drama AND language:english ${YR} ${NO}`,   label: "New EN Drama",    type: "drama",  language: "en", country: "US", sort: "date desc" },
-  { q: `mediatype:movies AND subject:romance AND language:english ${YR} ${NO}`, label: "New EN Romance",  type: "movie",  language: "en", country: "US", sort: "date desc" },
-  { q: `collection:bollywood_films AND mediatype:movies ${YR}`,                  label: "New Bollywood",  type: "movie",  language: "hi", country: "IN", sort: "date desc" },
-  { q: `mediatype:movies AND subject:drama AND language:hindi ${YR} ${NO}`,     label: "New HI Drama",   type: "drama",  language: "hi", country: "IN", sort: "date desc" },
-  { q: `mediatype:movies AND subject:drama AND language:urdu ${YR} ${NO}`,      label: "New UR Drama",   type: "drama",  language: "ur", country: "PK", sort: "date desc" },
+  // ── Fresh daily — newest first (English restricted to curated collections) ──
+  { q: `collection:feature_films AND mediatype:movies AND subject:drama AND language:english ${YR} ${NO}`,   label: "New EN Drama",   type: "drama",  language: "en", country: "US", sort: "date desc" },
+  { q: `collection:moviesandfilms AND mediatype:movies AND subject:romance AND language:english ${YR} ${NO}`, label: "New EN Romance", type: "movie",  language: "en", country: "US", sort: "date desc" },
+  { q: `collection:bollywood_films AND mediatype:movies ${YR}`,                                               label: "New Bollywood",  type: "movie",  language: "hi", country: "IN", sort: "date desc" },
+  { q: `mediatype:movies AND subject:drama AND language:hindi ${YR} ${NO}`,                                   label: "New HI Drama",   type: "drama",  language: "hi", country: "IN", sort: "date desc" },
+  { q: `mediatype:movies AND subject:drama AND language:urdu ${YR} ${NO}`,                                    label: "New UR Drama",   type: "drama",  language: "ur", country: "PK", sort: "date desc" },
 ];
 
 // ── Core fetch function ────────────────────────────────────────────────────────
