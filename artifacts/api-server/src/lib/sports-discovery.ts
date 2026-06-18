@@ -171,6 +171,40 @@ function buildFixtures(): RawFixture[] {
       baseViewers: 567000,
     },
 
+    // ⚽ Football — Denmark vs Germany (June 18, 2026 — today's match)
+    {
+      id: "live-den-ger-jun18",
+      sport: "football",
+      title: "Denmark vs Germany — International Friendly",
+      homeTeam: "Denmark", awayTeam: "Germany",
+      homeFlag: "🇩🇰", awayFlag: "🇩🇪",
+      competition: "International Friendly — June 18, 2026",
+      scheduledAt: hoursAgo(1),
+      venue: "Parken Stadium, Copenhagen, Denmark",
+      country: "DK",
+      channelId: "conmebol-football",
+      scoreHome: 1, scoreAway: 1,
+      legalSource: "TyC Sports / FIFA Official (state-backed; international friendly broadcast)",
+      baseViewers: 485000,
+    },
+
+    // ⚽ Football — Hong Kong vs Nigeria (June 18, 2026 — today's match)
+    {
+      id: "live-hk-nga-jun18",
+      sport: "football",
+      title: "Hong Kong vs Nigeria — International Friendly",
+      homeTeam: "Hong Kong", awayTeam: "Nigeria",
+      homeFlag: "🇭🇰", awayFlag: "🇳🇬",
+      competition: "International Friendly — June 18, 2026",
+      scheduledAt: hoursAgo(0.5),
+      venue: "Hong Kong Stadium",
+      country: "HK",
+      channelId: "caf-football",
+      scoreHome: 0, scoreAway: 2,
+      legalSource: "Africa 24 Sport / CAF Official (public broadcaster)",
+      baseViewers: 118000,
+    },
+
     // ── PRE-MATCH (within 15 min) — auto-injected on home feed ───────────────
 
     // 🇮🇳 Cricket — India starting soon

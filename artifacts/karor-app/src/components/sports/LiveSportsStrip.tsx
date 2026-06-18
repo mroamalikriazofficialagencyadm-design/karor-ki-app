@@ -13,7 +13,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Trophy, X, ChevronRight, Users, Wifi, AlertCircle, Loader2, RefreshCw } from "lucide-react";
+import { Trophy, X, ChevronRight, Users, Wifi, AlertCircle, Loader2, RefreshCw, Maximize2, Minimize2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -91,12 +91,14 @@ function SportsPlayer({
 }) {
   const [channel, setChannel]     = useState<ChannelDetail | null>(null);
   const [feedIdx, setFeedIdx]     = useState(0);
-  const [loading, setLoading]     = useState(true);
-  const [error, setError]         = useState(false);
-  const [switching, setSwitching] = useState(false);
+  const [loading, setLoading]       = useState(true);
+  const [error, setError]           = useState(false);
+  const [switching, setSwitching]   = useState(false);
   const [offlineReason, setOfflineReason] = useState<string>("All feeds exhausted");
+  const [isFullscreen, setIsFullscreen]   = useState(false);
   const iframeRef   = useRef<HTMLIFrameElement>(null);
   const videoRef    = useRef<HTMLVideoElement>(null);
+  const playerRef   = useRef<HTMLDivElement>(null);   // root div for native fullscreen
   // hlsRef holds the active HLS.js instance so we can destroy it on cleanup
   const hlsRef      = useRef<{ destroy(): void } | null>(null);
   // Use refs so postMessage / HLS callbacks always read fresh values
@@ -249,10 +251,29 @@ function SportsPlayer({
   }, [advanceFeed, clearAutoTimeout]);
 
   useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const handler = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.fullscreenElement) onClose(); };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
   }, [onClose]);
+
+  // ── Fullscreen ──────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
+      document.removeEventListener("webkitfullscreenchange", onFsChange);
+    };
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    if (!document.fullscreenElement) {
+      playerRef.current?.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+    } else {
+      document.exitFullscreen().catch(() => {});
+    }
+  }, []);
 
   // ── HLS player — fires when the active feed has an HLS stream URL ────────────
   // Same engine as Free TV (hls.js already installed). Works 24/7 — no API key.
@@ -347,12 +368,18 @@ function SportsPlayer({
       onClick={onClose}
     >
       <motion.div
+        ref={playerRef}
         initial={{ scale: 0.92, y: 16 }}
         animate={{ scale: 1, y: 0 }}
         exit={{ scale: 0.92, y: 16 }}
         transition={{ type: "spring", damping: 22, stiffness: 280 }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl rounded-2xl overflow-hidden border border-white/10 bg-[#0a0a0a] shadow-2xl"
+        className={cn(
+          "w-full overflow-hidden border border-white/10 bg-[#0a0a0a] shadow-2xl",
+          isFullscreen
+            ? "h-full max-w-none rounded-none border-0 flex flex-col"
+            : "max-w-3xl rounded-2xl"
+        )}
       >
         {/* Header */}
         <div className="flex items-center gap-3 px-4 py-3 border-b border-white/8 bg-white/4">
@@ -377,9 +404,20 @@ function SportsPlayer({
               STARTING SOON
             </div>
           )}
+          {/* Fullscreen toggle */}
+          <button
+            onClick={toggleFullscreen}
+            title={isFullscreen ? "Exit fullscreen" : "Fullscreen (HD)"}
+            className="text-white/40 hover:text-white transition-colors p-1"
+          >
+            {isFullscreen
+              ? <Minimize2 className="w-4 h-4" />
+              : <Maximize2 className="w-4 h-4" />
+            }
+          </button>
           <button
             onClick={onClose}
-            className="ml-1 text-white/30 hover:text-white transition-colors"
+            className="text-white/30 hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -406,8 +444,8 @@ function SportsPlayer({
           </div>
         )}
 
-        {/* Player */}
-        <div className="relative aspect-video bg-black">
+        {/* Player — fills remaining height when fullscreen */}
+        <div className={cn("relative bg-black", isFullscreen ? "flex-1 min-h-0" : "aspect-video")}>
           {(loading || switching) && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 z-10 bg-black">
               <Loader2 className="w-8 h-8 text-primary animate-spin" />
