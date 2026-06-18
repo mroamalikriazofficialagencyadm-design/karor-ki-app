@@ -5,7 +5,7 @@
  * Satisfies Google Play Store content-policy requirements for aggregator apps.
  */
 import { Shell } from "@/components/layout/Shell";
-import { Shield, FileText, Mail, AlertTriangle, CheckCircle2, Flag } from "lucide-react";
+import { Shield, FileText, Mail, AlertTriangle, CheckCircle2, Flag, BadgeDollarSign } from "lucide-react";
 import { Link } from "wouter";
 
 export default function Legal() {
@@ -22,6 +22,38 @@ export default function Legal() {
             <h1 className="text-2xl font-bold text-white">Legal & Content Disclaimer</h1>
             <p className="text-white/40 text-sm mt-0.5">Last updated: June 2026</p>
           </div>
+        </div>
+
+        {/* ── Zero-Fee Commitment ───────────────────────────────────────────── */}
+        <div className="rounded-2xl border border-green-500/30 bg-green-500/[0.06] p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-green-500/15 flex items-center justify-center flex-shrink-0">
+              <BadgeDollarSign className="w-5 h-5 text-green-400" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-white">Zero-Fee Commitment</h2>
+              <p className="text-green-400/70 text-xs mt-0.5">Effective June 2026 · Permanent policy</p>
+            </div>
+          </div>
+          <p className="text-white/60 text-sm leading-relaxed">
+            <strong className="text-white">Karor Ki App is, and will remain, 100% free for every user.</strong>{" "}
+            There are no subscription fees, paywalls, premium tiers, or hidden charges of any kind.
+            All dramas, movies, reels, live streams, and platform features are accessible at zero cost.
+          </p>
+          <ul className="space-y-2 text-sm text-white/60">
+            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> No account required to browse or watch content</li>
+            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> No subscription, membership, or in-app purchase of any kind</li>
+            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> All content is aggregated from free, publicly accessible sources (YouTube)</li>
+            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> Backend infrastructure uses only free-tier and open-source services</li>
+            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> No user payment data is collected, stored, or processed</li>
+            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> Content discovery bots use only free public APIs (YouTube Data API v3, TMDB free tier)</li>
+          </ul>
+          <p className="text-white/40 text-xs leading-relaxed border-t border-white/8 pt-3">
+            Our platform's infrastructure relies exclusively on free-tier cloud services.
+            No premium API subscriptions or paid third-party services are active in production.
+            Geolocation is provided by ip-api.com (free, no API key). Video embeds are served
+            directly by YouTube's free iFrame API. Database and hosting run on Replit's platform.
+          </p>
         </div>
 
         {/* ── Content Policy ────────────────────────────────────────────────── */}
