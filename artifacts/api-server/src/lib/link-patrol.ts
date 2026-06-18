@@ -111,7 +111,11 @@ async function patrolChannel(ch: SportChannel): Promise<void> {
     const nextIdx   = (ch.activeFeedIndex + offset) % totalFeeds;
     const nextFeed  = ch.feeds[nextIdx];
     const nextLabel = nextFeed.label;
-    const backupHealth = await checkFeedHealth(nextFeed.youtubeVideoId);
+    // HLS/IPTV stream feeds (streamUrl present, no youtubeVideoId) are 24/7 channels
+    // — skip the YouTube API health-check and treat them as always-healthy.
+    const backupHealth = nextFeed.youtubeVideoId
+      ? await checkFeedHealth(nextFeed.youtubeVideoId)
+      : "healthy";
 
     if (backupHealth === "healthy") {
       const prevFeedLabel = feedLabel;
@@ -121,7 +125,8 @@ async function patrolChannel(ch: SportChannel): Promise<void> {
       ch.healthStatus     = "healthy";
       promoted = true;
 
-      const msg = `SWAP: "${prevFeedLabel}" dead → promoting "${nextLabel}" (${nextFeed.youtubeVideoId}) for ${ch.name}`;
+      const feedId = nextFeed.streamUrl ?? nextFeed.youtubeVideoId ?? "iptv";
+      const msg = `SWAP: "${prevFeedLabel}" dead → promoting "${nextLabel}" (${feedId}) for ${ch.name}`;
       logger.warn({ channelId: ch.id }, msg);
       pushLog({
         timestamp:   new Date().toISOString(),

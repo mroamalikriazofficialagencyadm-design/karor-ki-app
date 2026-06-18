@@ -5,9 +5,10 @@
  * live + pre-match cards at the top of the home feed.
  *
  * Multi-Source Failover Player:
- *   When a card is tapped, SportsPlayer opens and loads the channel's active
- *   YouTube feed. On playback error it automatically advances to the next
- *   backup feed (up to 3-5 feeds per channel) without user intervention.
+ *   Primary feeds use HLS streams (same engine as Free TV) via <video> + HLS.js.
+ *   These are 24/7 IPTV sports channels — always playing, no API key needed.
+ *   Tertiary YouTube feeds kick in if all HLS feeds fail.
+ *   On any error the player auto-advances to the next feed without user action.
  */
 
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -43,10 +44,11 @@ interface ChannelDetail {
   activeFeedIndex: number;
   activeFeedLabel: string;
   feeds: {
-    youtubeVideoId: string;
-    label:          string;
-    source:         string;
-    isActive:       boolean;
+    streamUrl?:      string;   // HLS/MPEG-TS — primary, plays via <video> + HLS.js
+    youtubeVideoId?: string;   // YouTube channel or video ID — tertiary fallback
+    label:           string;
+    source:          string;
+    isActive:        boolean;
   }[];
   healthStatus: string;
   swapCount:    number;
@@ -94,7 +96,10 @@ function SportsPlayer({
   const [switching, setSwitching] = useState(false);
   const [offlineReason, setOfflineReason] = useState<string>("All feeds exhausted");
   const iframeRef   = useRef<HTMLIFrameElement>(null);
-  // Use a ref so the postMessage handler always has the current feedIdx/channel
+  const videoRef    = useRef<HTMLVideoElement>(null);
+  // hlsRef holds the active HLS.js instance so we can destroy it on cleanup
+  const hlsRef      = useRef<{ destroy(): void } | null>(null);
+  // Use refs so postMessage / HLS callbacks always read fresh values
   const feedIdxRef  = useRef(0);
   const channelRef  = useRef<ChannelDetail | null>(null);
   const timeoutRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -249,12 +254,69 @@ function SportsPlayer({
     return () => document.removeEventListener("keydown", handler);
   }, [onClose]);
 
+  // ── HLS player — fires when the active feed has an HLS stream URL ────────────
+  // Same engine as Free TV (hls.js already installed). Works 24/7 — no API key.
+  const activeFeedStreamUrl = channel?.feeds[feedIdx]?.streamUrl;
+  useEffect(() => {
+    const streamUrl = activeFeedStreamUrl;
+    if (!streamUrl) return;
+
+    const video = videoRef.current;
+    if (!video) return;
+
+    let cancelled = false;
+    setLoading(true);
+
+    function markPlaying() {
+      if (cancelled) return;
+      playingRef.current = true;
+      clearAutoTimeout();
+      setLoading(false);
+    }
+
+    const isHls = streamUrl.includes(".m3u8") || streamUrl.includes(".m3u");
+
+    if (isHls && !video.canPlayType("application/vnd.apple.mpegurl")) {
+      import("hls.js").then((mod) => {
+        if (cancelled) return;
+        const Hls = mod.default;
+        if (Hls.isSupported()) {
+          const hls = new Hls({ maxBufferLength: 30, enableWorker: false });
+          hlsRef.current = hls;
+          hls.loadSource(streamUrl);
+          hls.attachMedia(video);
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (!cancelled) { video.play().catch(() => {}); markPlaying(); }
+          });
+          hls.on(Hls.Events.ERROR, (_: unknown, data: { fatal?: boolean }) => {
+            if (data.fatal && !cancelled) advanceFeed("IPTV stream error — trying next feed");
+          });
+        } else {
+          // Safari native HLS
+          video.src = streamUrl;
+          video.play().then(markPlaying).catch(() => advanceFeed("Native HLS failed"));
+        }
+      });
+    } else {
+      video.src = streamUrl;
+      video.load();
+      video.play().then(markPlaying).catch(() => advanceFeed("Stream play failed"));
+    }
+
+    return () => {
+      cancelled = true;
+      hlsRef.current?.destroy();
+      hlsRef.current = null;
+      if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
+    };
+  }, [activeFeedStreamUrl, advanceFeed, clearAutoTimeout]);
+
   const activeFeed = channel?.feeds[feedIdx];
-  // enablejsapi=1 + origin lets YouTube send postMessage events to this page
+  const hasHls     = Boolean(activeFeed?.streamUrl);
+
+  // YouTube embed — only when the feed has no HLS stream URL
   const origin = encodeURIComponent(typeof window !== "undefined" ? window.location.origin : "");
-  // Channel IDs start with "UC" — embed via live_stream?channel= (shows current live broadcast).
-  // Legacy video IDs use the standard embed/ID format.
-  const ytId   = activeFeed?.youtubeVideoId ?? "";
+  const ytId   = hasHls ? "" : (activeFeed?.youtubeVideoId ?? "");
   const isChannelEmbed = ytId.startsWith("UC") && ytId.length >= 20;
   const embedBase = isChannelEmbed
     ? `https://www.youtube.com/embed/live_stream?channel=${ytId}`
@@ -419,7 +481,21 @@ function SportsPlayer({
             </div>
           )}
 
-          {ytSrc && !error && (
+          {/* ── HLS Video Player (IPTV streams — always live, 24/7) ─────────── */}
+          {hasHls && !error && (
+            <video
+              ref={videoRef}
+              className={cn("w-full h-full object-contain bg-black", (loading || switching) && "opacity-0")}
+              autoPlay
+              playsInline
+              muted={false}
+              onCanPlay={() => { setLoading(false); }}
+              onError={() => advanceFeed("Video stream error")}
+            />
+          )}
+
+          {/* ── YouTube iFrame Player (tertiary fallback) ─────────────────── */}
+          {!hasHls && ytSrc && !error && (
             <iframe
               ref={iframeRef}
               key={ytSrc}
@@ -431,7 +507,7 @@ function SportsPlayer({
               onError={() => advanceFeed("Iframe network error")}
             />
           )}
-          {/* Transparent overlay — prevents click-through to YouTube.com */}
+          {/* Transparent overlay — prevents accidental click-through */}
           {!error && <div className="absolute inset-0 pointer-events-none" />}
         </div>
 

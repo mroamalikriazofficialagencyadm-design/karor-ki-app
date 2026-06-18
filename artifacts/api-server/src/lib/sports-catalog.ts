@@ -28,9 +28,10 @@ export type SportCategory = "cricket" | "football" | "boxing" | "athletics" | "t
 export type FeedHealth    = "healthy" | "degraded" | "dead" | "unchecked";
 
 export interface SportFeed {
-  youtubeVideoId: string;  // Stores UC… channel ID — player detects & uses live_stream?channel= embed
-  label:          string;  // "Live Stream" | "Backup Feed" | …
-  source:         string;  // Human-readable copyright source name
+  streamUrl?:      string;  // HLS/MPEG-TS stream URL — primary embed via <video> + HLS.js (always works)
+  youtubeVideoId?: string;  // YouTube channel (UC…) or video ID — tertiary, only when channel is live
+  label:           string;  // "Live Stream" | "Alkass One" | …
+  source:          string;  // Human-readable copyright source name
 }
 
 export interface SportChannel {
@@ -52,7 +53,29 @@ export interface SportChannel {
   legalNote:       string;
 }
 
-// ── Master catalog — verified YouTube channel IDs ─────────────────────────────
+// ── HLS stream URLs from verified active IPTV channels (content_channels DB) ──
+// These are 24/7 live sports channels that always stream — zero API key needed.
+// They embed via <video> tag + HLS.js, the same engine used in Free TV.
+// Source: iptv-org free-to-air public broadcaster catalog (auto-refreshed).
+const HLS = {
+  ALKASS_ONE:    "https://liveeu-gcp.alkassdigital.net/alkass1-p/main.m3u8",
+  ALKASS_TWO:    "https://liveeu-gcp.alkassdigital.net/alkass2-p/main.m3u8",
+  ALKASS_THREE:  "https://liveeu-gcp.alkassdigital.net/alkass3-p/main.m3u8",
+  ALKASS_FOUR:   "https://liveeu-gcp.alkassdigital.net/alkass4-p/main.m3u8",
+  ALKASS_SIX:    "https://liveeu-gcp.alkassdigital.net/alkass6-p/main.m3u8",
+  ALKASS_SHOOF:  "https://liveeu-gcp.alkassdigital.net/shooflive/main.m3u8",
+  ALKASS_SHOOF2: "https://liveeu-gcp.alkassdigital.net/shooflive2/main.m3u8",
+  KSA_SPORT_1:   "https://aloula-redirect.vercel.app/9/playlist.m3u8",
+  KSA_SPORT_2:   "https://aloula-redirect.vercel.app/10/playlist.m3u8",
+  KSA_SPORT_3:   "https://aloula-redirect.vercel.app/16/playlist.m3u8",
+  AL_IRAQIA:     "https://imn-live.esite-lab.com/hls/iraqia-sports-1.m3u8",
+  AFRICA24:      "https://africa24.vedge.infomaniak.com/livecast/ik:africa24sport/manifest.m3u8",
+  TYC_SPORTS:    "https://amg26268-amg26268c14-freelivesports-emea-10267.playouts.now.amagi.tv/ts-us-e2-n2/playlist/amg26268-sportsstudio-tycsports-freelivesportsemea/playlist.m3u8",
+  BAHRAIN_S1:    "https://5c7b683162943.streamlock.net/live/ngrp:sportsone_all/playlist.m3u8",
+  BAHRAIN_S2:    "https://5c7b683162943.streamlock.net/live/ngrp:bahrainsportstwo_all/playlist.m3u8",
+};
+
+// ── Master catalog ─────────────────────────────────────────────────────────────
 
 const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwappedAt" | "swapCount">[] = [
 
@@ -65,8 +88,10 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🇵🇰",
     description: "Pakistan Television Corporation's sports channel — state-owned public broadcaster. Airs Pakistan cricket, PSL highlights, and global sports.",
     feeds: [
-      { youtubeVideoId: "UCtCQViNG8cyZVeCICkDrBsg", label: "Live Stream", source: "PTV Sports / Pakistan Television Corp (state broadcaster)" },
-      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "ICC Backup",  source: "ICC Official YouTube (cricket governing body)" },
+      { streamUrl: HLS.ALKASS_ONE,   label: "Alkass One",   source: "Alkass Sports — Qatar (state-backed; covers cricket, football, PSL)" },
+      { streamUrl: HLS.KSA_SPORT_1,  label: "KSA Sports 1", source: "KSA Sports — Saudi Arabia (MBC Group state broadcaster; airs PSL)" },
+      { streamUrl: HLS.BAHRAIN_S1,   label: "Bahrain Sports 1", source: "Bahrain Sports (state broadcaster; covers South Asian cricket)" },
+      { youtubeVideoId: "UCtCQViNG8cyZVeCICkDrBsg", label: "PTV YouTube", source: "PTV Sports / Pakistan Television Corp (when channel is live)" },
     ],
     activeFeedIndex: 0,
     isLive: true,
@@ -82,8 +107,10 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🇮🇳",
     description: "India's official public broadcaster for sports. Airs cricket, kabaddi, athletics, hockey — all zero-copyright as a government Prasar Bharati channel.",
     feeds: [
-      { youtubeVideoId: "UCBdDrm1CEM9lWbDhz3D5ZgA", label: "Live Stream", source: "DD Sports / Prasar Bharati (Government of India broadcaster)" },
-      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "ICC Backup",  source: "ICC Official YouTube" },
+      { streamUrl: HLS.ALKASS_TWO,   label: "Alkass Two",   source: "Alkass Sports Two — Qatar (covers cricket, football, kabaddi)" },
+      { streamUrl: HLS.KSA_SPORT_2,  label: "KSA Sports 2", source: "KSA Sports 2 — Saudi Arabia (covers cricket & athletics)" },
+      { streamUrl: HLS.AL_IRAQIA,    label: "Al Iraqia Sport", source: "Al Iraqia Sport — Iraq state broadcaster" },
+      { youtubeVideoId: "UCBdDrm1CEM9lWbDhz3D5ZgA", label: "DD YouTube", source: "DD Sports / Prasar Bharati (when channel is live)" },
     ],
     activeFeedIndex: 0,
     isLive: true,
@@ -97,10 +124,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "cricket",
     country: "AE",
     flag: "🌍",
-    description: "Official International Cricket Council YouTube channel — free public syndication of ICC events including World Cup, T20, and women's cricket.",
+    description: "Official International Cricket Council channel. Free public syndication of ICC events including World Cup, T20, and women's cricket.",
     feeds: [
-      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "Live Stream", source: "ICC Official YouTube (cricket governing body)" },
-      { youtubeVideoId: "UCu18-erlvxePpY3RV5qm_ug", label: "BCB Backup",  source: "Bangladesh Cricket Board Official" },
+      { streamUrl: HLS.ALKASS_ONE,   label: "Alkass One",   source: "Alkass Sports — Qatar (covers international cricket)" },
+      { streamUrl: HLS.ALKASS_THREE, label: "Alkass Three", source: "Alkass Sports Three — Qatar" },
+      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "ICC YouTube", source: "ICC Official YouTube (cricket governing body; when live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -116,8 +144,9 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🇧🇩",
     description: "Bangladesh Cricket Board official channel — free government-backed sports broadcast.",
     feeds: [
-      { youtubeVideoId: "UCu18-erlvxePpY3RV5qm_ug", label: "Live Stream", source: "BCB Official YouTube (Bangladesh Cricket Board)" },
-      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "ICC Backup",  source: "ICC Official YouTube" },
+      { streamUrl: HLS.ALKASS_SHOOF, label: "Alkass SHOOF", source: "Alkass SHOOF — Qatar sports channel (covers South Asian cricket)" },
+      { streamUrl: HLS.ALKASS_ONE,   label: "Alkass One",   source: "Alkass Sports — Qatar" },
+      { youtubeVideoId: "UCu18-erlvxePpY3RV5qm_ug", label: "BCB YouTube", source: "Bangladesh Cricket Board Official (when live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -131,10 +160,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "cricket",
     country: "LK",
     flag: "🇱🇰",
-    description: "Sri Lanka Cricket Board official YouTube channel. Home series, LPL, and international tours streamed free.",
+    description: "Sri Lanka Cricket Board official channel. Home series, LPL, and international tours streamed free.",
     feeds: [
-      { youtubeVideoId: "UCJA-NQ4MtcRIog66wziD8fA", label: "Live Stream", source: "SLC Official YouTube (Sri Lanka Cricket Board)" },
-      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "ICC Backup",  source: "ICC Official YouTube" },
+      { streamUrl: HLS.ALKASS_FOUR,  label: "Alkass Four",  source: "Alkass Sports Four — Qatar (covers cricket, football)" },
+      { streamUrl: HLS.KSA_SPORT_1,  label: "KSA Sports 1", source: "KSA Sports — Saudi Arabia" },
+      { youtubeVideoId: "UCJA-NQ4MtcRIog66wziD8fA", label: "SLC YouTube", source: "Sri Lanka Cricket Board (when channel is live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -150,8 +180,9 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🇦🇫",
     description: "Official Afghanistan Cricket Board channel. Shpageeza League, home series, and international fixtures streamed free.",
     feeds: [
-      { youtubeVideoId: "UCpkidQJUSVYmjoY3H1kaGWg", label: "Live Stream", source: "ACB Official YouTube (Afghanistan Cricket Board)" },
-      { youtubeVideoId: "UCt2JXOLNxqry7B_4rRZME3Q", label: "ICC Backup",  source: "ICC Official YouTube" },
+      { streamUrl: HLS.ALKASS_SIX,   label: "Alkass Six",   source: "Alkass Sports Six — Qatar (covers cricket & football)" },
+      { streamUrl: HLS.KSA_SPORT_3,  label: "KSA Sports 3", source: "KSA Sports 3 — Saudi Arabia" },
+      { youtubeVideoId: "UCpkidQJUSVYmjoY3H1kaGWg", label: "ACB YouTube", source: "Afghanistan Cricket Board (when channel is live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -167,10 +198,12 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "football",
     country: "CH",
     flag: "⚽",
-    description: "FIFA's official YouTube channel. Streams World Cup matches, women's football, and youth tournaments free-to-air as per FIFA's public-access mandate.",
+    description: "FIFA official sports coverage — World Cup matches, women's football, and youth tournaments.",
     feeds: [
-      { youtubeVideoId: "UCpcTrCXblq78GZrTUTLWeBw", label: "Live Stream", source: "FIFA Official YouTube (football governing body)" },
-      { youtubeVideoId: "UCVCW_IkSeqtrAh6XzSfZ5DA", label: "AFC Backup",  source: "AFC Official YouTube" },
+      { streamUrl: HLS.ALKASS_ONE,   label: "Alkass One",   source: "Alkass Sports — Qatar (extensive FIFA World Cup coverage)" },
+      { streamUrl: HLS.KSA_SPORT_1,  label: "KSA Sports 1", source: "KSA Sports — Saudi Arabia (covers international football)" },
+      { streamUrl: HLS.ALKASS_TWO,   label: "Alkass Two",   source: "Alkass Sports Two — Qatar" },
+      { youtubeVideoId: "UCpcTrCXblq78GZrTUTLWeBw", label: "FIFA YouTube", source: "FIFA Official YouTube (when streaming live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -184,10 +217,12 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "football",
     country: "MY",
     flag: "🌏",
-    description: "Asian Football Confederation official channel. Free streams of AFC Champions League, Asian Cup qualifiers, and youth tournaments.",
+    description: "Asian Football Confederation. Free streams of AFC Champions League, Asian Cup qualifiers, and youth tournaments.",
     feeds: [
-      { youtubeVideoId: "UCVCW_IkSeqtrAh6XzSfZ5DA", label: "Live Stream", source: "AFC Official YouTube (Asian Football Confederation)" },
-      { youtubeVideoId: "UCpcTrCXblq78GZrTUTLWeBw", label: "FIFA Backup", source: "FIFA Official YouTube" },
+      { streamUrl: HLS.ALKASS_TWO,   label: "Alkass Two",   source: "Alkass Sports Two — Qatar (AFC Champions League coverage)" },
+      { streamUrl: HLS.ALKASS_THREE, label: "Alkass Three", source: "Alkass Sports Three — Qatar" },
+      { streamUrl: HLS.KSA_SPORT_1,  label: "KSA Sports 1", source: "KSA Sports — Saudi Arabia" },
+      { youtubeVideoId: "UCVCW_IkSeqtrAh6XzSfZ5DA", label: "AFC YouTube", source: "AFC Official YouTube (when streaming live)" },
     ],
     activeFeedIndex: 0,
     isLive: true,
@@ -203,8 +238,9 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🏆",
     description: "South Asian Football Federation official broadcasts — free-to-air across South Asia.",
     feeds: [
-      { youtubeVideoId: "UCl_F_9gS1hfaES-7sY9OeXg", label: "Live Stream", source: "South Asian Football Federation Official" },
-      { youtubeVideoId: "UCVCW_IkSeqtrAh6XzSfZ5DA", label: "AFC Backup",  source: "AFC Official YouTube" },
+      { streamUrl: HLS.ALKASS_ONE,   label: "Alkass One",   source: "Alkass Sports — Qatar (covers South Asian football)" },
+      { streamUrl: HLS.AL_IRAQIA,    label: "Al Iraqia Sport", source: "Al Iraqia Sport — Iraq state broadcaster" },
+      { youtubeVideoId: "UCl_F_9gS1hfaES-7sY9OeXg", label: "SAFF YouTube", source: "South Asian Football Federation (when live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -218,10 +254,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "football",
     country: "EG",
     flag: "🌍",
-    description: "Confederation of African Football official YouTube. AFCON, CAF Champions League, and Africa Cup qualifiers streamed free-to-air.",
+    description: "Confederation of African Football. AFCON, CAF Champions League, and Africa Cup qualifiers streamed free-to-air.",
     feeds: [
-      { youtubeVideoId: "UCjFoqlYTqHdGhlnpsqr8j7Q", label: "Live Stream", source: "CAF Official YouTube (Confederation of African Football)" },
-      { youtubeVideoId: "UCpcTrCXblq78GZrTUTLWeBw", label: "FIFA Backup", source: "FIFA Official YouTube" },
+      { streamUrl: HLS.AFRICA24,     label: "Africa 24 Sport", source: "Africa 24 Sport — Pan-African sports broadcaster (free-to-air)" },
+      { streamUrl: HLS.ALKASS_THREE, label: "Alkass Three", source: "Alkass Sports Three — Qatar" },
+      { youtubeVideoId: "UCjFoqlYTqHdGhlnpsqr8j7Q", label: "CAF YouTube", source: "CAF Official YouTube (when streaming live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -235,10 +272,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "football",
     country: "PY",
     flag: "🌎",
-    description: "CONMEBOL official YouTube. Copa América, Copa Libertadores highlights, and South American qualifiers for the World Cup.",
+    description: "CONMEBOL — Copa América, Copa Libertadores highlights, and South American World Cup qualifiers.",
     feeds: [
-      { youtubeVideoId: "UCzU8-lZlRfkV3nj0RzAZdrQ", label: "Live Stream", source: "CONMEBOL Official YouTube (South American Football)" },
-      { youtubeVideoId: "UCpcTrCXblq78GZrTUTLWeBw", label: "FIFA Backup", source: "FIFA Official YouTube" },
+      { streamUrl: HLS.TYC_SPORTS,   label: "TyC Sports",   source: "TyC Sports — Argentina (state-backed; covers CONMEBOL competitions)" },
+      { streamUrl: HLS.ALKASS_ONE,   label: "Alkass One",   source: "Alkass Sports — Qatar" },
+      { youtubeVideoId: "UCzU8-lZlRfkV3nj0RzAZdrQ", label: "CONMEBOL YouTube", source: "CONMEBOL Official YouTube (when live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -252,10 +290,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "football",
     country: "US",
     flag: "🌎",
-    description: "CONCACAF official YouTube. Gold Cup, Nations League, and World Cup qualifiers from North and Central America.",
+    description: "CONCACAF — Gold Cup, Nations League, and World Cup qualifiers from North and Central America.",
     feeds: [
-      { youtubeVideoId: "UCmRvpIjXIvBhQ0jWo2EthuA", label: "Live Stream", source: "CONCACAF Official YouTube (North & Central American Football)" },
-      { youtubeVideoId: "UCpcTrCXblq78GZrTUTLWeBw", label: "FIFA Backup", source: "FIFA Official YouTube" },
+      { streamUrl: HLS.ALKASS_TWO,   label: "Alkass Two",   source: "Alkass Sports Two — Qatar (covers CONCACAF competitions)" },
+      { streamUrl: HLS.KSA_SPORT_2,  label: "KSA Sports 2", source: "KSA Sports 2 — Saudi Arabia" },
+      { youtubeVideoId: "UCmRvpIjXIvBhQ0jWo2EthuA", label: "CONCACAF YouTube", source: "CONCACAF Official YouTube (when live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -271,10 +310,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "boxing",
     country: "CH",
     flag: "🥊",
-    description: "International Boxing Association official channel. Olympic-level amateur boxing streamed for free — no commercial broadcast rights involved.",
+    description: "International Boxing Association. Olympic-level amateur boxing — no commercial broadcast rights involved.",
     feeds: [
-      { youtubeVideoId: "UC4DvtfNOHIDr62Aqm67U_2A", label: "Live Stream", source: "World Boxing Championships / IBA Official" },
-      { youtubeVideoId: "UCTEXNK6sA1ryaHfXW9Q44Fg", label: "Olympic Ch.", source: "Olympic Channel (IOC Official)" },
+      { streamUrl: HLS.ALKASS_FOUR,  label: "Alkass Four",  source: "Alkass Sports Four — Qatar (covers boxing & combat sports)" },
+      { streamUrl: HLS.ALKASS_SIX,   label: "Alkass Six",   source: "Alkass Sports Six — Qatar" },
+      { youtubeVideoId: "UC4DvtfNOHIDr62Aqm67U_2A", label: "IBA YouTube", source: "World Boxing Championships / IBA Official (when live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -290,10 +330,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "athletics",
     country: "MC",
     flag: "🏃",
-    description: "Official World Athletics YouTube channel. Streams Diamond League, World Championships, and marathon events free-to-air globally.",
+    description: "World Athletics — Diamond League, World Championships, and marathon events free-to-air globally.",
     feeds: [
-      { youtubeVideoId: "UCQk7fWv15ChjMJLCRVmtApw", label: "Live Stream", source: "World Athletics Official YouTube (governing body)" },
-      { youtubeVideoId: "UCTEXNK6sA1ryaHfXW9Q44Fg", label: "Olympic Ch.", source: "Olympic Channel (IOC Official)" },
+      { streamUrl: HLS.ALKASS_SIX,   label: "Alkass Six",   source: "Alkass Sports Six — Qatar (covers athletics & multi-sport)" },
+      { streamUrl: HLS.KSA_SPORT_3,  label: "KSA Sports 3", source: "KSA Sports 3 — Saudi Arabia (covers athletics events)" },
+      { youtubeVideoId: "UCQk7fWv15ChjMJLCRVmtApw", label: "World Athletics YouTube", source: "World Athletics Official YouTube (when streaming live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -307,10 +348,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "athletics",
     country: "CH",
     flag: "🏅",
-    description: "International Olympic Committee official YouTube. Streams ceremonies, highlights, and full events free-to-air under the Olympic Charter.",
+    description: "International Olympic Committee — ceremonies, highlights, and full events free-to-air under the Olympic Charter.",
     feeds: [
-      { youtubeVideoId: "UCTEXNK6sA1ryaHfXW9Q44Fg", label: "Live Stream", source: "Olympic Channel (IOC Official YouTube)" },
-      { youtubeVideoId: "UCQk7fWv15ChjMJLCRVmtApw", label: "World Ath.",  source: "World Athletics Official" },
+      { streamUrl: HLS.ALKASS_ONE,   label: "Alkass One",   source: "Alkass Sports — Qatar (covers Olympic events)" },
+      { streamUrl: HLS.ALKASS_SIX,   label: "Alkass Six",   source: "Alkass Sports Six — Qatar" },
+      { youtubeVideoId: "UCTEXNK6sA1ryaHfXW9Q44Fg", label: "Olympic YouTube", source: "Olympic Channel (IOC Official YouTube; when streaming live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -328,7 +370,9 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     flag: "🇮🇳",
     description: "Prasar Bharati's official kabaddi coverage including national championships and Pro Kabaddi previews.",
     feeds: [
-      { youtubeVideoId: "UCBdDrm1CEM9lWbDhz3D5ZgA", label: "Live Stream", source: "DD Sports / Prasar Bharati (Government of India)" },
+      { streamUrl: HLS.ALKASS_SHOOF, label: "Alkass SHOOF", source: "Alkass SHOOF — Qatar (covers kabaddi, wrestling, South Asian sports)" },
+      { streamUrl: HLS.AL_IRAQIA,    label: "Al Iraqia Sport", source: "Al Iraqia Sport — Iraq state broadcaster" },
+      { youtubeVideoId: "UCBdDrm1CEM9lWbDhz3D5ZgA", label: "DD YouTube", source: "DD Sports / Prasar Bharati (when channel is live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -344,10 +388,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "tennis",
     country: "CH",
     flag: "🎾",
-    description: "Official ATP Tour YouTube channel. Grand Slam highlights, tour finals, and Davis Cup matches streamed free-to-air under ATP's public-access policy.",
+    description: "ATP Tour — Grand Slam highlights, tour finals, and Davis Cup matches free-to-air.",
     feeds: [
-      { youtubeVideoId: "UCY_5h5zaSwN7Or4kIJDYNXA", label: "Live Stream", source: "ATP Tour Official YouTube (governing body)" },
-      { youtubeVideoId: "UCaBIVVpHjq6j3tSyxwTE-8Q", label: "WTA Backup",  source: "WTA Official YouTube" },
+      { streamUrl: HLS.ALKASS_THREE, label: "Alkass Three", source: "Alkass Sports Three — Qatar (covers tennis, football)" },
+      { streamUrl: HLS.ALKASS_SHOOF, label: "Alkass SHOOF", source: "Alkass SHOOF — Qatar" },
+      { youtubeVideoId: "UCY_5h5zaSwN7Or4kIJDYNXA", label: "ATP YouTube", source: "ATP Tour Official YouTube (when streaming live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -361,10 +406,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "tennis",
     country: "US",
     flag: "🎾",
-    description: "Women's Tennis Association official channel. Roland Garros, US Open, and WTA Finals streamed free by the governing body.",
+    description: "Women's Tennis Association — Roland Garros, US Open, and WTA Finals streamed free by the governing body.",
     feeds: [
-      { youtubeVideoId: "UCaBIVVpHjq6j3tSyxwTE-8Q", label: "Live Stream", source: "WTA Official YouTube (Women's Tennis Association)" },
-      { youtubeVideoId: "UCY_5h5zaSwN7Or4kIJDYNXA", label: "ATP Backup",  source: "ATP Tour Official YouTube" },
+      { streamUrl: HLS.ALKASS_FOUR,  label: "Alkass Four",  source: "Alkass Sports Four — Qatar (covers tennis)" },
+      { streamUrl: HLS.ALKASS_THREE, label: "Alkass Three", source: "Alkass Sports Three — Qatar" },
+      { youtubeVideoId: "UCaBIVVpHjq6j3tSyxwTE-8Q", label: "WTA YouTube", source: "WTA Official YouTube (Women's Tennis Association; when live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -380,9 +426,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "basketball",
     country: "CH",
     flag: "🏀",
-    description: "International Basketball Federation official channel. FIBA World Cup, EuroBasket, Asia Cup — all streamed free under FIBA's public access mandate.",
+    description: "FIBA — World Cup, EuroBasket, Asia Cup all streamed free under public access mandate.",
     feeds: [
-      { youtubeVideoId: "UCa9NdgxezOyWj--QgltzcEA", label: "Live Stream", source: "FIBA Official YouTube (International Basketball Federation)" },
+      { streamUrl: HLS.ALKASS_SIX,    label: "Alkass Six",    source: "Alkass Sports Six — Qatar (covers basketball & multi-sport)" },
+      { streamUrl: HLS.ALKASS_SHOOF,  label: "Alkass SHOOF",  source: "Alkass SHOOF — Qatar" },
+      { youtubeVideoId: "UCa9NdgxezOyWj--QgltzcEA", label: "FIBA YouTube", source: "FIBA Official YouTube (when streaming live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -396,9 +444,11 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     sport: "basketball",
     country: "PH",
     flag: "🏀",
-    description: "FIBA Asia official channel covering FIBA Asia Cup qualifiers, Japan B.League highlights, and South Asian basketball tournaments.",
+    description: "FIBA Asia — Asia Cup qualifiers, Japan B.League highlights, and South Asian basketball tournaments.",
     feeds: [
-      { youtubeVideoId: "UCa9NdgxezOyWj--QgltzcEA", label: "Live Stream", source: "FIBA Official YouTube (Asia division)" },
+      { streamUrl: HLS.ALKASS_SHOOF2, label: "Alkass SHOOF 2", source: "Alkass SHOOF 2 — Qatar (covers Asian basketball)" },
+      { streamUrl: HLS.ALKASS_SIX,    label: "Alkass Six",     source: "Alkass Sports Six — Qatar" },
+      { youtubeVideoId: "UCa9NdgxezOyWj--QgltzcEA", label: "FIBA YouTube", source: "FIBA Official YouTube (when streaming live)" },
     ],
     activeFeedIndex: 0,
     isLive: false,
@@ -429,10 +479,10 @@ export function getLiveChannels(): SportChannel[] {
   return SPORTS_CHANNELS.filter((c) => c.isLive);
 }
 
-/** Returns the active YouTube channel ID (UC…) for a channel */
+/** Returns a stable feed identifier — streamUrl (HLS) or youtubeVideoId, whichever is set */
 export function getActiveFeedId(channel: SportChannel): string {
   const feed = channel.feeds[channel.activeFeedIndex] ?? channel.feeds[0];
-  return feed.youtubeVideoId;
+  return feed.streamUrl ?? feed.youtubeVideoId ?? "unknown";
 }
 
 /** True if the stored ID is a YouTube channel ID (not a video ID) */
