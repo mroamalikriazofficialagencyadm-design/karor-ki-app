@@ -78,6 +78,10 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: Yo
   const [apiReady,            setApiReady]            = useState(false);
   const [playerReady,         setPlayerReady]         = useState(false);
   const [availableQualities,  setAvailableQualities]  = useState<string[]>([]);
+  // Track whether the video has ever played — used to manage click-guard on mobile.
+  // Mobile browsers block playVideo() on first play unless the touch hits the iframe
+  // directly; we pass through until the first PLAYING state, then re-enable the guard.
+  const [hasStartedPlaying,   setHasStartedPlaying]   = useState(false);
 
   // ── Load YouTube IFrame API ───────────────────────────────────────────────
   useEffect(() => { loadYouTubeApi(() => setApiReady(true)); }, []);
@@ -93,11 +97,15 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: Yo
     });
   }, [adDone, videoId]);
 
+  // Reset "has started" whenever the video changes
+  useEffect(() => { setHasStartedPlaying(false); }, [videoId]);
+
   // ── Create / destroy YT.Player ────────────────────────────────────────────
   useEffect(() => {
     if (!apiReady || !adDone) return;
 
     setPlayerReady(false);
+    setHasStartedPlaying(false);
     let player: YTPlayerFull | null = null;
 
     const init = () => {
@@ -127,6 +135,11 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: Yo
             // HD-first: always try 1080p, fall back to ABR recommendation
             const preferred = bandwidth?.recommendedQuality ?? "hd1080";
             try { e.target.setPlaybackQuality(preferred === "auto" ? "hd1080" : preferred); } catch { /* ok */ }
+          },
+          onStateChange: (e: { data: number }) => {
+            // Once the player reaches PLAYING for the first time the click-guard
+            // can be re-enabled to block YouTube's own "Watch on YouTube" links.
+            if (e.data === 1 /* PLAYING */) setHasStartedPlaying(true);
           },
           onPlaybackQualityChange: (e: { data: string }) => {
             if (quality === "auto") {
@@ -193,11 +206,18 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: Yo
         )}
 
         {/* ─── z-10: Click-guard ───────────────────────────────────────────
-            pointer-events:auto + transparent background = absorbs every click,
-            so nothing in the YouTube iframe can ever fire (no "Watch on YouTube").
-            Our PlayerOverlay controls at z-20 sit above this and intercept first. */}
+            When hasStartedPlaying=false the guard is transparent to pointer
+            events so the first tap reaches the YouTube iframe directly —
+            required by mobile browser autoplay policy (browsers block
+            playVideo() postMessage calls until the user has touched the iframe).
+            Once PLAYING fires, we re-enable the guard to block "Watch on YouTube"
+            end-card links and channel-header clicks. */}
         <div
-          style={{ position: "absolute", inset: 0, zIndex: 10, background: "transparent", cursor: "default" }}
+          style={{
+            position: "absolute", inset: 0, zIndex: 10, background: "transparent",
+            cursor: "default",
+            pointerEvents: hasStartedPlaying ? "auto" : "none",
+          }}
           data-testid="overlay-clickguard"
         />
 
