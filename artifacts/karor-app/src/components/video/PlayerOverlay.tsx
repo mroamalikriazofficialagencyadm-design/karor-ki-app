@@ -72,6 +72,13 @@ interface PlayerOverlayProps {
   hideReplay?: boolean;
   /** Live list from player.getAvailableQualityLevels() */
   availableQualities?: string[];
+  /**
+   * When true, the tap zone and overlay are fully transparent to pointer events
+   * so the first touch reaches the YouTube iframe directly — required on mobile
+   * to satisfy the browser's autoplay policy (postMessage playVideo() is blocked
+   * until the iframe has received a real user gesture).
+   */
+  tapThroughMode?: boolean;
 }
 
 export function PlayerOverlay({
@@ -85,6 +92,7 @@ export function PlayerOverlay({
   onEnded,
   hideReplay = false,
   availableQualities = [],
+  tapThroughMode = false,
 }: PlayerOverlayProps) {
   const [playerState, setPlayerState] = useState(YT_STATE.UNSTARTED);
   const [currentTime, setCurrentTime] = useState(0);
@@ -187,14 +195,16 @@ export function PlayerOverlay({
       ref={containerRef}
       className="absolute inset-0 z-20"
       style={{ pointerEvents: "none" }}
-      onMouseMove={(e) => { (e.currentTarget as HTMLDivElement); showAndResetHide(); }}
+      onMouseMove={() => { showAndResetHide(); }}
       data-testid="player-overlay"
     >
       {/* ── Tap-to-play zone (center, full area) ──────────────────────────── */}
+      {/* tapThroughMode=true: pointer-events none so the touch reaches the    */}
+      {/* YouTube iframe directly (required for mobile first-play autoplay).   */}
       <div
         className="absolute inset-0 flex items-center justify-center"
-        style={{ pointerEvents: "auto" }}
-        onClick={togglePlayPause}
+        style={{ pointerEvents: tapThroughMode ? "none" : "auto" }}
+        onClick={tapThroughMode ? undefined : togglePlayPause}
         data-testid="overlay-tap-zone"
       >
         {/* Flash icon on play/pause */}
@@ -228,13 +238,25 @@ export function PlayerOverlay({
         </div>
       )}
 
+      {/* ── "Tap to play" hint shown before first interaction on mobile ──── */}
+      {tapThroughMode && (
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <div className="flex flex-col items-center gap-2">
+            <div className="w-16 h-16 rounded-full bg-black/60 backdrop-blur-sm border border-white/20 flex items-center justify-center">
+              <Play className="w-7 h-7 text-white fill-white ml-1" />
+            </div>
+            <span className="text-white/70 text-xs font-medium bg-black/40 px-2 py-0.5 rounded">Tap to play</span>
+          </div>
+        </div>
+      )}
+
       {/* ── Bottom gradient + control bar ─────────────────────────────────── */}
       <div
         className={cn(
           "absolute bottom-0 left-0 right-0 transition-opacity duration-300",
           showControls ? "opacity-100" : "opacity-0"
         )}
-        style={{ pointerEvents: showControls ? "auto" : "none" }}
+        style={{ pointerEvents: tapThroughMode ? "none" : (showControls ? "auto" : "none") }}
       >
         {/* Gradient for readability */}
         <div className="h-20 bg-gradient-to-t from-black/90 via-black/50 to-transparent pointer-events-none" />

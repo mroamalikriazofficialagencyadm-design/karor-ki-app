@@ -234,6 +234,7 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: Yo
             onEnded={onEnded}
             hideReplay={!!onEnded}
             availableQualities={availableQualities}
+            tapThroughMode={!hasStartedPlaying}
           />
         )}
       </div>
