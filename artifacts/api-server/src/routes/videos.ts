@@ -6,6 +6,8 @@ import {
   getVideoById,
   getRelatedVideos,
 } from "../lib/youtube.js";
+import { cache, TTL } from "../lib/cache.js";
+import type { VideoFeed } from "../lib/youtube.js";
 import { db } from "@workspace/db";
 import { mediaLibrary } from "@workspace/db";
 import { sql, ilike, or, and, eq, asc, isNotNull } from "drizzle-orm";
@@ -83,11 +85,22 @@ router.get("/videos/search", async (req, res) => {
       return;
     }
     const regionCode = typeof req.query.regionCode === "string" ? req.query.regionCode : "US";
-    const feedType = typeof req.query.feedType === "string" ? req.query.feedType : "any";
-    const pageToken = typeof req.query.pageToken === "string" ? req.query.pageToken : undefined;
-    const hl = typeof req.query.hl === "string" ? req.query.hl : "en";
+    const feedType   = typeof req.query.feedType   === "string" ? req.query.feedType   : "any";
+    const pageToken  = typeof req.query.pageToken  === "string" ? req.query.pageToken  : undefined;
+    const hl         = typeof req.query.hl         === "string" ? req.query.hl         : "en";
+
+    // 30-min cache — repeated searches for the same query are instant
+    const cacheKey = `search:${q.toLowerCase().trim()}:${regionCode}:${feedType}:${pageToken ?? ""}`;
+    const cached = cache.get<VideoFeed>(cacheKey);
+    if (cached) {
+      res.setHeader("X-Cache", "HIT");
+      res.json(cached);
+      return;
+    }
 
     const results = await searchVideos(q, regionCode, feedType, pageToken, hl);
+    cache.set(cacheKey, results, TTL.SEARCH);
+    res.setHeader("X-Cache", "MISS");
     res.json(results);
   } catch (err) {
     req.log.error({ err }, "Failed to search videos");

@@ -135,7 +135,7 @@ export const TTL = {
   VIDEO_DETAIL: 30 * 60 * 1000,
   FEED:         5  * 60 * 1000,
   TRENDING:     5  * 60 * 1000,
-  SEARCH:       3  * 60 * 1000,
+  SEARCH:       30 * 60 * 1000,   // 30 min — keeps repeated searches instant
   CATEGORIES:   60 * 60 * 1000,
   REGION:       60 * 60 * 1000,
 } as const;

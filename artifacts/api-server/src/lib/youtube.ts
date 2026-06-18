@@ -7,7 +7,7 @@
 import { MOCK_VIDEOS, MOCK_CATEGORIES, type MockVideo } from "./mock-data.js";
 import { db } from "@workspace/db";
 import { mediaLibrary } from "@workspace/db";
-import { eq, ne, ilike, or, and, sql } from "drizzle-orm";
+import { eq, ilike, or, and, sql } from "drizzle-orm";
 import type { MediaItem } from "@workspace/db";
 
 export interface Thumbnail {
@@ -73,27 +73,87 @@ function ytIdFromUrl(videoUrl: string): string | null {
   return m?.[1] ?? null;
 }
 
+/**
+ * Extract a human-readable channel name from the stored description.
+ * yt-scraper stores `"ARY Digital HD — auto-discovered"` in description.
+ * All other bot sources fall back to "Karor Studio" so the YouTube origin
+ * is never surfaced to end users.
+ */
+function extractChannelTitle(row: MediaItem): string {
+  // yt-scraper format: "<Channel Name> — auto-discovered"
+  const fromDesc = row.description?.match(/^(.+?)\s*—\s*auto-discovered/i)?.[1]?.trim();
+  if (fromDesc) return fromDesc;
+  // bot names are internal — replace with branded fallback
+  if (row.addedBy?.startsWith("bot:") || row.source === "yt-scraper") return "Karor Studio";
+  if (row.source === "archive") return "Karor Archive";
+  return row.addedBy ?? "Karor Studio";
+}
+
 function mlToVideoItem(row: MediaItem): VideoItem | null {
   const ytId = ytIdFromUrl(row.videoUrl);
   if (!ytId) return null;
   return {
     id:            ytId,
     title:         row.title,
-    description:   row.description ?? "",
-    channelId:     row.source ?? "unknown",
-    channelTitle:  row.addedBy ?? row.source ?? "Karor",
+    description:   row.description?.replace(/\s*—\s*auto-discovered$/i, "").trim() ?? "",
+    channelId:     row.source ?? "karor",
+    channelTitle:  extractChannelTitle(row),
     publishedAt:   row.createdAt.toISOString(),
-    thumbnails:    ytThumbs(ytId),
-    duration:      null,
+    thumbnails:    row.thumbnailUrl
+      ? {
+          default: { url: row.thumbnailUrl, width: 120,  height: 90  },
+          medium:  { url: row.thumbnailUrl, width: 320,  height: 180 },
+          high:    { url: row.thumbnailUrl, width: 480,  height: 360 },
+        }
+      : ytThumbs(ytId),
+    duration:      row.durationSecs != null ? `PT${row.durationSecs}S` : null,
     viewCount:     null,
     likeCount:     null,
-    categoryId:    null,
+    categoryId:    row.genre ?? null,
     regionCode:    row.country ?? null,
     liveStatus:    row.type === "live" ? "live" : null,
-    feedType:      row.type ?? "trending",
+    feedType:      row.type ?? "drama",
     seriesId:      row.seriesId      ?? null,
     episodeNumber: row.episodeNumber ?? null,
   };
+}
+
+// ── DB full-text search ───────────────────────────────────────────────────────
+/**
+ * Search media_library by query terms (OR across title words) with optional
+ * type filter. Returns up to maxResults items ordered by most recent.
+ */
+async function dbSearchVideos(q: string, feedType: string, maxResults: number): Promise<VideoItem[]> {
+  const terms = q.trim().split(/\s+/).filter(Boolean).slice(0, 8);
+  if (terms.length === 0) return [];
+  try {
+    // Map UI feedType → DB type column value
+    const typeMap: Record<string, string> = {
+      movies: "movie",
+      drama:  "drama",
+      reels:  "clip",
+      live:   "live",
+    };
+    const dbType = typeMap[feedType];
+
+    const titleOr = or(...terms.map(t => ilike(mediaLibrary.title, `%${t}%`)))!;
+    const conditions = [
+      eq(mediaLibrary.isActive, true),
+      titleOr,
+      ...(dbType ? [sql`${mediaLibrary.type} = ${dbType}`] : []),
+    ];
+
+    const rows = await db
+      .select()
+      .from(mediaLibrary)
+      .where(and(...conditions))
+      .orderBy(sql`${mediaLibrary.createdAt} DESC`)
+      .limit(maxResults);
+
+    return rows.map(mlToVideoItem).filter((v): v is VideoItem => v !== null);
+  } catch {
+    return [];
+  }
 }
 
 /** Look up a video by its YouTube ID in the media_library table */
@@ -210,6 +270,10 @@ export async function searchVideos(
   pageToken?: string,
   _hl = "en"
 ): Promise<VideoFeed> {
+  // 1) Search media_library DB — this is the indexed drama/movie content
+  const dbResults = await dbSearchVideos(q, feedType, 60);
+
+  // 2) Also search mock pool (global/sample content) for breadth
   const lower = q.toLowerCase();
   const regional = byRegion(MOCK_VIDEOS, regionCode);
   let filtered = regional.filter(
@@ -219,9 +283,14 @@ export async function searchVideos(
       v.channelTitle.toLowerCase().includes(lower)
   );
   if (feedType !== "any") filtered = filtered.filter((v) => v.feedTypes.includes(feedType));
-  const all = filtered.map((v) => toVideoItem(v, regionCode, feedType));
-  const { items, nextPageToken, prevPageToken } = paginate(all, pageToken);
-  return { items, nextPageToken, prevPageToken, totalResults: all.length, regionCode, feedType };
+  const mockItems = filtered.map((v) => toVideoItem(v, regionCode, feedType));
+
+  // 3) Merge: DB results first (priority), then unique mock items
+  const seen = new Set(dbResults.map((v) => v.id));
+  const merged = [...dbResults, ...mockItems.filter((v) => !seen.has(v.id))];
+
+  const { items, nextPageToken, prevPageToken } = paginate(merged, pageToken);
+  return { items, nextPageToken, prevPageToken, totalResults: merged.length, regionCode, feedType };
 }
 
 export async function getVideosByIds(
