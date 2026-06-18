@@ -13,7 +13,7 @@
 
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Trophy, X, ChevronRight, Users, Wifi, AlertCircle, Loader2, RefreshCw, Maximize2, Minimize2 } from "lucide-react";
+import { Trophy, X, ChevronRight, Users, Wifi, AlertCircle, Loader2, RefreshCw, Maximize2, Minimize2, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -253,18 +253,65 @@ function SportsPlayer({
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (isFullscreen) setIsFullscreen(false);
-        else onClose();
+        if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+        if (isFullscreen) { setIsFullscreen(false); return; }
+        onClose();
       }
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
   }, [onClose, isFullscreen]);
 
-  // ── CSS-based fullscreen (works on all browsers incl. mobile) ────────────────
-  const toggleFullscreen = useCallback(() => {
-    setIsFullscreen(f => !f);
+  // ── Fullscreen: native video FS on mobile, CSS fallback for iframes ───────────
+  useEffect(() => {
+    // Sync state when native fullscreen exits (e.g. user presses device Back)
+    const onFsChange = () => { if (!document.fullscreenElement) setIsFullscreen(false); };
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
+      document.removeEventListener("webkitfullscreenchange", onFsChange);
+    };
   }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    // Exit whichever mode is active
+    if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+    if (isFullscreen) { setIsFullscreen(false); return; }
+
+    // Native video fullscreen — works best on Android / iOS
+    const vid = videoRef.current;
+    if (vid) {
+      const iosVid = vid as HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+      if (vid.requestFullscreen) {
+        vid.requestFullscreen({ navigationUI: "hide" }).catch(() => setIsFullscreen(true));
+        return;
+      }
+      if (iosVid.webkitEnterFullscreen) { iosVid.webkitEnterFullscreen(); return; }
+    }
+
+    // Fallback: CSS fullscreen (covers YouTube iframe case)
+    setIsFullscreen(true);
+  }, [isFullscreen]);
+
+  // ── Download / open stream in external player ─────────────────────────────────
+  const activeStreamUrl = channel?.feeds[feedIdx]?.streamUrl;
+  const activeYtId      = channel?.feeds[feedIdx]?.youtubeVideoId;
+  const handleDownload  = useCallback(() => {
+    if (activeStreamUrl) {
+      // m3u8 → opens in VLC / browser media player; also lets the OS save the file
+      const a = document.createElement("a");
+      a.href = activeStreamUrl;
+      a.download = `${match.title.replace(/[^a-z0-9]/gi, "_")}.m3u8`;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } else if (activeYtId) {
+      window.open(`https://www.youtube.com/watch?v=${activeYtId}`, "_blank", "noopener,noreferrer");
+    }
+  }, [activeStreamUrl, activeYtId, match.title]);
 
   // ── HLS player — fires when the active feed has an HLS stream URL ────────────
   // Same engine as Free TV (hls.js already installed). Works 24/7 — no API key.
@@ -398,13 +445,21 @@ function SportsPlayer({
               STARTING SOON
             </div>
           )}
+          {/* Download / open in external player */}
+          <button
+            onClick={handleDownload}
+            title={activeStreamUrl ? "Download stream / Open in VLC" : "Open on YouTube"}
+            className="text-white/40 hover:text-white transition-colors p-1"
+          >
+            <Download className="w-4 h-4" />
+          </button>
           {/* Fullscreen toggle */}
           <button
             onClick={toggleFullscreen}
-            title={isFullscreen ? "Exit fullscreen" : "Fullscreen (HD)"}
+            title={isFullscreen || !!document.fullscreenElement ? "Exit fullscreen" : "Fullscreen"}
             className="text-white/40 hover:text-white transition-colors p-1"
           >
-            {isFullscreen
+            {isFullscreen || !!document.fullscreenElement
               ? <Minimize2 className="w-4 h-4" />
               : <Maximize2 className="w-4 h-4" />
             }
