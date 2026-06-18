@@ -14,7 +14,7 @@ import { Link, useLocation } from "wouter";
 import {
   Film, PlayCircle, Radio, Trophy,
   Tv2, ShoppingBag, GraduationCap, TrendingUp, MessageSquare,
-  Clapperboard, Upload, Star, Globe, User, LogIn, LayoutGrid,
+  Clapperboard, Upload, Star, Globe, User, LogIn, LayoutGrid, Video,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
@@ -39,6 +39,7 @@ const SECTIONS = [
     items: [
       { href: "/catalog",      label: "Catalog",       Icon: LayoutGrid,      live: false },
       { href: "/stream",       label: "Global Stream", Icon: Globe,           live: false },
+      { href: "/movies",       label: "Movies",        Icon: Video,           live: false },
       { href: "/free-tv",      label: "Free TV",       Icon: Tv2,             live: false },
       { href: "/education",    label: "Education",     Icon: GraduationCap,   live: false },
     ],

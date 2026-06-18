@@ -3,7 +3,7 @@
  * Visible only on screens smaller than `md` (768 px).
  */
 import type { LucideProps } from "lucide-react";
-import { Film, PlayCircle, Tv2, MessageSquare, LayoutGrid, Gift } from "lucide-react";
+import { Film, PlayCircle, Tv2, MessageSquare, Video, Gift } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import type { ForwardRefExoticComponent, RefAttributes } from "react";
 import { cn } from "@/lib/utils";
@@ -19,7 +19,7 @@ const TABS: Array<{
 }> = [
   { href: "/",        label: "Home",    Icon: Film,          live: false },
   { href: "/reels",   label: "Reels",   Icon: PlayCircle,    live: false },
-  { href: "/catalog", label: "Catalog", Icon: LayoutGrid,    live: false },
+  { href: "/movies",  label: "Movies",  Icon: Video,         live: false },
   { href: "/free-tv", label: "Free TV", Icon: Tv2,           live: true  },
   { href: "/rewards", label: "Rewards", Icon: Gift,          live: false, accent: true },
   { href: "/malik",   label: "Malik",   Icon: MessageSquare, live: false },
