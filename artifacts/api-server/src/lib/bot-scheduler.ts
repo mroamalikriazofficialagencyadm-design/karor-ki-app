@@ -24,13 +24,15 @@ import {
   runLiveBot,
   runAllBotsOnce,
 } from "./media-bot.js";
-import { runTmdbBot } from "./tmdb-bot.js";
+import { runTmdbBot }       from "./tmdb-bot.js";
+import { runArchiveBot }    from "./archive-bot.js";
+import { runYtScraperBot }  from "./yt-scraper-bot.js";
 
 // ── DB Pruner ─────────────────────────────────────────────────────────────────
-// Removes records that are older than PRUNE_DAYS days. Because bots use
-// ON CONFLICT DO NOTHING, old records are never refreshed — the pruner ensures
-// the DB doesn't grow unbounded and stays populated with recent fetches only.
-const PRUNE_DAYS = 7;
+// Soft-expire: only prune records from sources that refresh themselves frequently
+// (live matches). Archive, TMDB, and yt-scraper content is kept for 365 days
+// so the 100k+ library is never wiped.
+const PRUNE_DAYS = 365;
 
 async function runDbPruner(): Promise<void> {
   try {
@@ -57,24 +59,30 @@ interface BotEntry {
   handle:           ReturnType<typeof setInterval> | null;
 }
 
-const TWO_HOURS = 2 * 60 * 60 * 1000;
+const TWO_HOURS  = 2  * 60 * 60 * 1000;
+const FOUR_HOURS = 4  * 60 * 60 * 1000;
+const HALF_HOUR  = 30 * 60 * 1000;
 
 const BOTS: Record<string, BotEntry> = {
-  movie:   { section:"movie",   intervalMs: TWO_HOURS,            lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  drama:   { section:"drama",   intervalMs: TWO_HOURS,            lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  clip:    { section:"clip",    intervalMs: TWO_HOURS,            lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  live:    { section:"live",    intervalMs: TWO_HOURS,            lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  tmdb:    { section:"tmdb",    intervalMs: TWO_HOURS,            lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  pruner:  { section:"pruner",  intervalMs: 24 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  movie:      { section:"movie",      intervalMs: TWO_HOURS,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  drama:      { section:"drama",      intervalMs: TWO_HOURS,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  clip:       { section:"clip",       intervalMs: TWO_HOURS,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  live:       { section:"live",       intervalMs: HALF_HOUR,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  tmdb:       { section:"tmdb",       intervalMs: TWO_HOURS,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  archive:    { section:"archive",    intervalMs: TWO_HOURS,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  "yt-scraper":{ section:"yt-scraper",intervalMs: FOUR_HOURS,            lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  pruner:     { section:"pruner",     intervalMs: 24 * 60 * 60 * 1000,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
 };
 
 const RUNNERS: Record<string, () => Promise<void>> = {
-  movie:   runMovieBot,
-  drama:   runDramaBot,
-  clip:    runClipBot,
-  live:    runLiveBot,
-  tmdb:    runTmdbBot,
-  pruner:  runDbPruner,
+  movie:       runMovieBot,
+  drama:       runDramaBot,
+  clip:        runClipBot,
+  live:        runLiveBot,
+  tmdb:        runTmdbBot,
+  archive:     runArchiveBot,
+  "yt-scraper":runYtScraperBot,
+  pruner:      runDbPruner,
 };
 
 function scheduleBot(key: string): void {
@@ -105,7 +113,7 @@ let started = false;
 export function startBotScheduler(): void {
   if (started) return;
   started = true;
-  logger.info("BotScheduler: starting — Movie(2h) Drama(2h) Clip(2h) Live(2h) TMDB(2h) Pruner(24h)");
+  logger.info("BotScheduler: starting — Movie(2h) Drama(2h) Clip(2h) Live(30m) TMDB(2h) Archive(2h) YtScraper(4h) Pruner(24h)");
 
   // Run bots once on startup (movie/drama/clip/live)
   void runAllBotsOnce().then(() => {
@@ -158,7 +166,8 @@ export interface BotStatus {
 
 export function getBotSchedulerStatus(): BotStatus[] {
   const labels: Record<string, string> = {
-    movie:"Every 2h", drama:"Every 2h", clip:"Every 2h", live:"Every 2h", tmdb:"Every 2h", pruner:"Every 24h",
+    movie:"Every 2h", drama:"Every 2h", clip:"Every 2h", live:"Every 30m",
+    tmdb:"Every 2h", archive:"Every 2h", "yt-scraper":"Every 4h", pruner:"Every 24h",
   };
   return Object.entries(BOTS).map(([key, b]) => ({
     section:      b.section,

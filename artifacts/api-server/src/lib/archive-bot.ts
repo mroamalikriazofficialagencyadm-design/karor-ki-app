@@ -53,15 +53,15 @@ async function insertBatch(items: InsertMedia[]): Promise<number> {
 // ── Initial populate ───────────────────────────────────────────────────────────
 
 // Number of archive.org pages to fetch per query on fresh install
-const INITIAL_PAGES_PER_QUERY = 4;
+// 20 pages × 500 rows × ~38 queries = ~380,000 candidate items (filtered down to tens of thousands)
+const INITIAL_PAGES_PER_QUERY = 20;
 const INITIAL_ROWS_PER_PAGE   = 500;
 
 /**
- * Pilot limit: stop initial population after this many items are inserted.
- * Set to 0 to disable and run a full population.
- * Set to 20 for a controlled test run — confirm quality, then set to 0.
+ * Pilot limit: 0 = MAX CAPACITY (no cap — full bulk ingest).
+ * Previously 20 for test runs. Now disabled for production scale.
  */
-const PILOT_LIMIT = 20;
+const PILOT_LIMIT = 0;
 
 /**
  * First-time population: iterates every query in ARCHIVE_QUERIES, fetches

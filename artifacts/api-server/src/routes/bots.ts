@@ -10,8 +10,8 @@
  */
 import { Router, type Request, type Response } from "express";
 import { db } from "@workspace/db";
-import { botSettings, botRunLog } from "@workspace/db";
-import { eq, and, desc } from "drizzle-orm";
+import { botSettings, botRunLog, mediaLibrary } from "@workspace/db";
+import { eq, and, desc, gte, sql } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
 import { getBotSchedulerStatus, triggerBot } from "../lib/bot-scheduler.js";
 
@@ -109,7 +109,7 @@ router.post("/bots/trigger/:section", async (req, res) => {
   if (!requireAdmin(req, res)) return;
 
   const section = req.params["section"] ?? "";
-  const validSections = ["movie", "drama", "clip", "live", "archive", "all"];
+  const validSections = ["movie", "drama", "clip", "live", "archive", "yt-scraper", "tmdb", "all"];
 
   if (!validSections.includes(section)) {
     res.status(400).json({ error: `section must be one of: ${validSections.join(", ")}` });
@@ -120,7 +120,7 @@ router.post("/bots/trigger/:section", async (req, res) => {
 
   if (section === "all") {
     // Fire all bots in background, don't await
-    void Promise.allSettled(["movie","drama","clip","live","archive"].map(s => triggerBot(s)));
+    void Promise.allSettled(["movie","drama","clip","live","archive","yt-scraper","tmdb"].map(s => triggerBot(s)));
     res.json({ ok: true, section: "all", message: "All bots triggered in background" });
   } else {
     const ok = await triggerBot(section);
@@ -129,6 +129,67 @@ router.post("/bots/trigger/:section", async (req, res) => {
       return;
     }
     res.json({ ok: true, section, message: `${section} bot run complete` });
+  }
+});
+
+// ── GET /api/bots/index-progress ──────────────────────────────────────────────
+router.get("/bots/index-progress", async (_req, res) => {
+  const TARGET = 100_000;
+  try {
+    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+
+    const [totals, bySource, byType, recentRows] = await Promise.all([
+      // total active
+      db.select({ total: sql<number>`count(*)::int` }).from(mediaLibrary),
+      // breakdown by source
+      db.execute(sql`
+        SELECT source, count(*)::int AS count
+        FROM media_library
+        GROUP BY source
+        ORDER BY count DESC
+      `),
+      // breakdown by type
+      db.execute(sql`
+        SELECT type, count(*)::int AS count
+        FROM media_library
+        GROUP BY type
+        ORDER BY count DESC
+      `),
+      // items added in last hour
+      db.select({ count: sql<number>`count(*)::int` })
+        .from(mediaLibrary)
+        .where(gte(mediaLibrary.createdAt, oneHourAgo)),
+    ]);
+
+    const total       = totals[0]?.total ?? 0;
+    const recentRate  = recentRows[0]?.count ?? 0;
+    const pct         = Math.min(100, (total / TARGET) * 100);
+    const remaining   = Math.max(0, TARGET - total);
+    const projectedHours = recentRate > 0 ? Math.ceil(remaining / recentRate) : null;
+
+    const sourceMap: Record<string, number> = {};
+    for (const row of (bySource.rows as { source: string; count: number }[])) {
+      sourceMap[row.source ?? "unknown"] = row.count;
+    }
+
+    const typeMap: Record<string, number> = {};
+    for (const row of (byType.rows as { type: string; count: number }[])) {
+      typeMap[row.type] = row.count;
+    }
+
+    res.json({
+      total,
+      target:         TARGET,
+      percentage:     Math.round(pct * 10) / 10,
+      remaining,
+      recentHourRate: recentRate,
+      projectedHours,
+      bySource:       sourceMap,
+      byType:         typeMap,
+    });
+  } catch (err) {
+    logger.error({ err }, "GET /bots/index-progress failed");
+    res.status(500).json({ error: "Failed to fetch progress" });
   }
 });
 

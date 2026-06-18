@@ -44,9 +44,10 @@ const MediaBrowse  = lazy(() => import("@/pages/media-browse"));
 const AdminContent = lazy(() => import("@/pages/admin-content"));
 const AdminBots    = lazy(() => import("@/pages/admin-bots"));
 const Profile      = lazy(() => import("@/pages/profile"));
-const Catalog      = lazy(() => import("@/pages/catalog"));
-const Legal        = lazy(() => import("@/pages/legal"));
-const NotFound     = lazy(() => import("@/pages/not-found"));
+const Catalog        = lazy(() => import("@/pages/catalog"));
+const Legal          = lazy(() => import("@/pages/legal"));
+const IndexProgress  = lazy(() => import("@/pages/index-progress"));
+const NotFound       = lazy(() => import("@/pages/not-found"));
 
 // ── TanStack Query — optimised cache + GC settings ───────────────────────────
 const queryClient = new QueryClient({
@@ -114,6 +115,7 @@ function Router() {
         <Route path="/profile"              component={Profile} />
         <Route path="/stream"               component={MediaBrowse} />
         <Route path="/catalog"              component={Catalog} />
+        <Route path="/progress"             component={IndexProgress} />
         <Route path="/admin/content"        component={AdminContent} />
         <Route path="/admin/bots"           component={AdminBots} />
         <Route path="/legal"                component={Legal} />
