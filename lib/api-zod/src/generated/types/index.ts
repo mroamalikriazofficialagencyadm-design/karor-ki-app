@@ -9,6 +9,7 @@
 export * from './errorResponse';
 export * from './getCategoriesParams';
 export * from './getRelatedVideosParams';
+export * from './getSeriesEpisodesParams';
 export * from './getTrendingVideosParams';
 export * from './getVideoFeedFeedType';
 export * from './getVideoFeedParams';
@@ -16,6 +17,8 @@ export * from './healthStatus';
 export * from './regionInfo';
 export * from './searchVideosFeedType';
 export * from './searchVideosParams';
+export * from './seriesEpisode';
+export * from './seriesEpisodesResponse';
 export * from './thumbnail';
 export * from './videoCategory';
 export * from './videoFeed';

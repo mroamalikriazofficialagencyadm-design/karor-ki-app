@@ -19,11 +19,13 @@ import type {
   ErrorResponse,
   GetCategoriesParams,
   GetRelatedVideosParams,
+  GetSeriesEpisodesParams,
   GetTrendingVideosParams,
   GetVideoFeedParams,
   HealthStatus,
   RegionInfo,
   SearchVideosParams,
+  SeriesEpisodesResponse,
   VideoCategory,
   VideoFeed,
   VideoItem
@@ -599,6 +601,94 @@ export function useGetVideoById<TData = Awaited<ReturnType<typeof getVideoById>>
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetVideoByIdQueryOptions(videoId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getGetSeriesEpisodesUrl = (params?: GetSeriesEpisodesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/videos/series-episodes?${stringifiedParams}` : `/api/videos/series-episodes`
+}
+
+/**
+ * Searches the local media library for all episodes sharing the same
+series name (or seriesId). Returns them sorted by season + episode
+number so the client can render an episode queue.
+
+ * @summary Get all episodes of a drama/series from the media library
+ */
+export const getSeriesEpisodes = async (params?: GetSeriesEpisodesParams, options?: RequestInit): Promise<SeriesEpisodesResponse> => {
+
+  return customFetch<SeriesEpisodesResponse>(getGetSeriesEpisodesUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetSeriesEpisodesQueryKey = (params?: GetSeriesEpisodesParams,) => {
+    return [
+    `/api/videos/series-episodes`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetSeriesEpisodesQueryOptions = <TData = Awaited<ReturnType<typeof getSeriesEpisodes>>, TError = ErrorType<ErrorResponse>>(params?: GetSeriesEpisodesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSeriesEpisodes>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetSeriesEpisodesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getSeriesEpisodes>>> = ({ signal }) => getSeriesEpisodes(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getSeriesEpisodes>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetSeriesEpisodesQueryResult = NonNullable<Awaited<ReturnType<typeof getSeriesEpisodes>>>
+export type GetSeriesEpisodesQueryError = ErrorType<ErrorResponse>
+
+
+/**
+ * @summary Get all episodes of a drama/series from the media library
+ */
+
+export function useGetSeriesEpisodes<TData = Awaited<ReturnType<typeof getSeriesEpisodes>>, TError = ErrorType<ErrorResponse>>(
+ params?: GetSeriesEpisodesParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getSeriesEpisodes>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetSeriesEpisodesQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

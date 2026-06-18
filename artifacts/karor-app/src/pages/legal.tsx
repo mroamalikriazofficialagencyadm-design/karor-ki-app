@@ -5,7 +5,7 @@
  * Satisfies Google Play Store content-policy requirements for aggregator apps.
  */
 import { Shell } from "@/components/layout/Shell";
-import { Shield, FileText, Mail, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Shield, FileText, Mail, AlertTriangle, CheckCircle2, Flag } from "lucide-react";
 import { Link } from "wouter";
 
 export default function Legal() {

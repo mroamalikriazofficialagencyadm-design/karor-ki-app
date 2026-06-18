@@ -206,6 +206,47 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /videos/series-episodes:
+    get:
+      operationId: getSeriesEpisodes
+      tags: [videos]
+      summary: Get all episodes of a drama/series from the media library
+      description: |
+        Searches the local media library for all episodes sharing the same
+        series name (or seriesId). Returns them sorted by season + episode
+        number so the client can render an episode queue.
+      parameters:
+        - in: query
+          name: title
+          schema:
+            type: string
+          description: >
+            Title of any episode in the series. The API strips episode tokens
+            (Episode 5, EP 5, S01E05 …) and matches on the series base name.
+        - in: query
+          name: seriesId
+          schema:
+            type: string
+          description: Explicit series slug (overrides title-based lookup)
+        - in: query
+          name: maxResults
+          schema:
+            type: integer
+          description: Max results to return (default 60)
+      responses:
+        "200":
+          description: Ordered list of series episodes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SeriesEpisodesResponse"
+        "400":
+          description: Missing title or seriesId
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /videos/related:
     get:
       operationId: getRelatedVideos
@@ -367,6 +408,43 @@ components:
         - items
         - regionCode
         - feedType
+
+    SeriesEpisode:
+      type: object
+      properties:
+        videoId:
+          type: string
+        title:
+          type: string
+        episodeNumber:
+          type: ["integer", "null"]
+        seasonNumber:
+          type: ["integer", "null"]
+        thumbnailUrl:
+          type: ["string", "null"]
+        seriesId:
+          type: ["string", "null"]
+      required:
+        - videoId
+        - title
+
+    SeriesEpisodesResponse:
+      type: object
+      properties:
+        seriesName:
+          type: string
+        seriesId:
+          type: ["string", "null"]
+        episodes:
+          type: array
+          items:
+            $ref: "#/components/schemas/SeriesEpisode"
+        total:
+          type: integer
+      required:
+        - seriesName
+        - episodes
+        - total
 
     ErrorResponse:
       type: object

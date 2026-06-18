@@ -24,6 +24,7 @@ import {
 import { Shell } from "@/components/layout/Shell";
 import { YouTubePlayer } from "@/components/video/YouTubePlayer";
 import { NextEpisodeOverlay, type NextVideoInfo } from "@/components/video/NextEpisodeOverlay";
+import { EpisodeQueue } from "@/components/video/EpisodeQueue";
 import { AdMobCountdown } from "@/components/video/AdMobCountdown";
 import { AdPreWarning } from "@/components/ads/AdPreWarning";
 import { AdInterstitial } from "@/components/ads/AdInterstitial";
@@ -321,6 +322,13 @@ export default function Watch() {
                       {video.description || "No description provided."}
                     </p>
                   </div>
+
+                  {/* ── Episode Queue / Binge-Watch panel ─────────────────── */}
+                  <EpisodeQueue
+                    currentVideoId={videoId}
+                    currentTitle={video.title}
+                    nextEpisodeId={nextEpisodeId}
+                  />
 
                   {/* Banner ad — below description, never overlapping controls */}
                   <AdBanner />

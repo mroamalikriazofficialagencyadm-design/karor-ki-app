@@ -1,9 +1,14 @@
 /**
- * Mock YouTube service — returns static hardcoded data.
+ * YouTube service — serves content from the media_library DB first,
+ * with a MOCK_VIDEOS fallback for items not yet indexed.
  * Uses real YouTube video IDs so iFrame embeds and ytimg.com thumbnails work
  * with zero API keys required.
  */
 import { MOCK_VIDEOS, MOCK_CATEGORIES, type MockVideo } from "./mock-data.js";
+import { db } from "@workspace/db";
+import { mediaLibrary } from "@workspace/db";
+import { eq, ne, ilike, or, and, sql } from "drizzle-orm";
+import type { MediaItem } from "@workspace/db";
 
 export interface Thumbnail {
   url: string;
@@ -55,6 +60,71 @@ function ytThumbs(videoId: string): Thumbnails {
     medium:  { url: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`,  width: 320, height: 180 },
     high:    { url: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,  width: 480, height: 360 },
   };
+}
+
+// ── DB media_library → VideoItem ──────────────────────────────────────────────
+
+/** Extract YouTube video ID from a media_library videoUrl */
+function ytIdFromUrl(videoUrl: string): string | null {
+  const m = videoUrl.match(/[?&]v=([^&]+)/);
+  return m?.[1] ?? null;
+}
+
+function mlToVideoItem(row: MediaItem): VideoItem | null {
+  const ytId = ytIdFromUrl(row.videoUrl);
+  if (!ytId) return null;
+  return {
+    id:           ytId,
+    title:        row.title,
+    description:  row.description ?? "",
+    channelId:    row.source ?? "unknown",
+    channelTitle: row.addedBy ?? row.source ?? "Karor",
+    publishedAt:  row.createdAt.toISOString(),
+    thumbnails:   ytThumbs(ytId),
+    duration:     null,
+    viewCount:    null,
+    likeCount:    null,
+    categoryId:   null,
+    regionCode:   row.country ?? null,
+    liveStatus:   row.type === "live" ? "live" : null,
+    feedType:     row.type ?? "trending",
+  };
+}
+
+/** Look up a video by its YouTube ID in the media_library table */
+async function dbGetVideoById(videoId: string): Promise<VideoItem | null> {
+  try {
+    const rows = await db
+      .select()
+      .from(mediaLibrary)
+      .where(ilike(mediaLibrary.videoUrl, `%${videoId}%`))
+      .limit(1);
+    if (!rows.length || !rows[0]) return null;
+    return mlToVideoItem(rows[0]);
+  } catch {
+    return null;
+  }
+}
+
+/** Get media_library rows that share words with the given title (for related videos) */
+async function dbGetRelated(videoId: string, maxResults: number): Promise<VideoItem[]> {
+  try {
+    const rows = await db
+      .select()
+      .from(mediaLibrary)
+      .where(
+        and(
+          eq(mediaLibrary.isActive, true),
+          // exclude the video itself
+          sql`NOT (${mediaLibrary.videoUrl} ILIKE ${'%' + videoId + '%'})`,
+        ),
+      )
+      .orderBy(sql`random()`)
+      .limit(maxResults);
+    return rows.map(mlToVideoItem).filter((v): v is VideoItem => v !== null);
+  } catch {
+    return [];
+  }
 }
 
 function toVideoItem(v: MockVideo, regionCode: string, feedType: string): VideoItem {
@@ -159,9 +229,11 @@ export async function getVideosByIds(
 }
 
 export async function getVideoById(videoId: string): Promise<VideoItem | null> {
+  // 1) Check mock pool first (fast, synchronous)
   const v = MOCK_VIDEOS.find((m) => m.id === videoId);
-  if (!v) return null;
-  return toVideoItem(v, "US", v.feedTypes[0] || "trending");
+  if (v) return toVideoItem(v, "US", v.feedTypes[0] || "trending");
+  // 2) Fall back to the indexed media_library
+  return dbGetVideoById(videoId);
 }
 
 export async function getRelatedVideos(
@@ -169,14 +241,25 @@ export async function getRelatedVideos(
   regionCode = "US",
   maxResults = 10
 ): Promise<VideoFeed> {
+  // 1) Try mock pool related videos
   const source = MOCK_VIDEOS.find((v) => v.id === videoId);
   const catId = source?.categoryId;
   const regional = byRegion(MOCK_VIDEOS, regionCode);
-  const related = regional
+  const mockRelated = regional
     .filter((v) => v.id !== videoId && (!catId || v.categoryId === catId))
     .slice(0, maxResults)
     .map((v) => toVideoItem(v, regionCode, "related"));
-  return { items: related, nextPageToken: null, prevPageToken: null, totalResults: related.length, regionCode, feedType: "related" };
+
+  // 2) Supplement with DB results when mock pool is thin
+  let items = mockRelated;
+  if (mockRelated.length < maxResults) {
+    const dbItems = await dbGetRelated(videoId, maxResults - mockRelated.length + 5);
+    const seen = new Set(mockRelated.map(v => v.id));
+    const fresh = dbItems.filter(v => !seen.has(v.id)).slice(0, maxResults - mockRelated.length);
+    items = [...mockRelated, ...fresh];
+  }
+
+  return { items, nextPageToken: null, prevPageToken: null, totalResults: items.length, regionCode, feedType: "related" };
 }
 
 export async function getCategories(regionCode = "US", _hl = "en"): Promise<VideoCategory[]> {

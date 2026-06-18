@@ -7,7 +7,7 @@
  * source:  "pool" | "tmdb" | "admin"
  */
 import {
-  pgTable, text, serial, integer, boolean, timestamp, varchar,
+  pgTable, text, serial, integer, boolean, timestamp, varchar, index,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod/v4";
@@ -29,11 +29,18 @@ export const mediaLibrary = pgTable("media_library", {
   genre:        text("genre"),              // comma-separated, e.g. "Action,Drama,Thriller"
   tmdbId:       integer("tmdb_id"),         // TMDB movie/TV id
   source:       text("source").default("pool"), // "pool" | "tmdb" | "admin"
-  rating:       text("rating"),             // e.g. "8.2"
-  posterPath:   text("poster_path"),        // TMDB poster path or full URL
-  createdAt:    timestamp("created_at").defaultNow().notNull(),
-  updatedAt:    timestamp("updated_at").defaultNow().notNull(),
-});
+  rating:        text("rating"),             // e.g. "8.2"
+  posterPath:    text("poster_path"),        // TMDB poster path or full URL
+  // Series / episode grouping
+  seriesId:      text("series_id"),          // slug, e.g. "kabhi-main-kabhi-tum"
+  episodeNumber: integer("episode_number"),  // 1, 2, 3 …
+  seasonNumber:  integer("season_number"),   // 1, 2 … (null for single-season shows)
+  createdAt:     timestamp("created_at").defaultNow().notNull(),
+  updatedAt:     timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [
+  index("idx_ml_series_id").on(t.seriesId),
+  index("idx_ml_series_ep").on(t.seriesId, t.seasonNumber, t.episodeNumber),
+]);
 
 export const MEDIA_TYPES = ["movie", "drama", "clip", "live"] as const;
 export type MediaType = typeof MEDIA_TYPES[number];

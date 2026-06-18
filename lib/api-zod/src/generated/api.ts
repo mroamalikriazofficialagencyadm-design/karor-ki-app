@@ -242,6 +242,34 @@ export const GetVideoByIdResponse = zod.object({
 
 
 /**
+ * Searches the local media library for all episodes sharing the same
+series name (or seriesId). Returns them sorted by season + episode
+number so the client can render an episode queue.
+
+ * @summary Get all episodes of a drama/series from the media library
+ */
+export const GetSeriesEpisodesQueryParams = zod.object({
+  "title": zod.coerce.string().optional().describe('Title of any episode in the series. The API strips episode tokens (Episode 5, EP 5, S01E05 …) and matches on the series base name.\n'),
+  "seriesId": zod.coerce.string().optional().describe('Explicit series slug (overrides title-based lookup)'),
+  "maxResults": zod.coerce.number().optional().describe('Max results to return (default 60)')
+})
+
+export const GetSeriesEpisodesResponse = zod.object({
+  "seriesName": zod.string(),
+  "seriesId": zod.string().nullish(),
+  "episodes": zod.array(zod.object({
+  "videoId": zod.string(),
+  "title": zod.string(),
+  "episodeNumber": zod.number().nullish(),
+  "seasonNumber": zod.number().nullish(),
+  "thumbnailUrl": zod.string().nullish(),
+  "seriesId": zod.string().nullish()
+})),
+  "total": zod.number()
+})
+
+
+/**
  * @summary Get safe related videos for a given video
  */
 export const GetRelatedVideosQueryParams = zod.object({

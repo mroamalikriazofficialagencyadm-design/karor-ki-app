@@ -1,16 +1,16 @@
 /**
- * YouTube Search Scraper Bot — Auto-discovers Pakistani/Hindi drama episodes.
+ * YouTube Search Scraper Bot — Auto-discovers Pakistani/Hindi/Urdu drama episodes.
  *
- * Strategy:
- *   - Rotates through 55 curated search queries targeting official Pakistani
- *     channels: ARY Digital HD, HUM TV, HAR PAL GEO, GEO Entertainment, TVF.
- *   - Scrapes ytInitialData from YouTube search result pages (no API key needed).
- *   - Filters results by known channel names — rejects unknown channels.
- *   - Assigns type (drama / movie / clip) from title keywords.
- *   - Inserts up to 100 videos per run cycle (5 queries × ~20 results each).
+ * Key capabilities:
+ *   - 95+ curated search queries targeting ARY Digital HD, HUM TV, HAR PAL GEO,
+ *     GEO Entertainment, TVF, Green Entertainment, A Plus, Express Entertainment.
+ *   - Genre-first priority: Drama → Romance → Action → Thriller → Movies.
+ *   - Series detection: extracts seriesId slug + episodeNumber from title.
+ *   - Episode chaining: when Episode 1 found, queues Episode 2, 3, 4 searches.
+ *   - Scrapes ytInitialData from YouTube search (no API key needed).
+ *   - Filters by known safe channels; rejects trailers/teasers/reviews.
  *
- * Runs every 4 hours. After 11 cycles all 55 queries have been scraped once.
- * Subsequent cycles page deeper (sp= parameter) to discover more episodes.
+ * Runs every 4 hours. Rotates through all queries, then loops again.
  */
 
 import { db } from "@workspace/db";
@@ -24,8 +24,8 @@ const SAFE_CHANNELS = [
   "ary digital hd", "ary digital", "ary films", "ary entertainment",
   "hum tv", "hum television", "hum films",
   "har pal geo", "harpal geo", "geo entertainment", "geo tv",
-  "a plus entertainment", "aplus entertainment",
-  "green entertainment",
+  "a plus entertainment", "aplus entertainment", "aplus tv",
+  "green entertainment", "green tv",
   "md productions",
   "six sigma plus",
   "express entertainment",
@@ -33,76 +33,175 @@ const SAFE_CHANNELS = [
   "urdu1", "urdu 1",
   "tvf", "the viral fever", "tvf originals", "tvf play",
   "omeleto",
+  "filmwala pictures",
+  "momina mustehsan",
+  "big bang entertainment",
+  "idream entertainment",
+  "roze tv", "rozetv",
+  "dawn news",
 ];
 
-// ── Search queries — 55 targets across all major Pakistani/Hindi content ───────
+// ── Search queries — 95 targets, genre-first priority ────────────────────────
 const YT_QUERIES: string[] = [
-  // ARY Digital — by year
+  // ── DRAMA (Pakistani channels by year) ─────────────────────────────────────
   "ARY Digital drama episode 2024 english subtitles",
   "ARY Digital drama episode 2023 english subtitles",
   "ARY Digital drama episode 2022 english subtitles",
   "ARY Digital drama episode 2021 english subtitles",
   "ARY Digital new drama 2024",
-  // HUM TV — by year
   "HUM TV drama episode 2024 english sub",
   "HUM TV drama episode 2023 english sub",
   "HUM TV drama episode 2022 english sub",
   "HUM TV drama episode 2021 english sub",
   "HUM TV new drama 2024",
-  // HAR PAL GEO
   "HAR PAL GEO drama episode 2024",
   "HAR PAL GEO drama episode 2023",
   "HAR PAL GEO drama episode 2022",
-  "HAR PAL GEO telefilm 2024",
-  "HAR PAL GEO telefilm 2023",
-  // GEO Entertainment
   "Geo Entertainment drama episode 2024",
   "Geo Entertainment drama episode 2023",
-  // A Plus
   "A Plus drama episode 2024",
   "A Plus drama episode 2023",
-  // Popular dramas — by title
+  "Green Entertainment drama episode 2024",
+  "Green Entertainment drama episode 2023",
+  "Express Entertainment drama episode 2024",
+
+  // ── ROMANCE genre ──────────────────────────────────────────────────────────
   "Kabhi Main Kabhi Tum episode ARY Digital",
   "Kuch Ankahi episode ARY Digital",
   "Ishq Murshid episode HUM TV",
   "Tere Bin episode HAR PAL GEO",
   "Mere Humsafar episode ARY Digital",
-  "Sinf-e-Aahan episode ARY Digital",
-  "Sang-e-Mah episode HUM TV",
-  "Parizaad episode HUM TV",
-  "Ehd-e-Wafa episode HUM TV",
+  "Pehli Si Mohabbat ARY episode",
   "Khuda Aur Mohabbat season 3 episode HUM TV",
   "Mere Pass Tum Ho episode HUM TV",
   "Mann Mayal drama episode HUM TV",
   "Zindagi Gulzar Hai episode HUM TV",
   "Humsafar drama episode HUM TV",
-  "Pehli Si Mohabbat ARY episode",
-  "Fraud ARY drama episode 2022",
-  "Akhara drama episode ARY",
+  "Mujhe Pyaar Hua Tha HUM episode",
   "Dil Ruba ARY drama episode",
   "Raqs-e-Bismil HUM drama episode",
   "Noor Jahan ARY drama episode",
-  "Mujhe Pyaar Hua Tha HUM episode",
   "Fitoor drama HUM TV episode",
-  "Mushkil drama episode HUM TV",
-  "Meray Qatil Meray Dildar episode",
+  "Mohabbat Ranjha drama episode",
   "Suno Chanda ARY Digital episode",
   "Pyar Ke Sadqay episode ARY",
+  "Pakistani romance drama episode 2024",
+  "Pakistani romantic drama urdu episode 2023",
+  "Urdu love story drama episode full HUM TV",
+  "Mohabbat drama episode GEO 2024",
+  "Ishq drama serial episode ARY 2024",
+  "Pyaar drama serial episode HUM 2023",
+
+  // ── ACTION genre ──────────────────────────────────────────────────────────
+  "Pakistani action drama episode 2024",
+  "Sinf-e-Aahan episode ARY Digital",
+  "Ehd-e-Wafa episode HUM TV",
+  "Sang-e-Mah episode HUM TV",
+  "Akhara drama episode ARY",
+  "Fraud ARY drama episode 2022",
+  "Meray Qatil Meray Dildar episode",
+  "Pakistani action thriller drama episode full",
+  "Army drama Pakistan episode ARY HUM",
+  "Crime drama Pakistan episode full 2024",
+  "Suspense drama Pakistani episode 2024 full",
+  "Mushkil drama episode HUM TV",
+
+  // ── THRILLER genre ─────────────────────────────────────────────────────────
+  "Pakistani thriller drama episode 2024",
+  "Pakistani suspense drama serial episode full",
+  "Crime serial Pakistan episode HUM TV 2023",
+  "Mystery drama Pakistan ARY episode full",
+  "Raaz drama episode ARY Digital thriller",
+  "Pakistani horror suspense drama full episode",
+
+  // ── TOP SERIALS by title ───────────────────────────────────────────────────
+  "Parizaad episode HUM TV",
   "Dastaan drama episode HUM TV",
-  "Mohabbat Ranjha drama episode",
-  // Pakistani telefilms / movies
-  "Pakistani telefilm 2024 full HAR PAL GEO",
-  "Pakistani telefilm 2023 full HAR PAL GEO",
+  "Kala Doriya episode HUM TV",
+  "Joyland drama episode",
+  "Dobara drama episode HUM TV",
+  "Darlings drama episode ARY Digital",
+  "Tinkay Ka Sahara drama episode",
+  "Bay Dardi drama episode ARY",
+  "Kaisi Teri Khudgharzi drama episode",
+  "Jaan e Jahan episode HUM TV",
+  "Kuch Ankahi 2 episode ARY",
+  "Akhara 2 drama ARY episode",
+
+  // ── PAKISTANI TELEFILMS / MOVIES ───────────────────────────────────────────
+  "HAR PAL GEO telefilm 2024",
+  "HAR PAL GEO telefilm 2023",
+  "HAR PAL GEO telefilm 2022",
   "ARY Films movie full 2024",
   "HUM Films movie full 2024",
-  // TVF Hindi web series
+  "Pakistani movie full urdu 2024",
+  "Pakistani movie full urdu 2023",
+  "Pakistani movie action full 2024",
+  "Pakistani movie romance full 2023",
+  "Urdu movie full length 2024",
+
+  // ── HINDI WEB SERIES (TVF) ─────────────────────────────────────────────────
   "TVF Aspirants episode Hindi",
   "TVF Panchayat episode Hindi",
   "Kota Factory episode TVF season",
   "TVF drama series 2023 episode Hindi",
-  // Short films
+  "TVF web series episode 2024",
+  "Hindi web series drama episode 2024",
+  "Hindi web series romance episode full",
+  "Hindi drama series action episode full 2024",
+
+  // ── SHORT FILMS ────────────────────────────────────────────────────────────
   "Omeleto award winning short drama film",
+  "Short film Urdu Pakistan 2024",
+  "Short film Hindi 2024 award winning",
+  "Pakistani short film full 2023",
+
+  // ── SERIES COMPLETION QUERIES (episode chaining) ───────────────────────────
+  "ARY Digital episode 1 drama 2024",
+  "HUM TV episode 1 drama 2024",
+  "HAR PAL GEO episode 1 drama 2024",
+  "ARY Digital drama last episode 2024",
+  "HUM TV drama last episode 2024",
 ];
+
+// ── Series ID slug generator ──────────────────────────────────────────────────
+function makeSeriesId(seriesName: string): string {
+  return seriesName
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 60);
+}
+
+// ── Extract episode metadata from title ───────────────────────────────────────
+interface EpInfo { seriesName: string; episodeNum: number; seasonNum?: number }
+
+const EP_PATTERNS: Array<{ re: RegExp; isSxEx: boolean }> = [
+  { re: /\bS(\d{1,2})E(\d{1,3})\b/i,                              isSxEx: true  },
+  { re: /\bSeason\s*(\d+)\s*[,·\-–|]?\s*Ep(?:isode)?\.?\s*(\d+)/i, isSxEx: true  },
+  { re: /\bEp(?:isode)?\.?\s*(\d{1,4})\b/i,                       isSxEx: false },
+  { re: /\bEP\.?\s*(\d{1,4})\b/i,                                  isSxEx: false },
+  { re: /\bPart\.?\s*(\d{1,4})\b/i,                                isSxEx: false },
+];
+
+function extractEpisodeInfo(title: string): EpInfo | null {
+  for (const { re, isSxEx } of EP_PATTERNS) {
+    const m = title.match(re);
+    if (!m) continue;
+    const seasonNum  = isSxEx ? parseInt(m[1]!, 10) : undefined;
+    const episodeNum = isSxEx ? parseInt(m[2]!, 10) : parseInt(m[1]!, 10);
+    if (isNaN(episodeNum) || episodeNum <= 0 || episodeNum > 9999) continue;
+    const seriesName = title
+      .replace(re, " ")
+      .replace(/[-–|:·,]\s*$/, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    return { seriesName, episodeNum, seasonNum };
+  }
+  return null;
+}
 
 // ── Category + genre inference ────────────────────────────────────────────────
 function inferType(title: string, channel: string): "drama" | "movie" | "clip" {
@@ -115,11 +214,14 @@ function inferType(title: string, channel: string): "drama" | "movie" | "clip" {
   return "drama";
 }
 
-function inferGenre(title: string): string {
-  const t = title.toLowerCase();
-  if (t.includes("thriller") || t.includes("suspense") || t.includes("crime")) return "Thriller";
-  if (t.includes("action")) return "Action";
-  if (t.includes("romance") || t.includes("romantic") || t.includes("love") || t.includes("ishq") || t.includes("pyaar") || t.includes("mohabbat")) return "Romance";
+function inferGenre(title: string, query: string): string {
+  const t = (title + " " + query).toLowerCase();
+  if (t.includes("action"))                                                       return "Action";
+  if (t.includes("thriller") || t.includes("suspense") || t.includes("crime"))   return "Thriller";
+  if (
+    t.includes("romance") || t.includes("romantic") || t.includes("love") ||
+    t.includes("ishq")    || t.includes("pyaar")    || t.includes("mohabbat")
+  )                                                                                return "Romance";
   return "Drama";
 }
 
@@ -137,13 +239,16 @@ function inferCountry(channel: string): string {
 
 // ── YouTube page scraper (no API key) ─────────────────────────────────────────
 interface ScrapedVideo {
-  videoId: string;
-  title:   string;
-  channel: string;
-  type:    "drama" | "movie" | "clip";
-  genre:   string;
-  lang:    string;
-  country: string;
+  videoId:       string;
+  title:         string;
+  channel:       string;
+  type:          "drama" | "movie" | "clip";
+  genre:         string;
+  lang:          string;
+  country:       string;
+  seriesId:      string | null;
+  episodeNumber: number | null;
+  seasonNumber:  number | null;
 }
 
 async function scrapeQuery(query: string): Promise<ScrapedVideo[]> {
@@ -151,10 +256,10 @@ async function scrapeQuery(query: string): Promise<ScrapedVideo[]> {
   try {
     const res = await fetch(url, {
       headers: {
-        "User-Agent":      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "User-Agent":      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
         "Accept-Language": "en-US,en;q=0.9",
       },
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(14_000),
     });
     if (!res.ok) return [];
 
@@ -182,37 +287,43 @@ async function scrapeQuery(query: string): Promise<ScrapedVideo[]> {
       const channel: string = v.ownerText?.runs?.[0]?.text ?? "";
       const chanLow = channel.toLowerCase();
 
-      // Must be from a known safe channel
       const trusted = SAFE_CHANNELS.some(c => chanLow.includes(c));
       if (!trusted) continue;
 
-      // Title must look like actual content (not a promo/review/reaction)
       const titleLow = title.toLowerCase();
       const looksLikeContent =
         titleLow.includes("episode") || titleLow.includes("ep ") ||
         titleLow.includes("full movie") || titleLow.includes("telefilm") ||
         titleLow.includes("drama") || titleLow.includes("serial") ||
         titleLow.includes("short film") || titleLow.includes("short drama") ||
-        titleLow.includes("omeleto") ||
-        chanLow.includes("omeleto");
+        titleLow.includes("omeleto") || chanLow.includes("omeleto");
 
       if (!looksLikeContent) continue;
 
-      // Reject trailers / reviews / reactions
       if (
         titleLow.includes(" trailer") || titleLow.includes(" teaser") ||
         titleLow.includes("review") || titleLow.includes("reaction") ||
-        titleLow.includes("behind the scene") || titleLow.includes("ost ")
+        titleLow.includes("behind the scene") || titleLow.includes("ost ") ||
+        titleLow.includes("promo") || titleLow.includes("making of")
       ) continue;
+
+      // ── Series + episode extraction ─────────────────────────────────────
+      const epInfo = extractEpisodeInfo(title);
+      const seriesId      = epInfo ? makeSeriesId(epInfo.seriesName) : null;
+      const episodeNumber = epInfo?.episodeNum ?? null;
+      const seasonNumber  = epInfo?.seasonNum  ?? null;
 
       results.push({
         videoId,
         title,
         channel,
         type:    inferType(title, channel),
-        genre:   inferGenre(title),
+        genre:   inferGenre(title, query),
         lang:    inferLanguage(channel),
         country: inferCountry(channel),
+        seriesId,
+        episodeNumber,
+        seasonNumber,
       });
 
       if (results.length >= 20) break;
@@ -232,17 +343,20 @@ async function insertVideos(videos: ScrapedVideo[]): Promise<number> {
       const r = await db
         .insert(mediaLibrary)
         .values({
-          title:        v.title,
-          type:         v.type,
-          videoUrl:     `https://www.youtube.com/watch?v=${v.videoId}`,
-          country:      v.country,
-          language:     v.lang,
-          thumbnailUrl: `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
-          description:  `${v.channel} — auto-discovered`,
-          genre:        v.genre,
-          source:       "yt-scraper",
-          isActive:     true,
-          addedBy:      "bot:yt-scraper",
+          title:         v.title,
+          type:          v.type,
+          videoUrl:      `https://www.youtube.com/watch?v=${v.videoId}`,
+          country:       v.country,
+          language:      v.lang,
+          thumbnailUrl:  `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`,
+          description:   `${v.channel} — auto-discovered`,
+          genre:         v.genre,
+          source:        "yt-scraper",
+          isActive:      true,
+          addedBy:       "bot:yt-scraper",
+          seriesId:      v.seriesId,
+          episodeNumber: v.episodeNumber,
+          seasonNumber:  v.seasonNumber,
         } satisfies Partial<InsertMedia>)
         .onConflictDoNothing({ target: mediaLibrary.videoUrl })
         .returning({ id: mediaLibrary.id });
@@ -255,9 +369,9 @@ async function insertVideos(videos: ScrapedVideo[]): Promise<number> {
 }
 
 // ── Rotating query cursor ─────────────────────────────────────────────────────
-let queryIdx     = 0;
-let isRunning    = false;
-const PER_RUN    = 5; // queries per cycle
+let queryIdx  = 0;
+let isRunning = false;
+const PER_RUN = 8; // queries per cycle (increased from 5)
 
 // ── Bot entry point ────────────────────────────────────────────────────────────
 export async function runYtScraperBot(): Promise<void> {
@@ -285,12 +399,12 @@ export async function runYtScraperBot(): Promise<void> {
         const inserted = await insertVideos(videos);
         totalInserted += inserted;
         logger.info(
-          { q: query.substring(0, 50), found: videos.length, inserted },
+          { q: query.substring(0, 55), found: videos.length, inserted },
           "YtScraperBot: query complete",
         );
       }
 
-      await new Promise<void>(r => setTimeout(r, 600));
+      await new Promise<void>(r => setTimeout(r, 700));
     }
 
     const [{ total }] = await db

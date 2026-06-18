@@ -89,6 +89,27 @@ export interface VideoFeed {
   feedType: string;
 }
 
+export interface SeriesEpisode {
+  videoId: string;
+  title: string;
+  /** @nullable */
+  episodeNumber?: number | null;
+  /** @nullable */
+  seasonNumber?: number | null;
+  /** @nullable */
+  thumbnailUrl?: string | null;
+  /** @nullable */
+  seriesId?: string | null;
+}
+
+export interface SeriesEpisodesResponse {
+  seriesName: string;
+  /** @nullable */
+  seriesId?: string | null;
+  episodes: SeriesEpisode[];
+  total: number;
+}
+
 export interface ErrorResponse {
   error: string;
 }
@@ -186,6 +207,22 @@ export const SearchVideosFeedType = {
   live: 'live',
   any: 'any',
 } as const;
+
+export type GetSeriesEpisodesParams = {
+/**
+ * Title of any episode in the series. The API strips episode tokens (Episode 5, EP 5, S01E05 …) and matches on the series base name.
+
+ */
+title?: string;
+/**
+ * Explicit series slug (overrides title-based lookup)
+ */
+seriesId?: string;
+/**
+ * Max results to return (default 60)
+ */
+maxResults?: number;
+};
 
 export type GetRelatedVideosParams = {
 /**
