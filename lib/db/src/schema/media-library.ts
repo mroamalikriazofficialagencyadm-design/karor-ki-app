@@ -35,11 +35,17 @@ export const mediaLibrary = pgTable("media_library", {
   seriesId:      text("series_id"),          // slug, e.g. "kabhi-main-kabhi-tum"
   episodeNumber: integer("episode_number"),  // 1, 2, 3 …
   seasonNumber:  integer("season_number"),   // 1, 2 … (null for single-season shows)
+  // "standalone" = no series (movies, clips, archive films — always shown)
+  // "pending"    = series found but incomplete (missing EP1, < 5 eps, or gaps)
+  // "complete"   = series has EP1, ≥5 consecutive episodes — binge-ready
+  seriesStatus:  text("series_status").default("standalone"),
   createdAt:     timestamp("created_at").defaultNow().notNull(),
   updatedAt:     timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [
   index("idx_ml_series_id").on(t.seriesId),
   index("idx_ml_series_ep").on(t.seriesId, t.seasonNumber, t.episodeNumber),
+  index("idx_ml_series_status").on(t.seriesStatus),
+  index("idx_ml_type_status").on(t.type, t.seriesStatus, t.isActive),
 ]);
 
 export const MEDIA_TYPES = ["movie", "drama", "clip", "live"] as const;

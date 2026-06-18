@@ -17,6 +17,7 @@ import { db } from "@workspace/db";
 import { mediaLibrary } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { logger } from "./logger.js";
+import { checkSeriesCompleteness } from "./series-checker.js";
 import type { InsertMedia } from "@workspace/db";
 
 // ── Known safe Pakistani/Hindi channels (lowercase match) ────────────────────
@@ -415,6 +416,15 @@ export async function runYtScraperBot(): Promise<void> {
       { totalFound, totalInserted, dbTotal: total, nextQueryIdx: queryIdx },
       "YtScraperBot: cycle complete",
     );
+
+    // ── Full Series Only Policy ───────────────────────────────────────────────
+    // After each scrape cycle, re-evaluate all series for completeness.
+    // New episodes inserted this cycle may promote a 'pending' series to 'complete'.
+    if (totalInserted > 0) {
+      logger.info("YtScraperBot: running series completeness check …");
+      const stats = await checkSeriesCompleteness();
+      logger.info(stats, "YtScraperBot: series completeness check done");
+    }
   } finally {
     isRunning = false;
   }

@@ -17,7 +17,7 @@ import { Shell } from "@/components/layout/Shell";
 import { HeroBanner } from "@/components/home/HeroBanner";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
-  Film, PlayCircle, TrendingUp, Sparkles, Loader2, X, Flag,
+  Film, PlayCircle, TrendingUp, Sparkles, Loader2, X, Flag, CheckCircle2,
 } from "lucide-react";
 import {
   useInfiniteDiscover, useInfiniteCatalog, type CatalogItem,
@@ -200,6 +200,14 @@ function CatalogCard({
           <div className="absolute top-2 right-2 flex items-center gap-1 bg-red-600/90 px-1.5 py-0.5 rounded text-[9px] font-bold text-white">
             <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
             LIVE
+          </div>
+        )}
+
+        {/* Complete Series badge — only on binge-ready dramas */}
+        {item.seriesStatus === "complete" && item.type !== "live" && (
+          <div className="absolute top-2 right-2 flex items-center gap-1 bg-emerald-600/90 backdrop-blur-sm px-1.5 py-0.5 rounded-full text-[9px] font-bold text-white shadow-[0_0_8px_rgba(16,185,129,0.4)]">
+            <CheckCircle2 className="w-2.5 h-2.5" />
+            COMPLETE SERIES
           </div>
         )}
 

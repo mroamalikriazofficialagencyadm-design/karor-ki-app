@@ -33,6 +33,7 @@ export interface CatalogItem {
   tmdbId:       number | null;
   source:       string | null;
   durationSecs: number | null;
+  seriesStatus: "standalone" | "pending" | "complete" | null;
 }
 
 export interface CatalogPage {

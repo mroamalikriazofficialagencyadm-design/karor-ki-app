@@ -24,7 +24,7 @@
 import { Router, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { mediaLibrary, dmcaReports, insertDmcaSchema } from "@workspace/db";
-import { eq, and, ilike, sql, desc, gte } from "drizzle-orm";
+import { eq, and, ilike, sql, desc, or, ne } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
 
 const router = Router();
@@ -48,6 +48,16 @@ router.get("/catalog/discover", async (req: Request, res: Response) => {
   try {
     const conditions: ReturnType<typeof eq>[] = [eq(mediaLibrary.isActive, true)];
     if (type && validTypes.includes(type)) conditions.push(eq(mediaLibrary.type, type));
+
+    // Full Series Only Policy: hide 'pending' dramas from all discovery feeds.
+    // Standalone items (movies, clips, archive films) always pass through.
+    // Complete series show with the 'Complete Series' badge in the UI.
+    conditions.push(
+      or(
+        ne(mediaLibrary.seriesStatus, "pending"),
+        sql`${mediaLibrary.seriesStatus} IS NULL`,
+      )!,
+    );
 
     // Language-affinity boost: matched items score 2.5×, others score 1×.
     // Rating factor: normalized to 0-1 range (COALESCE to 5.0 default).
@@ -79,6 +89,7 @@ router.get("/catalog/discover", async (req: Request, res: Response) => {
         tmdbId:       mediaLibrary.tmdbId,
         source:       mediaLibrary.source,
         durationSecs: mediaLibrary.durationSecs,
+        seriesStatus: mediaLibrary.seriesStatus,
       })
         .from(mediaLibrary)
         .where(and(...conditions))
@@ -123,6 +134,14 @@ router.get("/catalog", async (req: Request, res: Response) => {
     if (q)                                        conditions.push(ilike(mediaLibrary.title, `%${q}%`));
     if (source   && validSources.includes(source)) conditions.push(eq(mediaLibrary.source, source));
 
+    // Full Series Only Policy: filter pending dramas out of all catalog feeds.
+    conditions.push(
+      or(
+        ne(mediaLibrary.seriesStatus, "pending"),
+        sql`${mediaLibrary.seriesStatus} IS NULL`,
+      )!,
+    );
+
     const [items, [countRow]] = await Promise.all([
       db.select({
         id:           mediaLibrary.id,
@@ -140,6 +159,7 @@ router.get("/catalog", async (req: Request, res: Response) => {
         tmdbId:       mediaLibrary.tmdbId,
         source:       mediaLibrary.source,
         durationSecs: mediaLibrary.durationSecs,
+        seriesStatus: mediaLibrary.seriesStatus,
       })
         .from(mediaLibrary)
         .where(and(...conditions))
