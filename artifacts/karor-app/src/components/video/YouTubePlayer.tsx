@@ -26,6 +26,7 @@ import { PlayerOverlay, type YTPlayerFull } from "./PlayerOverlay";
 import { detectBandwidth, type StreamQuality, type BandwidthResult } from "@/lib/bandwidth";
 import { cn } from "@/lib/utils";
 
+
 // ── YouTube IFrame API singleton loader ───────────────────────────────────────
 let ytApiReady = false;
 let ytApiLoading = false;
@@ -65,12 +66,17 @@ interface YouTubePlayerProps {
   className?: string;
   /** Called once when the video reaches the ENDED state */
   onEnded?: () => void;
+  /** Human-readable title — forwarded to PlayerOverlay for share & favourites */
+  videoTitle?: string;
+  /** Thumbnail URL — stored in favourites for offline reference */
+  thumbnailUrl?: string;
 }
 
-export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: YouTubePlayerProps) {
-  const uid       = useId().replace(/:/g, "");
+export function YouTubePlayer({ videoId, adDone = true, className, onEnded, videoTitle, thumbnailUrl }: YouTubePlayerProps) {
+  const uid         = useId().replace(/:/g, "");
   const containerId = `yt-player-${uid}`;
-  const playerRef = useRef<YTPlayerFull | null>(null);
+  const playerRef   = useRef<YTPlayerFull | null>(null);
+  const wrapperRef  = useRef<HTMLDivElement>(null);
 
   const [quality,             setQuality]             = useState<StreamQuality>("auto");
   const [bandwidth,           setBandwidth]           = useState<BandwidthResult | null>(null);
@@ -182,6 +188,7 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: Yo
 
   return (
     <div
+      ref={wrapperRef}
       className={cn("relative w-full bg-black select-none", isTV && "shadow-[0_0_80px_rgba(0,0,0,0.9)]", className)}
       data-testid="youtube-player-wrapper"
     >
@@ -235,6 +242,10 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded }: Yo
             hideReplay={!!onEnded}
             availableQualities={availableQualities}
             tapThroughMode={!hasStartedPlaying}
+            wrapperRef={wrapperRef}
+            videoId={videoId}
+            videoTitle={videoTitle}
+            thumbnailUrl={thumbnailUrl}
           />
         )}
       </div>

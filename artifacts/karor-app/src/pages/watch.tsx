@@ -260,6 +260,8 @@ export default function Watch() {
                 videoId={videoId}
                 adDone={preRollDone}
                 onEnded={handleVideoEnded}
+                videoTitle={video?.title}
+                thumbnailUrl={video?.thumbnails?.high?.url ?? video?.thumbnails?.medium?.url}
               />
 
               {/* Next episode countdown overlay — shown after between-episode ad */}
