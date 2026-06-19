@@ -112,7 +112,6 @@ const CP_ARR = [C.red, C.blue, C.yellow, C.green] as const;
 
 type CellKind =
   | 'path' | 'safe'
-  | 'path_red' | 'path_blue' | 'path_yellow' | 'path_green'
   | 'entry_red' | 'entry_blue' | 'entry_yellow' | 'entry_green'
   | 'home_red'  | 'home_blue' | 'home_yellow' | 'home_green'
   | 'yard_red'  | 'yard_blue' | 'yard_green'  | 'yard_yellow'
@@ -126,18 +125,14 @@ function buildCellMap() {
   for (let r = 9; r <= 14; r++) for (let c = 9; c <= 14; c++) m.set(`${r},${c}`, 'yard_yellow');
 
   PATH.forEach(([r,c], i) => {
-    // Entry squares (first cell of each exclusive lane = where tokens leave the yard)
+    // Entry squares — the gateway cell where each player's tokens first emerge
     if      (i === 39) m.set(`${r},${c}`, 'entry_red');
     else if (i === 13) m.set(`${r},${c}`, 'entry_blue');
     else if (i === 26) m.set(`${r},${c}`, 'entry_yellow');
     else if (i === 0)  m.set(`${r},${c}`, 'entry_green');
-    // Exclusive approach lanes (steps 1-4 of each lane, after the entry cell)
-    else if (i >= 1  && i <= 4)  m.set(`${r},${c}`, 'path_green');
-    else if (i >= 14 && i <= 17) m.set(`${r},${c}`, 'path_blue');
-    else if (i >= 27 && i <= 30) m.set(`${r},${c}`, 'path_yellow');
-    else if (i >= 40 && i <= 43) m.set(`${r},${c}`, 'path_red');
-    else if (SAFE.has(i))        m.set(`${r},${c}`, 'safe');
-    else                          m.set(`${r},${c}`, 'path');
+    // All other PATH cells are shared neutral tiles
+    else if (SAFE.has(i)) m.set(`${r},${c}`, 'safe');
+    else                   m.set(`${r},${c}`, 'path');
   });
 
   RED_HOME.forEach(([r,c])    => m.set(`${r},${c}`, 'home_red'));
@@ -155,15 +150,10 @@ function cellBg(kind: CellKind, r: number, c: number): CSSProperties {
     case 'yard_blue':   return { background: (r===0||r===5||c===9||c===14)  ? C.blue.yard   : C.blue.inner,   border: 'none' };
     case 'yard_green':  return { background: (r===0||r===5||c===0||c===5)   ? C.green.yard  : C.green.inner,  border: 'none' };
     case 'yard_yellow': return { background: (r===9||r===14||c===9||c===14) ? C.yellow.yard : C.yellow.inner, border: 'none' };
-    // Premium path tiles — subtle warm gradient with depth
+    // Shared path tiles — neutral warm ivory (all 4 players share the outer circuit)
     case 'path':        return { background: 'linear-gradient(145deg,#ffffff 0%,#f7f4ee 55%,#ede8df 100%)', border: '0.5px solid #d6cfc4', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.9),inset 0 -1px 0 rgba(0,0,0,0.06)' };
     // Safe tiles — warm ivory with golden accent
     case 'safe':        return { background: 'linear-gradient(145deg,#fffdf5 0%,#fff8e1 100%)', border: '1px solid rgba(255,215,0,0.55)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.9),inset 0 0 6px rgba(255,215,0,0.12)' };
-    // Exclusive approach lanes
-    case 'path_red':    return { background: `linear-gradient(145deg,${C.red.path},${C.red.path}cc)`,       border: `0.5px solid ${C.red.inner}50`,    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.5)` };
-    case 'path_blue':   return { background: `linear-gradient(145deg,${C.blue.path},${C.blue.path}cc)`,     border: `0.5px solid ${C.blue.inner}50`,   boxShadow: `inset 0 1px 0 rgba(255,255,255,0.5)` };
-    case 'path_yellow': return { background: `linear-gradient(145deg,${C.yellow.path},${C.yellow.path}cc)`, border: `0.5px solid ${C.yellow.inner}70`, boxShadow: `inset 0 1px 0 rgba(255,255,255,0.5)` };
-    case 'path_green':  return { background: `linear-gradient(145deg,${C.green.path},${C.green.path}cc)`,   border: `0.5px solid ${C.green.inner}50`,  boxShadow: `inset 0 1px 0 rgba(255,255,255,0.5)` };
     // ── Premium Entry Squares — gateway tiles where tokens first leave the yard ──
     case 'entry_red':    return { background: `radial-gradient(circle at 40% 36%,#ff9e9e 0%,${C.red.inner} 55%,${C.red.yard} 100%)`, border: '1.5px solid #ffd700', boxShadow: 'inset 0 1px 3px rgba(255,255,255,0.6),0 0 6px rgba(255,215,0,0.35)' };
     case 'entry_blue':   return { background: `radial-gradient(circle at 40% 36%,#82caff 0%,${C.blue.inner} 55%,${C.blue.yard} 100%)`, border: '1.5px solid #ffd700', boxShadow: 'inset 0 1px 3px rgba(255,255,255,0.6),0 0 6px rgba(255,215,0,0.35)' };
@@ -199,18 +189,17 @@ function centerCellBg(r: number, c: number): CSSProperties {
   return { background: '#f8f8f8', border: 'none' };
 }
 
-// Arrows show the direction tokens travel through each exclusive lane
-// Green lane (PATH 0-4) goes RIGHT, Blue lane (13-17) goes DOWN,
-// Yellow lane (26-30) goes LEFT, Red lane (39-43) goes UP
-const PATH_ARROWS: Record<number, string> = {
-  0:'→',1:'→',2:'→',3:'→',4:'→',
-  13:'↓',14:'↓',15:'↓',16:'↓',17:'↓',
-  26:'←',27:'←',28:'←',29:'←',30:'←',
-  39:'↑',40:'↑',41:'↑',42:'↑',43:'↑',
-};
+// Arrows only on home-column cells, pointing toward the centre
+// Red home   = col 7 rows 13→9  → ↑
+// Blue home  = col 7 rows 1→5   → ↓
+// Yellow home= row 7 cols 13→9  → ←
+// Green home = row 7 cols 1→5   → →
 function pathArrow(r: number, c: number): string {
-  const pi = PATH.findIndex(([pr,pc]) => pr===r && pc===c);
-  return PATH_ARROWS[pi] ?? '';
+  if (RED_HOME.some(([hr,hc])    => hr===r && hc===c)) return '↑';
+  if (BLUE_HOME.some(([hr,hc])   => hr===r && hc===c)) return '↓';
+  if (YELLOW_HOME.some(([hr,hc]) => hr===r && hc===c)) return '←';
+  if (GREEN_HOME.some(([hr,hc])  => hr===r && hc===c)) return '→';
+  return '';
 }
 
 // ── Token model ────────────────────────────────────────────────────────────────
@@ -1173,7 +1162,7 @@ export function Ludo() {
             const kind = CELL_MAP.get(key);
             if (!kind) return null;
             const isTarget = targetCells.has(key);
-            const arrow = (kind.startsWith('path_') || kind.startsWith('home_') || kind.startsWith('entry_')) ? pathArrow(r, c) : '';
+            const arrow = kind.startsWith('home_') ? pathArrow(r, c) : '';
 
             return (
               <div key={key} style={{
@@ -1214,14 +1203,14 @@ export function Ludo() {
                   }}>★</span>
                 )}
                 {/* Directional arrows on non-entry exclusive and home lanes */}
-                {arrow && !isTarget && !kind.startsWith('entry_') && (
+                {arrow && !isTarget && (
                   <span style={{
                     fontSize: CP*0.44, lineHeight: 1, fontWeight: 900,
                     userSelect: 'none', zIndex: 1,
-                    color: kind==='path_red'    ? `${C.red.inner}99`
-                         : kind==='path_blue'   ? `${C.blue.inner}99`
-                         : kind==='path_yellow' ? `${C.yellow.inner}cc`
-                         : kind==='path_green'  ? `${C.green.inner}99`
+                    color: kind==='home_red'    ? `${C.red.inner}cc`
+                         : kind==='home_blue'   ? `${C.blue.inner}cc`
+                         : kind==='home_yellow' ? `${C.yellow.inner}dd`
+                         : kind==='home_green'  ? `${C.green.inner}cc`
                          : 'rgba(0,0,0,0.22)',
                   }}>{arrow}</span>
                 )}
