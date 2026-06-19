@@ -76,6 +76,13 @@ const ytReadyCallbacks: Array<() => void> = [];
 
 function loadYouTubeApi(onReady: () => void) {
   if (ytApiReady) { onReady(); return; }
+  // Fast path: index.html pre-loads the script; if YT.Player is already
+  // available we don't need to wait for the callback at all.
+  if (typeof window !== "undefined" && (window as any).YT?.Player) {
+    ytApiReady = true;
+    onReady();
+    return;
+  }
   ytReadyCallbacks.push(onReady);
   if (ytApiLoading) return;
   ytApiLoading = true;
@@ -87,10 +94,13 @@ function loadYouTubeApi(onReady: () => void) {
     ytReadyCallbacks.length = 0;
     if (prev) prev();
   };
-  const s = document.createElement("script");
-  s.src = "https://www.youtube.com/iframe_api";
-  s.async = true;
-  document.head.appendChild(s);
+  // Only append a second script tag if index.html hasn't already started loading it
+  if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
+    const s = document.createElement("script");
+    s.src = "https://www.youtube.com/iframe_api";
+    s.async = true;
+    document.head.appendChild(s);
+  }
 }
 
 declare global {
@@ -179,6 +189,8 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   const [playerReady,        setPlayerReady]        = useState(false);
   const [availableQualities, setAvailableQualities] = useState<string[]>([]);
   const [hasStartedPlaying,  setHasStartedPlaying]  = useState(false);
+  // 101 / 150 = embedding disabled by content owner; 100 = video removed/private
+  const [embedError,         setEmbedError]         = useState<string | null>(null);
 
   // Refs used inside closures (avoid stale capture over state)
   const targetQualityRef      = useRef<string>(AUTO_HD_FLOOR);
@@ -191,6 +203,8 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   // Set to true when user taps the poster before onReady fires — causes
   // playVideo() to be called immediately inside onReady.
   const pendingPlayRef        = useRef(false);
+  // Clears if PLAYING fires within 10 s of onReady — otherwise shows error UI
+  const playTimeoutRef        = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Helpers: resolve the best quality for current conditions ──────────────
 
@@ -336,7 +350,9 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   // Reset per-video state whenever the video changes
   useEffect(() => {
     setHasStartedPlaying(false);
+    setEmbedError(null);
     pendingPlayRef.current = false;
+    if (playTimeoutRef.current) { clearTimeout(playTimeoutRef.current); playTimeoutRef.current = null; }
   }, [videoId]);
 
   // ── Create / destroy YT.Player ────────────────────────────────────────────
@@ -353,6 +369,12 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
         videoId,
         playerVars: {
           autoplay:       1,
+          // mute=1 satisfies every mobile browser's autoplay policy at the
+          // iframe-creation level — before any JS runs. Without this, Chrome
+          // on Android and iOS Safari block playback entirely in non-gesture
+          // contexts (e.g. when the player is created inside a popup that the
+          // user opened). The user unmutes via the 🔇 button in our controls.
+          mute:           1,
           controls:       0,
           rel:            0,
           modestbranding: 1,
@@ -400,12 +422,33 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
 
             // Start real-time monitoring
             startSpeedAdaptive(e.target);
+
+            // ── Playback timeout ─────────────────────────────────────────
+            // If PLAYING doesn't fire within 10 s, the video is probably
+            // geo-blocked, embedding-disabled (err 101/150), or removed.
+            // Show a clear error rather than an endlessly stuck poster.
+            if (playTimeoutRef.current) clearTimeout(playTimeoutRef.current);
+            playTimeoutRef.current = setTimeout(() => {
+              setEmbedError("This video can't be played here. The channel may have disabled embedding for this title.");
+            }, 10_000);
+          },
+
+          onError: (e: { data: number }) => {
+            if (playTimeoutRef.current) { clearTimeout(playTimeoutRef.current); playTimeoutRef.current = null; }
+            const msgs: Record<number, string> = {
+              100: "Video not found — it may have been removed or made private.",
+              101: "Embedding disabled — the channel has blocked this video from playing outside YouTube.",
+              150: "Embedding disabled — the channel has blocked this video from playing outside YouTube.",
+            };
+            setEmbedError(msgs[e.data] ?? `Playback error (code ${e.data}).`);
           },
 
           onStateChange: (e: { data: number }) => {
             const PLAYING  = 1;
             const BUFFERING = 3;
             if (e.data === PLAYING) {
+              // Clear the timeout — video is playing fine
+              if (playTimeoutRef.current) { clearTimeout(playTimeoutRef.current); playTimeoutRef.current = null; }
               setHasStartedPlaying(true);
               // Verify quality on every resume
               const p = playerRef.current;
@@ -440,7 +483,6 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
             }
           },
 
-          onError: () => { /* surface nothing — YT's own UI handles unavailable videos */ },
         },
       });
       playerRef.current = player;
@@ -596,45 +638,81 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
         {adDone && (
           <div
             onClick={() => {
-            const p = playerRef.current;
-            if (p) {
-              // Video is already playing muted — just unmute it
-              try { p.unMute(); }      catch { /* ok */ }
-              try { p.playVideo(); }   catch { /* ok */ }
-            }
-            // If player not ready yet, onReady will start muted autoplay automatically
-          }}
+              const p = playerRef.current;
+              if (p) {
+                // Video may already be playing muted — unmute + ensure playing
+                try { p.unMute(); }      catch { /* ok */ }
+                try { p.playVideo(); }   catch { /* ok */ }
+              }
+              // If player not ready yet, onReady will start muted autoplay automatically
+            }}
             style={{
               position: "absolute", inset: 0, zIndex: 30,
-              cursor: "pointer",
+              cursor: playerReady ? "pointer" : "default",
               background: thumbnailUrl
-                ? `linear-gradient(to bottom, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.55) 100%), url(${thumbnailUrl}) center/cover no-repeat`
+                ? `linear-gradient(to bottom, rgba(0,0,0,0.45) 0%, rgba(0,0,0,0.65) 100%), url(${thumbnailUrl}) center/cover no-repeat`
                 : "#000",
               display: "flex", flexDirection: "column",
               alignItems: "center", justifyContent: "center",
-              transition: "opacity 0.25s ease",
+              transition: "opacity 0.3s ease",
               opacity: hasStartedPlaying ? 0 : 1,
               pointerEvents: hasStartedPlaying ? "none" : "auto",
             }}
-            aria-label="Play video"
+            aria-label={playerReady ? "Play video" : "Loading player"}
             data-testid="custom-poster"
           >
-            {/* Custom play button — dark themed, no YouTube branding */}
-            <div style={{
-              width: 72, height: 72, borderRadius: "50%",
-              background: "rgba(0,0,0,0.75)",
-              border: "2px solid rgba(255,255,255,0.25)",
-              backdropFilter: "blur(8px)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              boxShadow: "0 4px 32px rgba(0,0,0,0.6)",
-            }}>
-              {/* Triangle play icon — inline SVG so no import needed */}
-              <svg width="28" height="28" viewBox="0 0 24 24" fill="white" style={{ marginLeft: 4 }}>
-                <polygon points="5,3 19,12 5,21" />
-              </svg>
-            </div>
+            {embedError ? (
+              /* ── Error: embedding disabled / video removed ────────── */
+              <>
+                <div style={{
+                  width: 56, height: 56, borderRadius: "50%",
+                  background: "rgba(180,0,0,0.25)",
+                  border: "2px solid rgba(255,80,80,0.4)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                }}>
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="rgba(255,100,100,0.9)" strokeWidth="2" strokeLinecap="round">
+                    <circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>
+                  </svg>
+                </div>
+                <p style={{
+                  marginTop: 12, maxWidth: 260, textAlign: "center",
+                  color: "rgba(255,180,180,0.85)",
+                  fontSize: 12, fontWeight: 400, lineHeight: 1.5,
+                }}>
+                  {embedError}
+                </p>
+              </>
+            ) : playerReady ? (
+              /* ── Ready: custom play button ─────────────────────────── */
+              <>
+                <div style={{
+                  width: 72, height: 72, borderRadius: "50%",
+                  background: "rgba(0,0,0,0.75)",
+                  border: "2px solid rgba(255,255,255,0.3)",
+                  backdropFilter: "blur(8px)",
+                  display: "flex", alignItems: "center", justifyContent: "center",
+                  boxShadow: "0 4px 32px rgba(0,0,0,0.6)",
+                }}>
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="white" style={{ marginLeft: 4 }}>
+                    <polygon points="5,3 19,12 5,21" />
+                  </svg>
+                </div>
+                <p style={{ marginTop: 12, color: "rgba(255,255,255,0.5)", fontSize: 12 }}>Tap to play</p>
+              </>
+            ) : (
+              /* ── Loading: spinner while YouTube API / player init ─── */
+              <>
+                <div style={{
+                  width: 52, height: 52, borderRadius: "50%",
+                  border: "3px solid rgba(255,255,255,0.12)",
+                  borderTopColor: "rgba(255,255,255,0.75)",
+                  animation: "spin 0.9s linear infinite",
+                }} />
+                <p style={{ marginTop: 12, color: "rgba(255,255,255,0.4)", fontSize: 12 }}>Loading…</p>
+              </>
+            )}
 
-            {/* Video title */}
+            {/* Video title at bottom */}
             {videoTitle && (
               <p style={{
                 position: "absolute", bottom: 0, left: 0, right: 0,

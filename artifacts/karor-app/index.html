@@ -20,6 +20,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
+    <!-- Pre-load YouTube IFrame API so it is ready before the first popup opens.
+         Without this, the API script is injected on demand when the first
+         YouTubePlayer mounts, adding a cold-start delay that breaks muted autoplay
+         timing on slow mobile connections. -->
+    <script src="https://www.youtube.com/iframe_api" async></script>
+
     <!-- DNS prefetch for external APIs used by client-side features -->
     <!-- Books / Education: cover images and in-app reader -->
     <link rel="dns-prefetch"  href="https://covers.openlibrary.org">
