@@ -14,10 +14,13 @@ import {
   adminWallet,
   adminTransactions,
   adminActivityLog,
+  siteSettings,
+  adminNotifications,
 } from "@workspace/db/schema";
-import { desc, ilike, or, count, sql } from "drizzle-orm";
+import { desc, ilike, or, count, sql, eq } from "drizzle-orm";
 import os from "node:os";
 import { getUncachableStripeClient } from "../lib/stripeClient.js";
+import { fireNotification } from "../lib/notify.js";
 
 const router: IRouter = Router();
 
@@ -420,6 +423,175 @@ async function interpretCommand(cmd: string, req: Request): Promise<CommandResul
     action:  null,
   };
 }
+
+// ── GET /api/admin/settings ───────────────────────────────────────────────────
+router.get("/admin/settings", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const rows = await db.select().from(siteSettings).orderBy(siteSettings.key);
+    const map: Record<string, string> = {};
+    for (const r of rows) map[r.key] = r.value;
+    res.json({ settings: map });
+  } catch (err) {
+    req.log.error({ err }, "admin/settings GET failed");
+    res.status(500).json({ error: "Failed to fetch settings" });
+  }
+});
+
+// ── PUT /api/admin/settings ───────────────────────────────────────────────────
+router.put("/admin/settings", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const updates = req.body as Record<string, string>;
+  if (!updates || typeof updates !== "object") {
+    res.status(400).json({ error: "Body must be a key/value object" }); return;
+  }
+  try {
+    for (const [key, value] of Object.entries(updates)) {
+      if (typeof key !== "string" || typeof value !== "string") continue;
+      await db.insert(siteSettings)
+        .values({ key, value, updatedAt: new Date() })
+        .onConflictDoUpdate({ target: siteSettings.key, set: { value, updatedAt: new Date() } });
+    }
+    res.json({ ok: true, updated: Object.keys(updates).length });
+  } catch (err) {
+    req.log.error({ err }, "admin/settings PUT failed");
+    res.status(500).json({ error: "Failed to save settings" });
+  }
+});
+
+// ── GET /api/admin/notifications ──────────────────────────────────────────────
+router.get("/admin/notifications", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const rows = await db
+      .select()
+      .from(adminNotifications)
+      .orderBy(desc(adminNotifications.createdAt))
+      .limit(50);
+    const unreadCount = rows.filter(r => !r.isRead).length;
+    res.json({ notifications: rows, unreadCount });
+  } catch (err) {
+    req.log.error({ err }, "admin/notifications failed");
+    res.status(500).json({ error: "Failed to fetch notifications" });
+  }
+});
+
+// ── POST /api/admin/notifications/read-all ────────────────────────────────────
+router.post("/admin/notifications/read-all", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    await pool.query("UPDATE admin_notifications SET is_read = TRUE WHERE is_read = FALSE");
+    res.json({ ok: true });
+  } catch (err) {
+    req.log.error({ err }, "admin/notifications/read-all failed");
+    res.status(500).json({ error: "Failed to mark notifications read" });
+  }
+});
+
+// ── POST /api/admin/users/:id/ban ────────────────────────────────────────────
+router.post("/admin/users/:id/ban", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const userId = req.params["id"];
+  const { reason = "Admin action", isPermanent = false } = req.body as {
+    reason?: string; isPermanent?: boolean;
+  };
+  if (!userId) { res.status(400).json({ error: "userId required" }); return; }
+  try {
+    await pool.query(
+      `INSERT INTO banned_users (user_id, reason, is_permanent, banned_by)
+       VALUES ($1, $2, $3, 'admin')
+       ON CONFLICT (user_id) DO UPDATE
+         SET reason = EXCLUDED.reason,
+             is_permanent = EXCLUDED.is_permanent,
+             banned_by = 'admin',
+             banned_at = NOW()`,
+      [userId, reason, isPermanent],
+    );
+    void fireNotification("ban", `🚫 User Banned`, `User ${userId.slice(0, 12)}… — ${reason}`, { userId, reason });
+    res.json({ ok: true, banned: true });
+  } catch (err) {
+    req.log.error({ err }, "admin/users ban failed");
+    res.status(500).json({ error: "Failed to ban user" });
+  }
+});
+
+// ── DELETE /api/admin/users/:id/ban ──────────────────────────────────────────
+router.delete("/admin/users/:id/ban", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const userId = req.params["id"];
+  if (!userId) { res.status(400).json({ error: "userId required" }); return; }
+  try {
+    await pool.query("DELETE FROM banned_users WHERE user_id = $1", [userId]);
+    res.json({ ok: true, unbanned: true });
+  } catch (err) {
+    req.log.error({ err }, "admin/users unban failed");
+    res.status(500).json({ error: "Failed to unban user" });
+  }
+});
+
+// ── POST /api/admin/users/:id/vip ────────────────────────────────────────────
+router.post("/admin/users/:id/vip", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const userId = req.params["id"];
+  const { planId = "monthly", days = 30 } = req.body as { planId?: string; days?: number };
+  if (!userId) { res.status(400).json({ error: "userId required" }); return; }
+  try {
+    const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+    await pool.query(
+      `INSERT INTO user_subscriptions
+         (user_id, plan_id, status, expires_at, auto_renewal_enabled, started_at, updated_at)
+       VALUES ($1, $2, 'active', $3, false, NOW(), NOW())
+       ON CONFLICT (user_id) DO UPDATE
+         SET plan_id = EXCLUDED.plan_id,
+             status = 'active',
+             expires_at = EXCLUDED.expires_at,
+             updated_at = NOW()`,
+      [userId, planId, expiresAt],
+    );
+    void fireNotification("system", `👑 VIP Granted Manually`, `User ${userId.slice(0, 12)}… → ${planId} for ${days} days`, { userId, planId, days });
+    res.json({ ok: true, vipGranted: true, expiresAt });
+  } catch (err) {
+    req.log.error({ err }, "admin/users grant-vip failed");
+    res.status(500).json({ error: "Failed to grant VIP" });
+  }
+});
+
+// ── DELETE /api/admin/users/:id/vip ──────────────────────────────────────────
+router.delete("/admin/users/:id/vip", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const userId = req.params["id"];
+  if (!userId) { res.status(400).json({ error: "userId required" }); return; }
+  try {
+    await pool.query(
+      `UPDATE user_subscriptions SET status = 'cancelled', updated_at = NOW()
+       WHERE user_id = $1`,
+      [userId],
+    );
+    res.json({ ok: true, vipRevoked: true });
+  } catch (err) {
+    req.log.error({ err }, "admin/users revoke-vip failed");
+    res.status(500).json({ error: "Failed to revoke VIP" });
+  }
+});
+
+// ── GET /api/admin/users/:id/status ──────────────────────────────────────────
+router.get("/admin/users/:id/status", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const userId = req.params["id"];
+  if (!userId) { res.status(400).json({ error: "userId required" }); return; }
+  try {
+    const [banRow]  = await pool.query("SELECT * FROM banned_users WHERE user_id = $1", [userId]);
+    const [vipRow]  = await pool.query("SELECT * FROM user_subscriptions WHERE user_id = $1", [userId]);
+    res.json({
+      isBanned: (banRow?.rowCount ?? 0) > 0,
+      ban:      banRow?.rows[0] ?? null,
+      vip:      vipRow?.rows[0] ?? null,
+    });
+  } catch (err) {
+    req.log.error({ err }, "admin/users status failed");
+    res.status(500).json({ error: "Failed to fetch user status" });
+  }
+});
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 

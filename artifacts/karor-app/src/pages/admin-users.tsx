@@ -5,11 +5,12 @@
  * Secured with ADMIN_SECRET (same as all other admin pages).
  */
 import { useState, useEffect, useCallback } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Lock, Users, Search, RefreshCw, ChevronLeft, ChevronRight,
-  Shield, CheckCircle2, XCircle, Crown, Loader2, ArrowLeft,
+  Shield, CheckCircle2, Crown, Loader2, ArrowLeft,
   Phone, Mail, User, Eye, EyeOff, AlertTriangle, X,
+  Ban, UserCheck, Star, StarOff, ChevronDown,
 } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
@@ -157,9 +158,53 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
 
 // ── User detail drawer ─────────────────────────────────────────────────────────
 
-function UserDetail({ user, onClose }: { user: UserRow; onClose: () => void }) {
+function UserDetail({
+  user, secret, onClose, onRefresh,
+}: {
+  user: UserRow; secret: string; onClose: () => void; onRefresh: () => void;
+}) {
   const isVip    = user.subscription?.status === "active" && user.subscription.expiresAt && new Date(user.subscription.expiresAt) > new Date();
   const initials = (user.displayName ?? user.identifier ?? "??").slice(0, 2).toUpperCase();
+
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [actionMsg,     setActionMsg]     = useState<{ ok: boolean; text: string } | null>(null);
+  const [isBanned,      setIsBanned]      = useState(false);
+  const [banChecked,    setBanChecked]    = useState(false);
+  const [banReason,     setBanReason]     = useState("Violation of terms of service");
+  const [showBanForm,   setShowBanForm]   = useState(false);
+  const [vipDays,       setVipDays]       = useState(30);
+  const [showVipForm,   setShowVipForm]   = useState(false);
+
+  useEffect(() => {
+    // Check ban status
+    adminFetch(`/admin/users/${user.id}/status`, secret)
+      .then(r => r.json())
+      .then((d: { isBanned?: boolean }) => { setIsBanned(d.isBanned ?? false); setBanChecked(true); })
+      .catch(() => setBanChecked(true));
+  }, [user.id, secret]);
+
+  async function doAction(method: string, path: string, body?: object) {
+    setActionLoading(path);
+    setActionMsg(null);
+    try {
+      const res = await adminFetch(path, secret, {
+        method,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const d = await res.json() as { ok?: boolean; error?: string };
+      if (res.ok && d.ok) {
+        setActionMsg({ ok: true, text: "Done ✓" });
+        onRefresh();
+        if (path.includes("/ban"))  setIsBanned(method === "POST");
+      } else {
+        setActionMsg({ ok: false, text: d.error ?? "Failed" });
+      }
+    } catch {
+      setActionMsg({ ok: false, text: "Network error" });
+    } finally {
+      setActionLoading(null);
+    }
+  }
 
   return (
     <motion.div
@@ -178,12 +223,17 @@ function UserDetail({ user, onClose }: { user: UserRow; onClose: () => void }) {
       {/* Avatar + name */}
       <div className="flex items-center gap-3">
         <div className="w-12 h-12 rounded-xl flex items-center justify-center text-lg font-bold text-white flex-shrink-0"
-          style={{ background: "linear-gradient(135deg,#7c3aed,#4f46e5)" }}>
+          style={{ background: `linear-gradient(135deg,${isBanned ? "#7f1d1d,#991b1b" : "#7c3aed,#4f46e5"})` }}>
           {initials}
         </div>
         <div>
           <p className="font-semibold text-white text-sm">{user.displayName ?? "No display name"}</p>
           <p className="text-white/40 text-[11px]">{user.identifier ?? "No identifier"}</p>
+          {banChecked && isBanned && (
+            <span className="inline-flex items-center gap-1 text-[9px] text-red-400 bg-red-500/10 border border-red-500/20 rounded px-1.5 py-0.5 mt-1">
+              <Ban className="w-2.5 h-2.5" /> BANNED
+            </span>
+          )}
         </div>
       </div>
 
@@ -223,6 +273,119 @@ function UserDetail({ user, onClose }: { user: UserRow; onClose: () => void }) {
         ) : (
           <p className="text-white/25 text-[11px]">No subscription — Free user</p>
         )}
+      </div>
+
+      {/* ── Admin Actions ── */}
+      <div className="space-y-2">
+        <p className="text-[10px] font-bold text-white/25 uppercase tracking-widest">Admin Actions</p>
+
+        {/* VIP Grant */}
+        <button
+          onClick={() => setShowVipForm(v => !v)}
+          className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-yellow-500/10 border border-yellow-500/20 hover:bg-yellow-500/15 transition-colors"
+        >
+          <span className="flex items-center gap-2 text-yellow-300 text-xs font-medium">
+            <Star className="w-3.5 h-3.5" />
+            {isVip ? "Extend / Modify VIP" : "Grant VIP Access"}
+          </span>
+          <ChevronDown className={cn("w-3.5 h-3.5 text-yellow-400/60 transition-transform", showVipForm && "rotate-180")} />
+        </button>
+
+        <AnimatePresence>
+          {showVipForm && (
+            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+              <div className="bg-yellow-500/5 border border-yellow-500/15 rounded-xl p-3 space-y-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-white/40 whitespace-nowrap">Days:</span>
+                  {[30, 90, 365].map(d => (
+                    <button key={d} onClick={() => setVipDays(d)}
+                      className={cn("px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition-all",
+                        vipDays === d ? "bg-yellow-500/25 border-yellow-500/40 text-yellow-300" : "bg-white/5 border-white/10 text-white/40")}>
+                      {d}d
+                    </button>
+                  ))}
+                </div>
+                <button
+                  disabled={actionLoading === `/admin/users/${user.id}/vip`}
+                  onClick={() => { void doAction("POST", `/admin/users/${user.id}/vip`, { planId: vipDays >= 365 ? "annual" : vipDays >= 90 ? "quarterly" : "monthly", days: vipDays }); setShowVipForm(false); }}
+                  className="w-full py-2 rounded-lg bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-300 text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-40 transition-all"
+                >
+                  {actionLoading === `/admin/users/${user.id}/vip` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Crown className="w-3.5 h-3.5" />}
+                  Grant {vipDays} Days VIP
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Revoke VIP */}
+        {isVip && (
+          <button
+            disabled={actionLoading === `/admin/users/${user.id}/vip-revoke`}
+            onClick={() => { void doAction("DELETE", `/admin/users/${user.id}/vip`); }}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-white/5 border border-white/10 hover:bg-red-500/10 hover:border-red-500/20 text-white/40 hover:text-red-300 text-xs font-medium transition-all disabled:opacity-40"
+          >
+            {actionLoading === `/admin/users/${user.id}/vip-revoke` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <StarOff className="w-3.5 h-3.5" />}
+            Revoke VIP
+          </button>
+        )}
+
+        {/* Ban / Unban */}
+        {banChecked && !isBanned && (
+          <>
+            <button
+              onClick={() => setShowBanForm(v => !v)}
+              className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-red-500/8 border border-red-500/15 hover:bg-red-500/15 transition-colors"
+            >
+              <span className="flex items-center gap-2 text-red-400 text-xs font-medium">
+                <Ban className="w-3.5 h-3.5" /> Ban User
+              </span>
+              <ChevronDown className={cn("w-3.5 h-3.5 text-red-400/60 transition-transform", showBanForm && "rotate-180")} />
+            </button>
+            <AnimatePresence>
+              {showBanForm && (
+                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                  <div className="bg-red-500/5 border border-red-500/15 rounded-xl p-3 space-y-2">
+                    <input
+                      value={banReason} onChange={e => setBanReason(e.target.value)}
+                      placeholder="Reason for ban…"
+                      className="w-full text-xs bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white/70 placeholder:text-white/25 focus:outline-none focus:border-red-500/30"
+                    />
+                    <button
+                      disabled={actionLoading === `/admin/users/${user.id}/ban`}
+                      onClick={() => { void doAction("POST", `/admin/users/${user.id}/ban`, { reason: banReason, isPermanent: false }); setShowBanForm(false); }}
+                      className="w-full py-2 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-40 transition-all"
+                    >
+                      {actionLoading === `/admin/users/${user.id}/ban` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Ban className="w-3.5 h-3.5" />}
+                      Confirm Ban
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </>
+        )}
+
+        {banChecked && isBanned && (
+          <button
+            disabled={actionLoading === `/admin/users/${user.id}/unban`}
+            onClick={() => void doAction("DELETE", `/admin/users/${user.id}/ban`)}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 hover:bg-emerald-500/15 text-emerald-400 text-xs font-medium transition-all disabled:opacity-40"
+          >
+            {actionLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5" />}
+            Unban User
+          </button>
+        )}
+
+        {/* Action result */}
+        <AnimatePresence>
+          {actionMsg && (
+            <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+              className={cn("text-[11px] text-center font-medium", actionMsg.ok ? "text-emerald-400" : "text-red-400")}>
+              {actionMsg.text}
+            </motion.p>
+          )}
+        </AnimatePresence>
       </div>
     </motion.div>
   );
@@ -410,7 +573,12 @@ function UsersDashboard({ secret }: { secret: string }) {
           {/* Detail panel */}
           {selected && (
             <div className="lg:w-72 flex-shrink-0">
-              <UserDetail user={selected} onClose={() => setSelected(null)} />
+              <UserDetail
+                user={selected}
+                secret={secret}
+                onClose={() => setSelected(null)}
+                onRefresh={loadUsers}
+              />
             </div>
           )}
         </div>

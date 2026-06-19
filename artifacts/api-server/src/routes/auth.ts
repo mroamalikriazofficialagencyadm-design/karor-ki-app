@@ -19,6 +19,7 @@ import {
   verifyFirebaseToken,
   verifyOtpToken,
 } from "../lib/auth-verify.js";
+import { fireNotification } from "../lib/notify.js";
 
 const router: IRouter = Router();
 
@@ -69,7 +70,7 @@ router.post("/auth/mark-verified", async (req, res) => {
   // ── Persist — use server-extracted UID, never the client's ───────────────
   const finalIdentifier = identifier ?? identity.email ?? identity.phone ?? null;
 
-  await pool.query(
+  const { rowCount } = await pool.query(
     `INSERT INTO public.profiles (id, provider, identifier, is_verified, verified_at, updated_at)
      VALUES ($1, $2, $3, TRUE, NOW(), NOW())
      ON CONFLICT (id) DO UPDATE
@@ -77,9 +78,20 @@ router.post("/auth/mark-verified", async (req, res) => {
            verified_at = COALESCE(profiles.verified_at, NOW()),
            provider    = EXCLUDED.provider,
            identifier  = COALESCE(EXCLUDED.identifier, profiles.identifier),
-           updated_at  = NOW()`,
+           updated_at  = NOW()
+     RETURNING (xmax = 0) AS is_new`,
     [identity.uid, provider, finalIdentifier],
   );
+
+  // Fire a notification only for truly new signups (xmax=0 means INSERT, not UPDATE)
+  if ((rowCount ?? 0) > 0) {
+    void fireNotification(
+      "new_user",
+      "🙋 New User Joined",
+      `${finalIdentifier ?? identity.uid.slice(0, 12)} signed up via ${provider}`,
+      { uid: identity.uid, provider, identifier: finalIdentifier },
+    );
+  }
 
   res.json({ ok: true, uid: identity.uid, is_verified: true });
 });

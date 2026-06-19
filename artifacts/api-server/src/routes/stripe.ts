@@ -25,6 +25,7 @@ import {
 } from "@workspace/db/schema";
 import { eq, and }  from "drizzle-orm";
 import { logger }   from "../lib/logger.js";
+import { fireNotification } from "../lib/notify.js";
 
 const router: IRouter = Router();
 
@@ -311,6 +312,12 @@ export async function handlePaymentSuccess(opts: {
 
   await creditWallet({ userId, planId, priceUsd, reference: sessionId, label: label ?? "Initial payment" });
   logger.info({ userId, planId, amount: priceUsd, sessionId }, "Subscription granted + wallet credited");
+  void fireNotification(
+    "payment",
+    `💰 Payment Received — $${priceUsd.toFixed(2)}`,
+    `${planId} plan purchased by user ${userId.slice(0, 12)}… • Session: ${sessionId.slice(0, 20)}…`,
+    { userId, planId, priceUsd, sessionId },
+  );
 }
 
 /** Extend subscription by one billing cycle on auto-renewal */

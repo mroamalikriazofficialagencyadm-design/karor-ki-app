@@ -17,6 +17,8 @@ import {
   TrendingUp, Crown, ArrowRight, CheckCircle2, AlertTriangle,
   XCircle, Info, Zap, Database, BarChart3, ChevronRight,
   Eye, EyeOff, LogOut, CreditCard, ExternalLink, BadgeCheck, Clock,
+  Bell, BellRing, Save, Link2, Youtube, Instagram, Facebook, Twitter,
+  MessageCircle, Mail, Globe, X, Hash,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -200,113 +202,6 @@ const SECTIONS = [
   { href: "/vip",           label: "VIP Plans",    sub: "Subscription packages",     Icon: Crown,          accent: "#f59e0b", bg: "from-amber-500/15 to-yellow-700/10",  border: "border-amber-500/25" },
 ] as const;
 
-// ── Command Terminal ───────────────────────────────────────────────────────────
-
-function CommandTerminal({ secret }: { secret: string }) {
-  const [input, setInput]     = useState("");
-  const [history, setHistory] = useState<Array<{ cmd: string; result: CommandResult; ts: Date }>>([]);
-  const [loading, setLoading] = useState(false);
-  const bottomRef             = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [history]);
-
-  async function sendCommand(e: React.FormEvent) {
-    e.preventDefault();
-    const cmd = input.trim();
-    if (!cmd || loading) return;
-    setInput("");
-    setLoading(true);
-    try {
-      const res  = await adminFetch("/admin/command", secret, {
-        method: "POST",
-        body:   JSON.stringify({ command: cmd }),
-      });
-      const data: CommandResult = await res.json();
-      setHistory(h => [...h, { cmd, result: data, ts: new Date() }]);
-    } catch {
-      setHistory(h => [...h, { cmd, result: { status: "error", message: "Network error — could not reach server." }, ts: new Date() }]);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  const statusIcon = (s: CommandResult["status"]) => {
-    if (s === "success") return <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0 mt-0.5" />;
-    if (s === "action")  return <Zap          className="w-3.5 h-3.5 text-yellow-400  flex-shrink-0 mt-0.5" />;
-    if (s === "error")   return <XCircle      className="w-3.5 h-3.5 text-red-400     flex-shrink-0 mt-0.5" />;
-    return                      <Info         className="w-3.5 h-3.5 text-blue-400    flex-shrink-0 mt-0.5" />;
-  };
-
-  return (
-    <div className="rounded-2xl border border-white/10 bg-black/30 overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center gap-2 px-4 py-3 border-b border-white/8 bg-white/3">
-        <Terminal className="w-4 h-4 text-emerald-400" />
-        <span className="text-sm font-semibold text-white/80">AI Command Terminal</span>
-        <span className="ml-auto text-[10px] text-white/25">Type a command and press Enter</span>
-      </div>
-
-      {/* History */}
-      <div className="h-64 overflow-y-auto p-4 space-y-4 font-mono text-xs">
-        {history.length === 0 && (
-          <p className="text-white/20 text-center py-8">
-            Type <span className="text-emerald-400">help</span> to see available commands
-          </p>
-        )}
-        {history.map((h, i) => (
-          <div key={i} className="space-y-1.5">
-            <div className="flex items-center gap-2 text-white/40">
-              <span className="text-emerald-500">▶</span>
-              <span className="text-white/70">{h.cmd}</span>
-              <span className="ml-auto text-[9px]">{h.ts.toLocaleTimeString()}</span>
-            </div>
-            <div className="flex items-start gap-2 pl-4">
-              {statusIcon(h.result.status)}
-              <div className="flex-1">
-                <pre className="text-white/60 whitespace-pre-wrap leading-relaxed text-[11px]">
-                  {h.result.message}
-                </pre>
-                {h.result.link && (
-                  <Link href={h.result.link}>
-                    <span className="inline-flex items-center gap-1 text-blue-400 hover:text-blue-300 mt-1 text-[10px] underline">
-                      → Open {h.result.link} <ArrowRight className="w-2.5 h-2.5" />
-                    </span>
-                  </Link>
-                )}
-              </div>
-            </div>
-          </div>
-        ))}
-        <div ref={bottomRef} />
-      </div>
-
-      {/* Input */}
-      <form onSubmit={sendCommand} className="flex items-center gap-3 px-4 py-3 border-t border-white/8">
-        <span className="text-emerald-500 font-mono text-sm flex-shrink-0">$</span>
-        <input
-          type="text"
-          value={input}
-          onChange={e => setInput(e.target.value)}
-          placeholder='e.g. "show stats" or "bot status"'
-          className="flex-1 bg-transparent text-sm text-white placeholder:text-white/20 focus:outline-none font-mono"
-          disabled={loading}
-        />
-        <button
-          type="submit"
-          disabled={loading || !input.trim()}
-          className="flex-shrink-0 w-8 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 flex items-center justify-center transition-all"
-        >
-          {loading
-            ? <Loader2 className="w-3.5 h-3.5 text-white animate-spin" />
-            : <SendHorizonal className="w-3.5 h-3.5 text-white" />
-          }
-        </button>
-      </form>
-    </div>
-  );
-}
 
 // ── Stripe Transactions Panel ──────────────────────────────────────────────────
 
@@ -585,6 +480,419 @@ const ACTIVITY_COLORS: Record<string, string> = {
   setting_changed:        "text-purple-400",
 };
 
+// ── Notification Bell ──────────────────────────────────────────────────────────
+
+interface AdminNotif {
+  id:        number;
+  type:      string;
+  title:     string;
+  body:      string | null;
+  isRead:    boolean;
+  createdAt: string;
+}
+
+function NotificationBell({ secret }: { secret: string }) {
+  const [open,         setOpen]   = useState(false);
+  const [notifs,       setNotifs] = useState<AdminNotif[]>([]);
+  const [unread,       setUnread] = useState(0);
+  const [loading,      setLoading] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const res = await adminFetch("/admin/notifications", secret);
+      if (res.ok) {
+        const d = await res.json() as { notifications: AdminNotif[]; unreadCount: number };
+        setNotifs(d.notifications);
+        setUnread(d.unreadCount);
+      }
+    } finally { setLoading(false); }
+  }
+
+  async function markAllRead() {
+    await adminFetch("/admin/notifications/read-all", secret, { method: "POST" });
+    setUnread(0);
+    setNotifs(n => n.map(x => ({ ...x, isRead: true })));
+  }
+
+  useEffect(() => { void load(); }, [secret]);
+
+  // Poll every 30 s for new notifications
+  useEffect(() => {
+    const t = setInterval(() => { void load(); }, 30000);
+    return () => clearInterval(t);
+  }, [secret]);
+
+  // Close on outside click
+  useEffect(() => {
+    function handler(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
+
+  const NOTIF_COLOR: Record<string, string> = {
+    new_user: "text-blue-400",
+    payment:  "text-emerald-400",
+    ban:      "text-red-400",
+    system:   "text-purple-400",
+  };
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        onClick={() => { setOpen(v => !v); if (!open) void load(); }}
+        className="relative flex items-center justify-center w-8 h-8 rounded-lg hover:bg-white/8 transition-colors"
+      >
+        {unread > 0
+          ? <BellRing className="w-4 h-4 text-yellow-400" />
+          : <Bell className="w-4 h-4 text-white/40" />
+        }
+        {unread > 0 && (
+          <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-500 text-[9px] text-white font-bold flex items-center justify-center">
+            {unread > 9 ? "9+" : unread}
+          </span>
+        )}
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.95, y: -4 }}
+            transition={{ duration: 0.15 }}
+            className="absolute right-0 top-10 w-80 max-h-96 overflow-hidden rounded-2xl border border-white/12 bg-zinc-900/95 backdrop-blur-xl shadow-2xl z-50 flex flex-col"
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-white/8 flex-shrink-0">
+              <p className="text-xs font-bold text-white">Notifications</p>
+              <div className="flex items-center gap-2">
+                {unread > 0 && (
+                  <button onClick={markAllRead} className="text-[10px] text-blue-400 hover:text-blue-300">
+                    Mark all read
+                  </button>
+                )}
+                {loading && <Loader2 className="w-3 h-3 animate-spin text-white/30" />}
+              </div>
+            </div>
+            <div className="overflow-y-auto flex-1">
+              {notifs.length === 0 ? (
+                <p className="text-center text-white/25 text-xs py-8">No notifications yet</p>
+              ) : (
+                notifs.map(n => (
+                  <div key={n.id} className={cn(
+                    "px-4 py-3 border-b border-white/5 last:border-0",
+                    !n.isRead && "bg-white/3",
+                  )}>
+                    <div className="flex items-start gap-2">
+                      {!n.isRead && <div className="w-1.5 h-1.5 rounded-full bg-blue-400 flex-shrink-0 mt-1.5" />}
+                      <div className="flex-1 min-w-0">
+                        <p className={cn("text-xs font-medium truncate", NOTIF_COLOR[n.type] ?? "text-white/70")}>
+                          {n.title}
+                        </p>
+                        {n.body && <p className="text-[10px] text-white/40 mt-0.5 line-clamp-2">{n.body}</p>}
+                        <p className="text-[9px] text-white/20 mt-1">{timeAgo(n.createdAt)}</p>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ── Social Links Editor ────────────────────────────────────────────────────────
+
+const SOCIAL_FIELDS = [
+  { key: "social_youtube",   label: "YouTube",   icon: Youtube,        placeholder: "https://youtube.com/@channel",  color: "text-red-400" },
+  { key: "social_instagram", label: "Instagram", icon: Instagram,      placeholder: "https://instagram.com/handle", color: "text-pink-400" },
+  { key: "social_facebook",  label: "Facebook",  icon: Facebook,       placeholder: "https://facebook.com/page",    color: "text-blue-400" },
+  { key: "social_twitter",   label: "Twitter/X", icon: Twitter,        placeholder: "https://x.com/handle",         color: "text-sky-400" },
+  { key: "social_tiktok",    label: "TikTok",    icon: Hash,           placeholder: "https://tiktok.com/@handle",   color: "text-purple-400" },
+  { key: "social_whatsapp",  label: "WhatsApp",  icon: MessageCircle,  placeholder: "https://wa.me/923001234567",   color: "text-emerald-400" },
+  { key: "contact_email",    label: "Contact Email", icon: Mail,       placeholder: "support@yourapp.com",           color: "text-yellow-400" },
+  { key: "platform_tagline", label: "App Tagline",   icon: Globe,      placeholder: "Global Safe Streaming…",        color: "text-white/60" },
+] as const;
+
+function SocialLinksEditor({ secret }: { secret: string }) {
+  const [open,    setOpen]    = useState(false);
+  const [values,  setValues]  = useState<Record<string, string>>({});
+  const [loading, setLoading] = useState(false);
+  const [saving,  setSaving]  = useState(false);
+  const [saved,   setSaved]   = useState(false);
+  const [error,   setError]   = useState("");
+
+  async function load() {
+    setLoading(true);
+    try {
+      const res = await adminFetch("/admin/settings", secret);
+      if (res.ok) {
+        const d = await res.json() as { settings: Record<string, string> };
+        setValues(d.settings);
+      }
+    } finally { setLoading(false); }
+  }
+
+  async function save() {
+    setSaving(true); setError(""); setSaved(false);
+    try {
+      const res = await adminFetch("/admin/settings", secret, {
+        method: "PUT",
+        body: JSON.stringify(values),
+      });
+      if (res.ok) { setSaved(true); setTimeout(() => setSaved(false), 3000); }
+      else { const d = await res.json() as { error?: string }; setError(d.error ?? "Failed to save"); }
+    } catch { setError("Network error"); }
+    finally { setSaving(false); }
+  }
+
+  function handleToggle() {
+    if (!open && Object.keys(values).length === 0) void load();
+    setOpen(v => !v);
+  }
+
+  return (
+    <div className="rounded-2xl border border-blue-500/20 bg-gradient-to-br from-blue-500/8 to-indigo-700/5 overflow-hidden">
+      <button
+        onClick={handleToggle}
+        className="w-full flex items-center gap-3 px-5 py-4 hover:bg-white/3 transition-colors"
+      >
+        <div className="w-8 h-8 rounded-xl bg-blue-500/15 border border-blue-500/25 flex items-center justify-center flex-shrink-0">
+          <Link2 className="w-4 h-4 text-blue-400" />
+        </div>
+        <div className="text-left flex-1">
+          <p className="text-sm font-semibold text-white/90">Social Links & Settings</p>
+          <p className="text-[10px] text-white/35">Edit your social media links and platform tagline</p>
+        </div>
+        <ChevronRight className={cn("w-4 h-4 text-white/30 transition-transform", open && "rotate-90")} />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="px-5 pb-5 border-t border-white/8 space-y-3 pt-4">
+              {loading ? (
+                <div className="flex items-center justify-center py-6">
+                  <Loader2 className="w-5 h-5 animate-spin text-white/30" />
+                </div>
+              ) : (
+                <>
+                  {SOCIAL_FIELDS.map(f => {
+                    const Icon = f.icon;
+                    return (
+                      <div key={f.key} className="flex items-center gap-3">
+                        <Icon className={cn("w-4 h-4 flex-shrink-0", f.color)} />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-[10px] text-white/30 mb-1 font-medium">{f.label}</p>
+                          <input
+                            type="text"
+                            value={values[f.key] ?? ""}
+                            onChange={e => setValues(v => ({ ...v, [f.key]: e.target.value }))}
+                            placeholder={f.placeholder}
+                            className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white/80 placeholder:text-white/20 focus:outline-none focus:border-blue-500/40 transition-colors"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {error && (
+                    <p className="text-red-400 text-xs flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5" /> {error}
+                    </p>
+                  )}
+
+                  <button
+                    onClick={save}
+                    disabled={saving}
+                    className={cn(
+                      "w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all",
+                      saved
+                        ? "bg-emerald-500/20 border border-emerald-500/30 text-emerald-300"
+                        : "bg-blue-500/20 border border-blue-500/30 text-blue-300 hover:bg-blue-500/30",
+                      saving && "opacity-60",
+                    )}
+                  >
+                    {saving ? <Loader2 className="w-4 h-4 animate-spin" />
+                      : saved ? <CheckCircle2 className="w-4 h-4" />
+                      : <Save className="w-4 h-4" />
+                    }
+                    {saving ? "Saving…" : saved ? "Saved!" : "Save Changes"}
+                  </button>
+                </>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ── Admin Command Terminal ─────────────────────────────────────────────────────
+
+interface CmdResult {
+  status:  "success" | "info" | "action" | "error";
+  message: string;
+  link?:   string;
+}
+
+interface HistoryEntry {
+  cmd:    string;
+  result: CmdResult;
+  time:   string;
+}
+
+const QUICK_CMDS = [
+  "show stats", "show wallet", "show users", "bot status",
+  "server health", "show transactions", "vip plans", "help",
+];
+
+function CommandTerminal({ secret }: { secret: string }) {
+  const [open,    setOpen]    = useState(false);
+  const [input,   setInput]   = useState("");
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [history]);
+
+  async function run(cmd?: string) {
+    const command = (cmd ?? input).trim();
+    if (!command) return;
+    setInput("");
+    setLoading(true);
+    try {
+      const res = await adminFetch("/admin/command", secret, {
+        method: "POST",
+        body: JSON.stringify({ command }),
+      });
+      const d = await res.json() as CmdResult;
+      setHistory(h => [...h, { cmd: command, result: d, time: new Date().toLocaleTimeString() }]);
+    } catch {
+      setHistory(h => [...h, { cmd: command, result: { status: "error", message: "Network error — could not reach server." }, time: new Date().toLocaleTimeString() }]);
+    } finally { setLoading(false); }
+  }
+
+  const STATUS_COLOR: Record<string, string> = {
+    success: "text-emerald-400",
+    info:    "text-blue-400",
+    action:  "text-yellow-400",
+    error:   "text-red-400",
+  };
+
+  return (
+    <div className="rounded-2xl border border-purple-500/20 bg-gradient-to-br from-purple-500/8 to-violet-700/5 overflow-hidden">
+      <button
+        onClick={() => setOpen(v => !v)}
+        className="w-full flex items-center gap-3 px-5 py-4 hover:bg-white/3 transition-colors"
+      >
+        <div className="w-8 h-8 rounded-xl bg-purple-500/15 border border-purple-500/25 flex items-center justify-center flex-shrink-0">
+          <Terminal className="w-4 h-4 text-purple-400" />
+        </div>
+        <div className="text-left flex-1">
+          <p className="text-sm font-semibold text-white/90">Admin Command Terminal</p>
+          <p className="text-[10px] text-white/35">Run admin commands · manage users, wallet, bots, and more</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {history.length > 0 && <span className="text-[10px] text-purple-400 font-semibold">{history.length} cmd{history.length !== 1 ? "s" : ""}</span>}
+          <ChevronRight className={cn("w-4 h-4 text-white/30 transition-transform", open && "rotate-90")} />
+        </div>
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="border-t border-white/8">
+              {/* Quick commands */}
+              <div className="px-4 pt-3 pb-2 flex flex-wrap gap-1.5">
+                {QUICK_CMDS.map(q => (
+                  <button key={q} onClick={() => run(q)}
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-purple-500/15 hover:border-purple-500/25 border border-white/8 text-[10px] text-white/45 hover:text-purple-300 transition-all font-mono">
+                    {q}
+                  </button>
+                ))}
+              </div>
+
+              {/* History */}
+              {history.length > 0 && (
+                <div className="mx-4 mb-3 rounded-xl bg-black/40 border border-white/8 max-h-64 overflow-y-auto font-mono text-xs">
+                  {history.map((h, i) => (
+                    <div key={i} className="border-b border-white/5 last:border-0 px-3 py-2.5">
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <span className="text-purple-400">$</span>
+                        <span className="text-white/70">{h.cmd}</span>
+                        <span className="ml-auto text-white/20 text-[9px]">{h.time}</span>
+                      </div>
+                      <div className={cn("whitespace-pre-wrap leading-relaxed text-[11px]", STATUS_COLOR[h.result.status] ?? "text-white/60")}>
+                        {h.result.message.replace(/\*\*(.*?)\*\*/g, "$1")}
+                      </div>
+                      {h.result.link && (
+                        <Link href={h.result.link}>
+                          <span className="inline-flex items-center gap-1 mt-1.5 text-[10px] text-blue-400 hover:text-blue-300">
+                            → Go to {h.result.link} <ExternalLink className="w-2.5 h-2.5" />
+                          </span>
+                        </Link>
+                      )}
+                    </div>
+                  ))}
+                  <div ref={bottomRef} />
+                </div>
+              )}
+
+              {/* Input */}
+              <div className="px-4 pb-4 flex items-center gap-2">
+                <span className="text-purple-400 font-mono text-sm flex-shrink-0">$</span>
+                <input
+                  type="text"
+                  value={input}
+                  onChange={e => setInput(e.target.value)}
+                  onKeyDown={e => { if (e.key === "Enter" && !loading) void run(); }}
+                  placeholder="Type a command… (e.g. show stats, ban user, grant vip)"
+                  className="flex-1 bg-white/5 border border-white/10 rounded-xl px-3 py-2.5 text-xs text-white/80 placeholder:text-white/20 font-mono focus:outline-none focus:border-purple-500/40 transition-colors"
+                />
+                <button
+                  onClick={() => run()}
+                  disabled={loading || !input.trim()}
+                  className="flex-shrink-0 w-9 h-9 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/25 flex items-center justify-center disabled:opacity-40 transition-all"
+                >
+                  {loading ? <Loader2 className="w-4 h-4 animate-spin text-purple-400" /> : <SendHorizonal className="w-4 h-4 text-purple-400" />}
+                </button>
+              </div>
+
+              {/* Help text */}
+              <div className="mx-4 mb-4 flex items-start gap-2 text-[10px] text-white/25 bg-white/3 rounded-xl px-3 py-2 border border-white/6">
+                <Info className="w-3 h-3 flex-shrink-0 mt-0.5 text-purple-400/60" />
+                Commands: <span className="text-white/40 font-mono">show stats · show wallet · show users · bot status · server health · show transactions · help</span>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 // ── Main dashboard ─────────────────────────────────────────────────────────────
 
 function Dashboard({ secret, onLogout }: { secret: string; onLogout: () => void }) {
@@ -620,6 +928,7 @@ function Dashboard({ secret, onLogout }: { secret: string; onLogout: () => void 
           </span>
 
           <div className="ml-auto flex items-center gap-2">
+            <NotificationBell secret={secret} />
             <button
               onClick={loadStats}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/5 text-xs transition-all"
@@ -787,6 +1096,18 @@ function Dashboard({ secret, onLogout }: { secret: string; onLogout: () => void 
         <div>
           <p className="text-white/30 text-[10px] font-bold tracking-widest uppercase mb-3">💳 Stripe Integration</p>
           <StripeTransactionsPanel secret={secret} />
+        </div>
+
+        {/* ── Social Links & Settings ── */}
+        <div>
+          <p className="text-white/30 text-[10px] font-bold tracking-widest uppercase mb-3">🔗 Platform Settings</p>
+          <SocialLinksEditor secret={secret} />
+        </div>
+
+        {/* ── Command Terminal ── */}
+        <div>
+          <p className="text-white/30 text-[10px] font-bold tracking-widest uppercase mb-3">⌨️ Admin Terminal</p>
+          <CommandTerminal secret={secret} />
         </div>
 
         {/* ── Server info ── */}
