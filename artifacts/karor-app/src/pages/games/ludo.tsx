@@ -178,6 +178,9 @@ export function Ludo() {
   const [winner,   setWinner]   = useState<0|1|null>(null);
   const [rolling,  setRolling]  = useState(false);
   const [animDice, setAnimDice] = useState(0);
+  // Increments every time it becomes the AI's turn — even if phase stays 'ai'
+  // so the useEffect re-fires on AI's extra-roll after rolling a 6.
+  const [aiKey,    setAiKey]    = useState(0);
 
   function transition(cur: 0|1, toks: Token[], extra: boolean) {
     if (allDone(toks, cur)) {
@@ -189,11 +192,14 @@ export function Ludo() {
     if (extra) {
       setMsg(cur === 0 ? '🎲 Rolled 6 — roll again!' : '🤖 Computer rolls again…');
       setPhase(cur === 0 ? 'roll' : 'ai');
+      // Phase stays 'ai' on extra roll → must bump key so the effect re-fires
+      if (cur === 1) setAiKey(k => k + 1);
     } else {
       const np: 0|1 = cur === 0 ? 1 : 0;
       setPlayer(np);
       setPhase(np === 0 ? 'roll' : 'ai');
       setMsg(np === 0 ? '🎲 Your turn — roll the dice!' : '🤖 Computer is thinking…');
+      if (np === 1) setAiKey(k => k + 1);
     }
   }
 
@@ -278,9 +284,9 @@ export function Ludo() {
         next.some((nt, ni) => ni !== best && snap[ni]?.player === 0 && snap[ni].steps >= 0 && nt.steps === -1);
       setMsg(captured ? `🤖 Rolled ${val} — captured your token! 💀` : `🤖 Rolled ${val}`);
       setTimeout(() => transition(1, next, val === 6), 700);
-    }, 1000 + Math.random() * 500);
+    }, 800 + Math.random() * 400);
     return () => clearTimeout(t);
-  }, [phase, winner]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [phase, winner, aiKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Token positions map
   const byCell = new Map<string, Token[]>();
@@ -294,6 +300,7 @@ export function Ludo() {
   function reset() {
     setTokens(makeTokens()); setPlayer(0); setDice(0); setAnimDice(0);
     setPhase('roll'); setMovable([]); setWinner(null); setRolling(false);
+    setAiKey(0);
     setMsg('🎲 Your turn — roll the dice!');
   }
 
