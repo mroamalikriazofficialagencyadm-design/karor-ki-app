@@ -16,6 +16,7 @@ import { db } from "@workspace/db";
 import { bannedUsers, moderationEvents, ugcVideos } from "@workspace/db";
 import { eq, lt, and, desc } from "drizzle-orm";
 import { logger } from "./logger.js";
+import { resilientInterval } from "./bot-watchdog.js";
 
 // ── Extended keyword blacklist ────────────────────────────────────────────────
 const NSFW_KEYWORDS = new Set([
@@ -378,5 +379,5 @@ export function startPatrolBot(): void {
   logger.info("AI patrol bot started — scanning every 60 seconds");
   // Run immediately, then every 60 seconds
   runPatrolCycle();
-  setInterval(runPatrolCycle, 60_000);
+  resilientInterval("patrol-bot", runPatrolCycle, 60_000);
 }

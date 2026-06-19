@@ -16,6 +16,7 @@
 
 import { logger } from "./logger.js";
 import type { SportCategory } from "./sports-catalog.js";
+import { resilientInterval } from "./bot-watchdog.js";
 
 export type MatchStatus = "live" | "pre_match" | "upcoming" | "finished";
 
@@ -636,7 +637,7 @@ export function startDiscoveryBot(): void {
   refreshSchedule(); // immediate first build
 
   const INTERVAL_MS = 5 * 60_000; // refresh every 5 minutes
-  discoveryTimer = setInterval(refreshSchedule, INTERVAL_MS);
+  discoveryTimer = resilientInterval("sports-discovery", refreshSchedule, INTERVAL_MS);
 
   logger.info("SportsDiscovery: auto-discovery bot started (5 min refresh, 15-min pre-match detection)");
 }

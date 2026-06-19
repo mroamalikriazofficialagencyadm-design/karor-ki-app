@@ -208,6 +208,59 @@ export function alertRouteDown(routeName: string, httpCode: number | null): void
   });
 }
 
+export function alertServerCrash(errorMessage: string): void {
+  void fireAlert({
+    level:   "CRITICAL",
+    key:     "server:crash",
+    title:   `${APP_NAME} — CRASH DETECTED`,
+    message: "The server process hit a fatal uncaught exception and is restarting. Replit will automatically restart the process. You should see a follow-up \"Server started\" alert within 30 seconds.",
+    fields:  {
+      Error: errorMessage.slice(0, 200),
+      PID:   process.pid,
+      Time:  new Date().toISOString(),
+    },
+  });
+}
+
+export function alertBotStalled(botName: string, stallSec: number): void {
+  void fireAlert({
+    level:   "CRITICAL",
+    key:     `bot:stalled:${botName}`,
+    title:   `Bot stalled — ${botName}`,
+    message: `Bot "${botName}" has been running for ${stallSec}s without completing (likely a hung network call). The watchdog has force-reset it — the next scheduled tick will proceed normally. No manual action needed.`,
+    fields:  {
+      Bot:         botName,
+      "Stall (s)": stallSec,
+    },
+  });
+}
+
+export function alertBotError(botName: string, errorMessage: string): void {
+  void fireAlert({
+    level:   "WARNING",
+    key:     `bot:error:${botName}`,
+    title:   `Bot error — ${botName}`,
+    message: `Bot "${botName}" encountered an error on its last tick. The bot continues running and will retry automatically on the next scheduled interval.`,
+    fields:  {
+      Bot:   botName,
+      Error: errorMessage.slice(0, 200),
+    },
+  });
+}
+
+export function alertUnhandledRejection(reason: string): void {
+  void fireAlert({
+    level:   "WARNING",
+    key:     "process:unhandled-rejection",
+    title:   "Unhandled promise rejection",
+    message: "A promise rejection was not caught anywhere in the server. The server is still running. This usually indicates a bot or route handler missing a try/catch.",
+    fields:  {
+      Reason: reason.slice(0, 200),
+      Time:   new Date().toISOString(),
+    },
+  });
+}
+
 export function alertMemoryPressure(heapUsedMB: number, heapTotalMB: number): void {
   const pct = Math.round((heapUsedMB / heapTotalMB) * 100);
   void fireAlert({

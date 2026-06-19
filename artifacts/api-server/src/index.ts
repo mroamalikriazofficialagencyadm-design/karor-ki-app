@@ -3,6 +3,7 @@ import { logger } from "./lib/logger";
 import { pool } from "@workspace/db";
 import { createMalikWsServer } from "./lib/malik-ws.js";
 import { startYouTubeFetcher } from "./lib/youtube-fetcher.js";
+import { alertServerCrash, alertUnhandledRejection } from "./lib/alerting.js";
 
 const rawPort = process.env["PORT"];
 
@@ -71,12 +72,16 @@ function shutdown(signal: string): void {
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT",  () => shutdown("SIGINT"));
 
-// Catch unhandled promise rejections — log and keep server alive
+// Catch unhandled promise rejections — log, alert, and keep server alive
 process.on("unhandledRejection", (reason) => {
   logger.error({ reason }, "Unhandled promise rejection");
+  alertUnhandledRejection(String(reason));
 });
 
 process.on("uncaughtException", (err) => {
-  logger.error({ err }, "Uncaught exception — initiating shutdown");
-  shutdown("uncaughtException");
+  logger.fatal({ err }, "Uncaught exception — alerting then shutting down");
+  // Fire the crash alert, give the webhook fetch 2 s to send, then exit cleanly.
+  // Replit automatically restarts the process after exit.
+  alertServerCrash(err.message);
+  setTimeout(() => shutdown("uncaughtException"), 2_000);
 });

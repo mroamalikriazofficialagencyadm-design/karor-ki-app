@@ -14,6 +14,8 @@
  * The scheduler also exposes a getStatus() call used by the admin API.
  */
 import { logger } from "./logger.js";
+import { registerManagedBot, startBotWatchdog } from "./bot-watchdog.js";
+import { alertBotError } from "./alerting.js";
 import { db } from "@workspace/db";
 import { mediaLibrary } from "@workspace/db";
 import { lt } from "drizzle-orm";
@@ -90,12 +92,15 @@ function scheduleBot(key: string): void {
   const run = RUNNERS[key]!;
 
   const tick = async () => {
-    if (bot.isRunning) return; // prevent overlap
+    if (bot.isRunning) return; // prevent overlap (watchdog force-resets this if hung)
     bot.isRunning = true;
     bot.lastRunAt = new Date();
     bot.nextRunAt = new Date(Date.now() + bot.intervalMs);
     try {
       await run();
+    } catch (err) {
+      logger.error({ err, bot: key }, `BotScheduler: "${key}" tick error — will retry`);
+      alertBotError(key, err instanceof Error ? err.message : String(err));
     } finally {
       bot.isRunning = false;
     }
@@ -125,10 +130,14 @@ export function startBotScheduler(): void {
     }
   });
 
-  // Schedule periodic runs
+  // Schedule periodic runs and register each bot with the hung-bot watchdog
   for (const key of Object.keys(BOTS)) {
     scheduleBot(key);
+    registerManagedBot(key, BOTS[key]!);
   }
+
+  // Start the hung-bot watchdog (checks every 60 s for stuck isRunning flags)
+  startBotWatchdog();
 }
 
 export function stopBotScheduler(): void {

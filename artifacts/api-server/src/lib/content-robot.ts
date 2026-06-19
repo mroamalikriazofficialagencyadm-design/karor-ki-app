@@ -27,6 +27,7 @@ import { eq, sql } from "drizzle-orm";
 import { logger } from "./logger.js";
 import { fetchAllChannels, fetchArchiveMovies } from "./content-fetcher.js";
 import { runValidationPass, getValidatorStatus, getValidationLog } from "./link-validator.js";
+import { resilientInterval } from "./bot-watchdog.js";
 
 // ── Robot state ───────────────────────────────────────────────────────────────
 
@@ -198,10 +199,10 @@ export function startContentRobot(): void {
     setTimeout(() => runValidationPass(), 2 * 60_000);
   }, 15_000);
 
-  // Scheduled refresh loops
-  setInterval(refreshChannels,   6  * 60 * 60_000);  // every 6 hours
-  setInterval(refreshMovies,     12 * 60 * 60_000);  // every 12 hours
-  setInterval(runValidationPass, 15 * 60_000);        // every 15 minutes (was 30)
+  // Scheduled refresh loops — all wrapped in resilientInterval for error isolation
+  resilientInterval("content-channels",  refreshChannels,   6  * 60 * 60_000);
+  resilientInterval("content-movies",    refreshMovies,     12 * 60 * 60_000);
+  resilientInterval("content-validator", runValidationPass, 15 * 60_000);
 }
 
 // ── Status export for API ─────────────────────────────────────────────────────

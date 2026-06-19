@@ -21,6 +21,7 @@
 import { logger } from "./logger.js";
 import { getSchedule } from "./sports-discovery.js";
 import type { SportCategory } from "./sports-catalog.js";
+import { resilientInterval } from "./bot-watchdog.js";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -223,7 +224,7 @@ export function startSportsScanner(): void {
       runBotScan(bot);
 
       // Then repeat every 30 s
-      const t = setInterval(() => runBotScan(bot), SCAN_INTERVAL_MS);
+      const t = resilientInterval(bot.name, () => runBotScan(bot), SCAN_INTERVAL_MS);
       botTimers.set(bot.name, t);
 
       logger.info(
