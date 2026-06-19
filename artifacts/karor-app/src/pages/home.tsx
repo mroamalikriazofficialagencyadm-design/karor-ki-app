@@ -256,6 +256,26 @@ function CatalogCard({
           </div>
         )}
 
+        {/* ── Anti-branding: masks YouTube logo/watermarks baked into
+            thumbnail images — gradient covers bottom-right corner and
+            the full bottom strip where the YouTube logo typically sits */}
+        <div
+          aria-hidden="true"
+          className="absolute bottom-0 right-0 pointer-events-none"
+          style={{
+            width: "30%", height: "22%",
+            background: "linear-gradient(135deg, transparent 30%, #000 80%)",
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute bottom-0 left-0 right-0 pointer-events-none"
+          style={{
+            height: "18%",
+            background: "linear-gradient(to top, rgba(0,0,0,0.92) 40%, transparent 100%)",
+          }}
+        />
+
         {/* ── Play hover ── */}
         <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
           <div className="w-11 h-11 rounded-full bg-primary/95 flex items-center justify-center shadow-[0_0_20px_rgba(255,193,7,0.7)]">

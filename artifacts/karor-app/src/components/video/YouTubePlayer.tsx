@@ -501,6 +501,59 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
           </div>
         )}
 
+        {/* ─── z-5: YouTube anti-branding masks ────────────────────────────
+            Cross-origin iframes block CSS injection, so we layer opaque
+            divs above the iframe (z-5) but below our controls (z-20) to
+            physically occlude every YouTube branding zone:
+              • Bottom edge  — YouTube control bar + progress line + logo
+              • Bottom-right — YouTube logo watermark (solid black anchor)
+              • Top edge     — channel title, CC/settings icons (when paused)
+            All are pointer-events:none so they never block our overlay. */}
+        {adDone && (
+          <>
+            {/* Bottom edge: masks bottom control bar and progress line */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute", bottom: 0, left: 0, right: 0,
+                height: "14%",
+                background: "linear-gradient(to top, #000 55%, rgba(0,0,0,0) 100%)",
+                zIndex: 5, pointerEvents: "none",
+              }}
+            />
+            {/* Bottom-right: solid anchor over the YouTube logo watermark */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute", bottom: 0, right: 0,
+                width: "30%", height: "18%",
+                background: "#000",
+                zIndex: 5, pointerEvents: "none",
+              }}
+            />
+            {/* Bottom-left: "More videos" strip that appears when paused */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute", bottom: 0, left: 0,
+                width: "35%", height: "14%",
+                background: "#000",
+                zIndex: 5, pointerEvents: "none",
+              }}
+            />
+            {/* Top edge: channel title, thumbnail, settings/CC icons */}
+            <div
+              aria-hidden="true"
+              style={{
+                position: "absolute", top: 0, left: 0, right: 0,
+                height: "16%",
+                background: "linear-gradient(to bottom, rgba(0,0,0,0.96) 45%, rgba(0,0,0,0) 100%)",
+                zIndex: 5, pointerEvents: "none",
+              }}
+            />
+          </>
+        )}
+
         {/* ─── z-10: Click-guard ────────────────────────────────────────────
             Starts transparent so the first mobile tap reaches the iframe
             (required for autoplay policy). Re-enabled once PLAYING fires. */}

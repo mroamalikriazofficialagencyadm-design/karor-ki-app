@@ -115,6 +115,26 @@ export function VideoCard({ video, featured = false }: VideoCardProps) {
           </div>
         )}
 
+        {/* ── Anti-branding cover: masks any YouTube logo/watermark baked
+            into thumbnail images (hqdefault.jpg). Cannot be removed via
+            CSS since it's part of the image pixel data. */}
+        <div
+          aria-hidden="true"
+          className="absolute bottom-0 right-0 pointer-events-none"
+          style={{
+            width: "28%", height: "22%",
+            background: "linear-gradient(135deg, transparent 30%, #000 80%)",
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute bottom-0 left-0 right-0 pointer-events-none"
+          style={{
+            height: "18%",
+            background: "linear-gradient(to top, rgba(0,0,0,0.92) 40%, transparent 100%)",
+          }}
+        />
+
         {/* ── Play on hover ── */}
         <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200">
           <div className="w-12 h-12 rounded-full bg-primary/95 flex items-center justify-center text-black shadow-[0_0_24px_rgba(255,193,7,0.7)]">

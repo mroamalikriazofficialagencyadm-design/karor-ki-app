@@ -301,14 +301,21 @@ const ReelItem = forwardRef<HTMLDivElement, ReelItemProps>(
         >
           {isActive ? (
             /* Active reel: load the iframe with all YouTube UI hidden */
-            <iframe
-              key={`reel-${video.id}-active`}
-              src={iframeSrc}
-              className="w-full h-full border-0"
-              allow="autoplay; encrypted-media"
-              title={video.title}
-              data-testid={`reel-iframe-${video.id}`}
-            />
+            <>
+              <iframe
+                key={`reel-${video.id}-active`}
+                src={iframeSrc}
+                className="w-full h-full border-0"
+                allow="autoplay; encrypted-media"
+                title={video.title}
+                data-testid={`reel-iframe-${video.id}`}
+              />
+              {/* Anti-branding masks — cover bottom logo + top channel bar */}
+              <div aria-hidden="true" style={{ position:"absolute", bottom:0, left:0, right:0, height:"10%", background:"linear-gradient(to top,#000 55%,rgba(0,0,0,0) 100%)", pointerEvents:"none", zIndex:11 }} />
+              <div aria-hidden="true" style={{ position:"absolute", bottom:0, right:0, width:"30%", height:"14%", background:"#000", pointerEvents:"none", zIndex:11 }} />
+              <div aria-hidden="true" style={{ position:"absolute", bottom:0, left:0, width:"30%", height:"10%", background:"#000", pointerEvents:"none", zIndex:11 }} />
+              <div aria-hidden="true" style={{ position:"absolute", top:0, left:0, right:0, height:"12%", background:"linear-gradient(to bottom,rgba(0,0,0,0.96) 45%,rgba(0,0,0,0) 100%)", pointerEvents:"none", zIndex:11 }} />
+            </>
           ) : (
             /* Inactive reel: thumbnail only (no iframe = no background audio) */
             <div className="w-full h-full flex items-center justify-center">

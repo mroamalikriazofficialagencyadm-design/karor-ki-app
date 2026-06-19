@@ -98,7 +98,7 @@ function VideoModal({ item, onClose }: { item: CatalogItem; onClose: () => void 
           style={{ paddingTop: "56.25%" }}>
           {ytId ? (
             <iframe className="absolute inset-0 w-full h-full"
-              src={`https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0&modestbranding=1`}
+              src={`https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&controls=0&rel=0&modestbranding=1&showinfo=0&iv_load_policy=3&fs=0&playsinline=1`}
               allow="autoplay; fullscreen" allowFullScreen title={item.title} />
           ) : archId ? (
             <iframe className="absolute inset-0 w-full h-full"
@@ -109,6 +109,15 @@ function VideoModal({ item, onClose }: { item: CatalogItem; onClose: () => void 
             <video className="absolute inset-0 w-full h-full" controls autoPlay>
               <source src={item.videoUrl} />
             </video>
+          )}
+          {/* Anti-branding masks — cover YouTube logo + control bar in the iframe */}
+          {ytId && (
+            <>
+              <div aria-hidden="true" style={{ position:"absolute", bottom:0, left:0, right:0, height:"14%", background:"linear-gradient(to top,#000 55%,rgba(0,0,0,0) 100%)", pointerEvents:"none", zIndex:2 }} />
+              <div aria-hidden="true" style={{ position:"absolute", bottom:0, right:0, width:"30%", height:"18%", background:"#000", pointerEvents:"none", zIndex:2 }} />
+              <div aria-hidden="true" style={{ position:"absolute", bottom:0, left:0, width:"35%", height:"14%", background:"#000", pointerEvents:"none", zIndex:2 }} />
+              <div aria-hidden="true" style={{ position:"absolute", top:0, left:0, right:0, height:"16%", background:"linear-gradient(to bottom,rgba(0,0,0,0.96) 45%,rgba(0,0,0,0) 100%)", pointerEvents:"none", zIndex:2 }} />
+            </>
           )}
         </div>
         <div className="mt-3 flex items-start gap-3">
