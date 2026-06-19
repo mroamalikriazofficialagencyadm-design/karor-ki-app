@@ -135,7 +135,7 @@ export function Header() {
           </button>
 
           {/* ── VIP crown ── */}
-          <Link href="/rewards">
+          <Link href="/vip">
             <button
               className="relative flex items-center justify-center w-9 h-9 rounded-xl transition-all hover:scale-105 active:scale-95"
               style={{
@@ -150,15 +150,15 @@ export function Header() {
           </Link>
 
           {/* ── Rewards / Gift ── */}
-          <Link href="/rewards">
+          <Link href="/vip">
             <button
               className="relative flex items-center justify-center w-9 h-9 rounded-xl transition-all hover:scale-105 active:scale-95"
               style={{
                 background: "linear-gradient(135deg, #F59E0B 0%, #D97706 100%)",
                 boxShadow: "0 0 12px rgba(245,158,11,0.45)",
               }}
-              title="Rewards"
-              aria-label="Rewards"
+              title="VIP & Rewards"
+              aria-label="VIP & Rewards"
             >
               <Gift className="w-4 h-4 text-white" />
               {/* Notification dot */}
