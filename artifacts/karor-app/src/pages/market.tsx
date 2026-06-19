@@ -5,9 +5,8 @@
  * Each tab shows a rich feature card with highlights, then links into the
  * full dedicated page.
  */
-import { useState } from "react";
 import { Link } from "wouter";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import {
   ShoppingBag, TrendingUp, BookOpen,
   ChevronRight, Star, Shield, Zap,
@@ -507,77 +506,117 @@ function AIHubPanel() {
   );
 }
 
+// ── Quick-nav cards (only shown inside Market page) ───────────────────────────
+
+const MARKET_SECTIONS = [
+  {
+    id:       "reels",
+    label:    "Reels",
+    emoji:    "🎬",
+    href:     "/reels",
+    desc:     "Short videos",
+    accent:   "#ef4444",
+    bg:       "from-red-500/15 to-rose-600/10",
+    border:   "border-red-500/25",
+    text:     "text-red-300",
+  },
+  {
+    id:       "shopping",
+    label:    "Shopping",
+    emoji:    "🛍️",
+    href:     "/shopping",
+    desc:     "Deals & products",
+    accent:   "#f59e0b",
+    bg:       "from-yellow-500/15 to-amber-600/10",
+    border:   "border-yellow-500/25",
+    text:     "text-yellow-300",
+  },
+  {
+    id:       "trading",
+    label:    "Trading",
+    emoji:    "📈",
+    href:     "/trading",
+    desc:     "Crypto & finance",
+    accent:   "#10b981",
+    bg:       "from-emerald-500/15 to-green-600/10",
+    border:   "border-emerald-500/25",
+    text:     "text-emerald-300",
+  },
+  {
+    id:       "library",
+    label:    "Library",
+    emoji:    "📚",
+    href:     "/education",
+    desc:     "70,000+ books",
+    accent:   "#8b5cf6",
+    bg:       "from-purple-500/15 to-violet-600/10",
+    border:   "border-purple-500/25",
+    text:     "text-purple-300",
+  },
+] as const;
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function MarketPage() {
-  const [activeTab, setActiveTab] = useState<TabId>(() => {
-    // If navigated from the "AI Tools" nav item (?tab=ai), open AI Hub immediately
-    if (typeof window !== "undefined") {
-      const param = new URLSearchParams(window.location.search).get("tab");
-      if (param && (TABS as ReadonlyArray<{ id: string }>).some(t => t.id === param)) {
-        return param as TabId;
-      }
-    }
-    return "reels";
-  });
-
-  const accentColor: Record<TabId, string> = {
-    reels:    "#ef4444",
-    shopping: "#f59e0b",
-    trading:  "#10b981",
-    books:    "#8b5cf6",
-    ai:       "#6366f1",
-  };
-
   return (
     <Shell>
       <div className="container mx-auto px-4 py-6 max-w-2xl">
 
         {/* Page header */}
-        <div className="mb-6">
+        <div className="mb-5">
           <h1 className="text-2xl font-bold text-white mb-1">Market & AI Hub</h1>
-          <p className="text-white/40 text-sm">Reels · Shopping · Trading · Books · AI Models</p>
+          <p className="text-white/40 text-sm">Your gateway to content, commerce & AI</p>
         </div>
 
-        {/* Tab strip */}
-        <div className="flex gap-1 p-1 rounded-2xl bg-white/5 border border-white/8 mb-6">
-          {TABS.map(({ id, label, Icon, emoji }) => {
-            const isActive = id === activeTab;
-            return (
-              <button
-                key={id}
-                onClick={() => setActiveTab(id)}
-                className={cn(
-                  "flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200",
-                  isActive
-                    ? "text-black shadow-lg"
-                    : "text-white/40 hover:text-white/70"
-                )}
-                style={isActive ? { background: accentColor[id] } : {}}
-              >
-                <span className="text-base">{emoji}</span>
-                <span className="hidden sm:inline">{label}</span>
-              </button>
-            );
-          })}
+        {/* ── 4 section cards — embedded inside Market layout ─────────────── */}
+        <div className="mb-6">
+          <p className="text-white/30 text-[10px] font-bold tracking-widest uppercase mb-3">
+            🧭 Explore Sections
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            {MARKET_SECTIONS.map(s => (
+              <Link key={s.id} href={s.href}>
+                <motion.div
+                  whileTap={{ scale: 0.96 }}
+                  className={cn(
+                    "relative rounded-2xl border p-4 cursor-pointer bg-gradient-to-br transition-all hover:brightness-110 active:scale-95",
+                    s.bg, s.border,
+                  )}
+                >
+                  {/* Icon */}
+                  <div
+                    className="w-11 h-11 rounded-xl flex items-center justify-center text-2xl mb-3 shadow-lg"
+                    style={{ background: `${s.accent}25`, border: `1px solid ${s.accent}40` }}
+                  >
+                    {s.emoji}
+                  </div>
+
+                  {/* Label + desc */}
+                  <p className={cn("text-sm font-bold leading-tight mb-0.5", s.text)}>
+                    {s.label}
+                  </p>
+                  <p className="text-white/40 text-[10px] leading-tight">{s.desc}</p>
+
+                  {/* Arrow */}
+                  <ArrowRight
+                    className="absolute bottom-3 right-3 w-3.5 h-3.5 opacity-40"
+                    style={{ color: s.accent }}
+                  />
+                </motion.div>
+              </Link>
+            ))}
+          </div>
         </div>
 
-        {/* Tab content */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.18 }}
-          >
-            {activeTab === "reels"    && <ReelsPanel />}
-            {activeTab === "shopping" && <ShoppingPanel />}
-            {activeTab === "trading"  && <TradingPanel />}
-            {activeTab === "books"    && <BooksPanel />}
-            {activeTab === "ai"       && <AIHubPanel />}
-          </motion.div>
-        </AnimatePresence>
+        {/* Divider */}
+        <div className="flex items-center gap-3 mb-6">
+          <div className="flex-1 h-px bg-white/8" />
+          <span className="text-white/20 text-[10px] font-bold tracking-widest uppercase">AI Hub</span>
+          <div className="flex-1 h-px bg-white/8" />
+        </div>
+
+        {/* AI Hub panel — always visible on the Market page */}
+        <AIHubPanel />
 
       </div>
     </Shell>
