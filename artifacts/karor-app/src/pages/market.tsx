@@ -510,7 +510,16 @@ function AIHubPanel() {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function MarketPage() {
-  const [activeTab, setActiveTab] = useState<TabId>("reels");
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    // If navigated from the "AI Tools" nav item (?tab=ai), open AI Hub immediately
+    if (typeof window !== "undefined") {
+      const param = new URLSearchParams(window.location.search).get("tab");
+      if (param && (TABS as ReadonlyArray<{ id: string }>).some(t => t.id === param)) {
+        return param as TabId;
+      }
+    }
+    return "reels";
+  });
 
   const accentColor: Record<TabId, string> = {
     reels:    "#ef4444",
