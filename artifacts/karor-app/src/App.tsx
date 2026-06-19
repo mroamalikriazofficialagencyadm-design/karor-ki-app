@@ -54,6 +54,8 @@ const IndexProgress  = lazy(() => import("@/pages/index-progress"));
 const NotFound       = lazy(() => import("@/pages/not-found"));
 const SelfHealing    = lazy(() => import("@/pages/self-healing"));
 const Market         = lazy(() => import("@/pages/market"));
+const Admin          = lazy(() => import("@/pages/admin"));
+const AdminUsers     = lazy(() => import("@/pages/admin-users"));
 
 // ── TanStack Query — optimised cache + GC settings ───────────────────────────
 const queryClient = new QueryClient({
@@ -124,6 +126,8 @@ function Router() {
         <Route path="/stream"               component={MediaBrowse} />
         <Route path="/catalog"              component={Catalog} />
         <Route path="/progress"             component={IndexProgress} />
+        <Route path="/admin"                component={Admin} />
+        <Route path="/admin/users"          component={AdminUsers} />
         <Route path="/admin/content"        component={AdminContent} />
         <Route path="/admin/bots"           component={AdminBots} />
         <Route path="/admin/health"         component={AdminHealth} />
