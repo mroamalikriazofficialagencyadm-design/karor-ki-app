@@ -16,7 +16,7 @@ import {
   FileText, Activity, Terminal, SendHorizonal, Loader2, RefreshCw,
   TrendingUp, Crown, ArrowRight, CheckCircle2, AlertTriangle,
   XCircle, Info, Zap, Database, BarChart3, ChevronRight,
-  Eye, EyeOff, LogOut,
+  Eye, EyeOff, LogOut, CreditCard, ExternalLink, BadgeCheck, Clock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -308,6 +308,272 @@ function CommandTerminal({ secret }: { secret: string }) {
   );
 }
 
+// ── Stripe Transactions Panel ──────────────────────────────────────────────────
+
+interface StripeTransaction {
+  sessionId:     string;
+  paymentIntent: string | null;
+  status:        string;
+  paymentStatus: string;
+  amountUsd:     string | null;
+  currency:      string;
+  customerEmail: string | null;
+  planId:        string | null;
+  userId:        string | null;
+  createdAt:     string;
+  syncedToDb:    boolean;
+}
+
+interface DbTransaction {
+  id:          number;
+  amountUsd:   string;
+  description: string;
+  reference:   string | null;
+  createdAt:   string;
+}
+
+function StripeTransactionsPanel({ secret }: { secret: string }) {
+  const [open, setOpen]       = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError]     = useState("");
+  const [stripeTxns, setStripeTxns] = useState<StripeTransaction[]>([]);
+  const [dbTxns, setDbTxns]   = useState<DbTransaction[]>([]);
+
+  async function load() {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await adminFetch("/admin/stripe-transactions", secret);
+      if (!res.ok) {
+        const d = await res.json() as { error?: string };
+        setError(d.error ?? "Failed to load");
+        return;
+      }
+      const d = await res.json() as {
+        stripeTransactions: StripeTransaction[];
+        dbTransactions:     DbTransaction[];
+      };
+      setStripeTxns(d.stripeTransactions ?? []);
+      setDbTxns(d.dbTransactions ?? []);
+    } catch {
+      setError("Network error — could not reach server.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleToggle() {
+    if (!open && stripeTxns.length === 0) load();
+    setOpen(v => !v);
+  }
+
+  const STATUS_BADGE: Record<string, string> = {
+    complete:  "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
+    open:      "bg-yellow-500/15  text-yellow-300  border-yellow-500/25",
+    expired:   "bg-white/8        text-white/40    border-white/10",
+  };
+
+  const PAYMENT_BADGE: Record<string, string> = {
+    paid:       "bg-emerald-500/15 text-emerald-300 border-emerald-500/25",
+    unpaid:     "bg-red-500/15     text-red-300     border-red-500/25",
+    no_payment_required: "bg-white/8 text-white/30 border-white/10",
+  };
+
+  return (
+    <div className="rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/8 to-green-700/5 overflow-hidden">
+      {/* Header / toggle */}
+      <button
+        onClick={handleToggle}
+        className="w-full flex items-center gap-3 px-5 py-4 hover:bg-white/3 transition-colors"
+      >
+        <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center flex-shrink-0">
+          <CreditCard className="w-4 h-4 text-emerald-400" />
+        </div>
+        <div className="text-left flex-1">
+          <p className="text-sm font-semibold text-white/90">Check Recent Transactions</p>
+          <p className="text-[10px] text-white/35">Live data from Stripe + DB sync status</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {stripeTxns.length > 0 && (
+            <span className="text-[10px] text-emerald-400 font-semibold">
+              {stripeTxns.length} sessions
+            </span>
+          )}
+          <ChevronRight className={cn("w-4 h-4 text-white/30 transition-transform", open && "rotate-90")} />
+        </div>
+      </button>
+
+      {/* Expanded panel */}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="px-5 pb-5 space-y-4 border-t border-white/8">
+              {/* Refresh button */}
+              <div className="flex items-center justify-between pt-4">
+                <span className="text-[10px] text-white/30 font-bold tracking-widest uppercase">
+                  Stripe Checkout Sessions (last 20)
+                </span>
+                <button
+                  onClick={load}
+                  disabled={loading}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/8 text-white/50 hover:text-white text-xs transition-all disabled:opacity-40"
+                >
+                  <RefreshCw className={cn("w-3 h-3", loading && "animate-spin")} />
+                  Refresh
+                </button>
+              </div>
+
+              {error && (
+                <div className="flex items-center gap-2 text-red-400 text-xs bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+                  <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" /> {error}
+                </div>
+              )}
+
+              {loading && stripeTxns.length === 0 && (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="w-5 h-5 animate-spin text-white/30" />
+                </div>
+              )}
+
+              {/* Stripe sessions table */}
+              {stripeTxns.length > 0 && (
+                <div className="rounded-xl border border-white/8 overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b border-white/8 bg-white/3">
+                          <th className="text-left px-3 py-2 text-white/30 font-semibold">Session</th>
+                          <th className="text-left px-3 py-2 text-white/30 font-semibold">Status</th>
+                          <th className="text-left px-3 py-2 text-white/30 font-semibold">Amount</th>
+                          <th className="text-left px-3 py-2 text-white/30 font-semibold">Plan</th>
+                          <th className="text-left px-3 py-2 text-white/30 font-semibold">DB Sync</th>
+                          <th className="text-left px-3 py-2 text-white/30 font-semibold">Time</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {stripeTxns.map(t => (
+                          <tr key={t.sessionId} className="hover:bg-white/2 transition-colors">
+                            <td className="px-3 py-2.5">
+                              <p className="font-mono text-white/50 text-[10px] truncate max-w-[120px]">
+                                {t.sessionId.slice(0, 20)}…
+                              </p>
+                              {t.customerEmail && (
+                                <p className="text-white/30 text-[9px] truncate">{t.customerEmail}</p>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <span className={cn(
+                                "inline-flex items-center px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase tracking-wide",
+                                STATUS_BADGE[t.status] ?? "bg-white/5 text-white/40 border-white/10"
+                              )}>
+                                {t.status}
+                              </span>
+                              <span className={cn(
+                                "inline-flex items-center px-1.5 py-0.5 rounded border text-[9px] font-bold uppercase tracking-wide mt-0.5 ml-0.5",
+                                PAYMENT_BADGE[t.paymentStatus] ?? "bg-white/5 text-white/40 border-white/10"
+                              )}>
+                                {t.paymentStatus}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <p className="text-white/70 font-semibold">
+                                {t.amountUsd ? `$${t.amountUsd}` : "—"}
+                                <span className="text-white/25 font-normal text-[9px] ml-1">{t.currency}</span>
+                              </p>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <p className="text-white/50">{t.planId ?? "—"}</p>
+                              {t.userId && (
+                                <p className="text-white/25 text-[9px] font-mono">{t.userId.slice(0, 8)}…</p>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5">
+                              {t.syncedToDb ? (
+                                <span className="flex items-center gap-1 text-emerald-400 text-[10px]">
+                                  <BadgeCheck className="w-3 h-3" /> Synced
+                                </span>
+                              ) : t.paymentStatus === "paid" ? (
+                                <span className="flex items-center gap-1 text-red-400 text-[10px]">
+                                  <AlertTriangle className="w-3 h-3" /> Not in DB
+                                </span>
+                              ) : (
+                                <span className="flex items-center gap-1 text-white/25 text-[10px]">
+                                  <Clock className="w-3 h-3" /> Pending
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-white/30 text-[10px]">
+                              {timeAgo(t.createdAt)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {stripeTxns.length === 0 && !loading && !error && (
+                <p className="text-center text-white/25 text-xs py-4">
+                  No Stripe sessions found. Click Refresh to load.
+                </p>
+              )}
+
+              {/* DB subscription transactions */}
+              {dbTxns.length > 0 && (
+                <div>
+                  <p className="text-[10px] text-white/30 font-bold tracking-widest uppercase mb-2">
+                    DB Subscription Transactions (last 5)
+                  </p>
+                  <div className="rounded-xl border border-white/8 divide-y divide-white/5">
+                    {dbTxns.map(t => (
+                      <div key={t.id} className="flex items-center gap-3 px-3 py-2.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs text-white/60 truncate">{t.description}</p>
+                          {t.reference && (
+                            <p className="text-[9px] text-white/25 font-mono truncate">{t.reference}</p>
+                          )}
+                        </div>
+                        <div className="flex-shrink-0 text-right">
+                          <p className="text-xs text-emerald-400 font-semibold">${t.amountUsd}</p>
+                          <p className="text-[9px] text-white/25">{timeAgo(t.createdAt as string)}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Info note */}
+              <div className="flex items-start gap-2 text-[10px] text-white/30 bg-white/3 rounded-xl px-3 py-2.5 border border-white/8">
+                <Info className="w-3.5 h-3.5 flex-shrink-0 mt-0.5 text-blue-400" />
+                <div>
+                  <span className="text-blue-300 font-semibold">DB Sync column:</span>
+                  {" "}Green "Synced" = webhook received + VIP granted.{" "}
+                  Red "Not in DB" = payment succeeded but webhook hasn't fired — set the webhook URL in your Stripe Dashboard.
+                  Full transaction history is in{" "}
+                  <Link href="/admin/wallet">
+                    <span className="text-blue-400 hover:text-blue-300 underline cursor-pointer">
+                      Wallet → Transactions tab <ExternalLink className="inline w-2.5 h-2.5" />
+                    </span>
+                  </Link>.
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 // ── Activity item ──────────────────────────────────────────────────────────────
 
 const ACTIVITY_COLORS: Record<string, string> = {
@@ -516,6 +782,12 @@ function Dashboard({ secret, onLogout }: { secret: string; onLogout: () => void 
             </div>
           </div>
         )}
+
+        {/* ── Stripe Transactions ── */}
+        <div>
+          <p className="text-white/30 text-[10px] font-bold tracking-widest uppercase mb-3">💳 Stripe Integration</p>
+          <StripeTransactionsPanel secret={secret} />
+        </div>
 
         {/* ── Server info ── */}
         {stats && (

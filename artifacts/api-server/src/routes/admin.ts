@@ -17,6 +17,7 @@ import {
 } from "@workspace/db/schema";
 import { desc, ilike, or, count, sql } from "drizzle-orm";
 import os from "node:os";
+import { getUncachableStripeClient } from "../lib/stripeClient.js";
 
 const router: IRouter = Router();
 
@@ -109,6 +110,72 @@ router.get("/admin/stats", async (req: Request, res: Response) => {
   } catch (err) {
     req.log.error({ err }, "admin/stats failed");
     res.status(500).json({ error: "Failed to fetch stats" });
+  }
+});
+
+// ── GET /api/admin/stripe-transactions ───────────────────────────────────────
+router.get("/admin/stripe-transactions", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+
+  try {
+    const stripe = await getUncachableStripeClient();
+
+    // Fetch recent checkout sessions from Stripe (includes status + metadata)
+    const sessions = await stripe.checkout.sessions.list({
+      limit: 20,
+      expand: ["data.payment_intent"],
+    });
+
+    // Load our own DB transactions for cross-reference
+    const dbTxns = await db
+      .select()
+      .from(adminTransactions)
+      .orderBy(desc(adminTransactions.createdAt))
+      .limit(50);
+
+    // Build a lookup set from references we've already logged
+    const dbRefSet = new Set(dbTxns.map(t => t.reference ?? ""));
+
+    const items = sessions.data.map(session => {
+      const amountTotal = session.amount_total != null
+        ? (session.amount_total / 100).toFixed(2)
+        : null;
+      const piId = typeof session.payment_intent === "string"
+        ? session.payment_intent
+        : (session.payment_intent as { id?: string } | null)?.id ?? null;
+
+      return {
+        sessionId:    session.id,
+        paymentIntent: piId,
+        status:       session.status,           // "open" | "complete" | "expired"
+        paymentStatus: session.payment_status, // "paid" | "unpaid" | "no_payment_required"
+        amountUsd:    amountTotal,
+        currency:     session.currency?.toUpperCase() ?? "USD",
+        customerEmail: session.customer_details?.email ?? null,
+        planId:       session.metadata?.["planId"] ?? null,
+        userId:       session.metadata?.["userId"] ?? null,
+        createdAt:    new Date(session.created * 1000).toISOString(),
+        // true = our webhook already processed this session and credited wallet
+        syncedToDb:   dbRefSet.has(session.id) || (piId != null && dbRefSet.has(piId)),
+      };
+    });
+
+    // Also send the 5 most recent DB subscription transactions
+    const recentDbTxns = dbTxns
+      .filter(t => t.type === "subscription")
+      .slice(0, 5)
+      .map(t => ({
+        id:          t.id,
+        amountUsd:   t.amountUsd,
+        description: t.description,
+        reference:   t.reference,
+        createdAt:   t.createdAt,
+      }));
+
+    res.json({ stripeTransactions: items, dbTransactions: recentDbTxns });
+  } catch (err) {
+    req.log.error({ err }, "admin/stripe-transactions failed");
+    res.status(500).json({ error: "Could not fetch Stripe transactions" });
   }
 });
 
