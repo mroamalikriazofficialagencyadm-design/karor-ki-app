@@ -580,12 +580,12 @@ router.get("/admin/users/:id/status", async (req: Request, res: Response) => {
   const userId = req.params["id"];
   if (!userId) { res.status(400).json({ error: "userId required" }); return; }
   try {
-    const [banRow]  = await pool.query("SELECT * FROM banned_users WHERE user_id = $1", [userId]);
-    const [vipRow]  = await pool.query("SELECT * FROM user_subscriptions WHERE user_id = $1", [userId]);
+    const banRow  = await pool.query("SELECT * FROM banned_users WHERE user_id = $1", [userId]);
+    const vipRow  = await pool.query("SELECT * FROM user_subscriptions WHERE user_id = $1", [userId]);
     res.json({
-      isBanned: (banRow?.rowCount ?? 0) > 0,
-      ban:      banRow?.rows[0] ?? null,
-      vip:      vipRow?.rows[0] ?? null,
+      isBanned: (banRow.rowCount ?? 0) > 0,
+      ban:      banRow.rows[0] ?? null,
+      vip:      vipRow.rows[0] ?? null,
     });
   } catch (err) {
     req.log.error({ err }, "admin/users status failed");

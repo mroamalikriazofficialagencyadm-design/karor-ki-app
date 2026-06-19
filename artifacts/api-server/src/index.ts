@@ -2,7 +2,8 @@ import app from "./app";
 import { logger } from "./lib/logger";
 import { pool } from "@workspace/db";
 import { createMalikWsServer } from "./lib/malik-ws.js";
-import { startYouTubeFetcher } from "./lib/youtube-fetcher.js";
+import { startYouTubeFetcher }  from "./lib/youtube-fetcher.js";
+import { startHealthChecker }  from "./lib/health-checker.js";
 import { alertServerCrash, alertUnhandledRejection } from "./lib/alerting.js";
 
 const rawPort = process.env["PORT"];
@@ -32,6 +33,9 @@ createMalikWsServer(server);
 
 // Start the daily YouTube content fetcher (fires 60s after boot + 02:00 UTC daily)
 startYouTubeFetcher();
+
+// Start the server health checker (probes server_configs every 60s, auto-failover)
+startHealthChecker();
 
 // ── Graceful shutdown ─────────────────────────────────────────────────────────
 // Handles SIGTERM (container stop, rolling deployment, load-balancer drain).

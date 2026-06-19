@@ -21,10 +21,12 @@ import logoRouter           from "./logo.js";
 import adminWalletRouter    from "./admin-wallet.js";
 import adminRouter           from "./admin.js";
 import stripeRouter          from "./stripe.js";
+import infrastructureRouter  from "./infrastructure.js";
 
 const router: IRouter = Router();
 
 router.use(adminRouter);
+router.use(infrastructureRouter);
 router.use(stripeRouter);
 router.use(healthRouter);
 router.use(regionRouter);

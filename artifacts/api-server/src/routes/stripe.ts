@@ -160,7 +160,7 @@ router.get("/stripe/my-subscription", async (req: Request, res: Response) => {
       const stripeSub = await stripe.subscriptions.retrieve(sub.stripeSubscriptionId);
       liveInfo = {
         cancelAtPeriodEnd: stripeSub.cancel_at_period_end,
-        currentPeriodEnd:  stripeSub.current_period_end,
+        currentPeriodEnd:  (stripeSub as unknown as Record<string, unknown>)["current_period_end"] as number | undefined,
       };
     } catch { /* stripe unreachable — fall back to DB */ }
   }

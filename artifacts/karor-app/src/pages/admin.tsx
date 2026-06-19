@@ -194,12 +194,13 @@ function StatCard({
 // ── Section nav cards ──────────────────────────────────────────────────────────
 
 const SECTIONS = [
-  { href: "/admin/content", label: "Content",      sub: "Add/edit/delete media",     Icon: FileText,       accent: "#3b82f6", bg: "from-blue-500/15 to-blue-700/10",     border: "border-blue-500/25" },
-  { href: "/admin/bots",    label: "Bot Control",  sub: "24/7 automation status",    Icon: Bot,            accent: "#10b981", bg: "from-emerald-500/15 to-green-700/10", border: "border-emerald-500/25" },
-  { href: "/admin/health",  label: "Server Health",sub: "Real-time performance",     Icon: Activity,       accent: "#f59e0b", bg: "from-yellow-500/15 to-amber-700/10",  border: "border-yellow-500/25" },
-  { href: "/admin/wallet",  label: "Wallet",       sub: "Earnings & withdrawals",    Icon: Wallet,         accent: "#8b5cf6", bg: "from-purple-500/15 to-violet-700/10", border: "border-purple-500/25" },
-  { href: "/admin/users",   label: "Users",        sub: "Database & subscriptions",  Icon: Users,          accent: "#ec4899", bg: "from-pink-500/15 to-rose-700/10",     border: "border-pink-500/25" },
-  { href: "/vip",           label: "VIP Plans",    sub: "Subscription packages",     Icon: Crown,          accent: "#f59e0b", bg: "from-amber-500/15 to-yellow-700/10",  border: "border-amber-500/25" },
+  { href: "/admin/content",        label: "Content",        sub: "Add/edit/delete media",      Icon: FileText,  accent: "#3b82f6", bg: "from-blue-500/15 to-blue-700/10",     border: "border-blue-500/25"  },
+  { href: "/admin/bots",           label: "Bot Control",    sub: "24/7 automation status",     Icon: Bot,       accent: "#10b981", bg: "from-emerald-500/15 to-green-700/10", border: "border-emerald-500/25" },
+  { href: "/admin/health",         label: "Server Health",  sub: "Real-time performance",      Icon: Activity,  accent: "#f59e0b", bg: "from-yellow-500/15 to-amber-700/10",  border: "border-yellow-500/25" },
+  { href: "/admin/infrastructure", label: "Infrastructure", sub: "Multi-server & failover",    Icon: Server,    accent: "#06b6d4", bg: "from-cyan-500/15 to-cyan-700/10",     border: "border-cyan-500/25"  },
+  { href: "/admin/wallet",         label: "Wallet",         sub: "Earnings & withdrawals",     Icon: Wallet,    accent: "#8b5cf6", bg: "from-purple-500/15 to-violet-700/10", border: "border-purple-500/25" },
+  { href: "/admin/users",          label: "Users",          sub: "Database & subscriptions",   Icon: Users,     accent: "#ec4899", bg: "from-pink-500/15 to-rose-700/10",     border: "border-pink-500/25"  },
+  { href: "/vip",                  label: "VIP Plans",      sub: "Subscription packages",      Icon: Crown,     accent: "#f59e0b", bg: "from-amber-500/15 to-yellow-700/10",  border: "border-amber-500/25" },
 ] as const;
 
 
