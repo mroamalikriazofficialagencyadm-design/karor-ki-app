@@ -44,21 +44,20 @@ const RED_ENTRY  = 0;
 const BLUE_ENTRY = 13;
 const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 
-// ── Classic Ludo Color Palette ─────────────────────────────────────────────────
-// Exactly matching professional Ludo apps:
-//   Red  = #e53935  Blue = #1976d2  Green = #43a047  Yellow = #fdd835
+// ── Classic Ludo Color Palette — matching Ludo Star reference exactly ──────────
+//  Red   #f44336  ·  Blue   #2979ff  ·  Green  #43a047  ·  Yellow (amber) #f5a623
 
 const C = {
   red: {
-    yard:   '#c62828',  inner:  '#e53935',
-    path:   '#ffcdd2',  home:   ['#ffcdd2','#e53935'] as [string,string],
-    token1: '#ff8a80',  token2: '#e53935',  token3: '#b71c1c',
+    yard:   '#c62828',  inner:  '#f44336',
+    path:   '#ffcdd2',  home:   ['#ffcdd2','#f44336'] as [string,string],
+    token1: '#ff8a80',  token2: '#f44336',  token3: '#b71c1c',
     ring:   '#ff5252',
   },
   blue: {
-    yard:   '#0d47a1',  inner:  '#1976d2',
-    path:   '#bbdefb',  home:   ['#bbdefb','#1976d2'] as [string,string],
-    token1: '#82b1ff',  token2: '#1e88e5',  token3: '#0d47a1',
+    yard:   '#1565c0',  inner:  '#2979ff',
+    path:   '#bbdefb',  home:   ['#bbdefb','#2979ff'] as [string,string],
+    token1: '#82b1ff',  token2: '#2979ff',  token3: '#0d47a1',
     ring:   '#448aff',
   },
   green: {
@@ -68,11 +67,11 @@ const C = {
     ring:   '#69f0ae',
   },
   yellow: {
-    // True yellow — NOT amber/orange
-    yard:   '#f9a825',  inner:  '#fdd835',
-    path:   '#fff9c4',  home:   ['#fff9c4','#fdd835'] as [string,string],
-    token1: '#fff176',  token2: '#fdd835',  token3: '#f57f17',
-    ring:   '#ffee58',
+    // Warm amber/gold — matching Ludo Star reference (NOT neon yellow)
+    yard:   '#c47600',  inner:  '#f5a623',
+    path:   '#ffe0b2',  home:   ['#ffe0b2','#f5a623'] as [string,string],
+    token1: '#ffcc80',  token2: '#f5a623',  token3: '#e65100',
+    ring:   '#ffb74d',
   },
 } as const;
 
@@ -143,11 +142,15 @@ function centerCellBg(r: number, c: number): CSSProperties {
   return { background: '#f8f8f8', border: 'none' };
 }
 
-// Direction arrows on colored entry path tiles
+// Direction arrows on colored entry path tiles — styled as diagonal chevrons
 const PATH_ARROWS: Record<number, string> = {
+  // Red lane (col 6, rows 1-5): arrows point up toward center
   0:'↑',1:'↑',2:'↑',3:'↑',4:'↑',
+  // Blue lane (row 1-5, col 8): arrows point right toward center
   13:'→',14:'→',15:'→',16:'→',17:'→',
+  // Yellow lane (col 8, rows 9-13): arrows point down
   26:'↓',27:'↓',28:'↓',29:'↓',30:'↓',
+  // Green lane (row 9-13, col 6): arrows point left
   39:'←',40:'←',41:'←',42:'←',43:'←',
 };
 function pathArrow(r: number, c: number): string {
@@ -207,7 +210,7 @@ function allDone(toks: Token[], p: 0|1) {
 
 // ── Visual constants ───────────────────────────────────────────────────────────
 
-const CP  = 25;  // cell pixels → 15×25 = 375px board
+const CP  = 26;  // cell pixels → 15×26 = 390px board (slightly larger, more room for tokens)
 const PAD = 3;
 
 // ── Yard inner box ─────────────────────────────────────────────────────────────
@@ -235,12 +238,12 @@ function YardBox({ startRow, startCol, color }: { startRow: number; startCol: nu
         return (
           <div key={i} style={{
             position: 'absolute',
-            left: relCol * CP + CP * 0.1, top: relRow * CP + CP * 0.1,
-            width: CP * 0.8, height: CP * 0.8,
+            left: relCol * CP + CP * 0.07, top: relRow * CP + CP * 0.07,
+            width: CP * 0.86, height: CP * 0.86,
             borderRadius: '50%',
-            background: 'rgba(0,0,0,0.22)',
-            border: '1.5px solid rgba(255,255,255,0.25)',
-            boxShadow: 'inset 0 2px 6px rgba(0,0,0,0.3)',
+            background: 'rgba(0,0,0,0.28)',
+            border: '2px solid rgba(255,255,255,0.32)',
+            boxShadow: 'inset 0 3px 8px rgba(0,0,0,0.45), 0 1px 0 rgba(255,255,255,0.1)',
           }}/>
         );
       })}
@@ -829,7 +832,7 @@ export function Ludo() {
   });
 
   const BOARD_W = 15 * CP + 2 * PAD;
-  const TOKEN_SZ = CP * 0.78;
+  const TOKEN_SZ = CP * 0.86;  // Larger tokens — fill slot circles like in reference
 
   return (
     <div
@@ -918,15 +921,26 @@ export function Ludo() {
                   if (gi !== undefined) doPick(gi);
                 }
               }}>
-                {/* Safe star */}
+                {/* Safe star — clearly visible, colored rose/pink like reference */}
                 {kind === 'safe' && (
-                  <span style={{ fontSize: CP*0.52, color:'#ccc', lineHeight:1, userSelect:'none', zIndex:1 }}>★</span>
+                  <span style={{
+                    fontSize: CP * 0.6, color: '#e879a0', lineHeight: 1,
+                    userSelect: 'none', zIndex: 1,
+                    textShadow: '0 1px 3px rgba(0,0,0,0.18)',
+                    filter: 'drop-shadow(0 0 2px rgba(232,121,160,0.5))',
+                  }}>★</span>
                 )}
-                {/* Colored path direction arrows */}
-                {arrow && (
-                  <span style={{ fontSize:CP*0.4, color:'rgba(0,0,0,0.22)', lineHeight:1, fontWeight:900, userSelect:'none', zIndex:1 }}>
-                    {arrow}
-                  </span>
+                {/* Entry lane direction arrows — visible, colored */}
+                {arrow && !isTarget && (
+                  <span style={{
+                    fontSize: CP * 0.44, lineHeight: 1, fontWeight: 900,
+                    userSelect: 'none', zIndex: 1,
+                    color: kind === 'path_red'    ? `${C.red.inner}99`
+                         : kind === 'path_blue'   ? `${C.blue.inner}99`
+                         : kind === 'path_yellow' ? `${C.yellow.inner}cc`
+                         : kind === 'path_green'  ? `${C.green.inner}99`
+                         : 'rgba(0,0,0,0.22)',
+                  }}>{arrow}</span>
                 )}
                 {/* Target pulse dot */}
                 {isTarget && (
