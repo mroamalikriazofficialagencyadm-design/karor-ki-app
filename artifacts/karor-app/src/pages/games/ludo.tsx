@@ -249,14 +249,9 @@ function exclusiveOwner(ai: number): P4 | null {
 function canMove(t: Token, dice: number) {
   if (t.steps >= 57) return false;
   if (t.steps === -1) return dice === 6;
-  if (t.steps + dice > 57) return false;
-  // Tokens entering the home column (steps ≥ 52) are always valid
-  if (t.steps + dice >= 52) return true;
-  // Block landing on another player's exclusive approach lane
-  const targetAi = absIdx(t.player, t.steps + dice);
-  const owner = exclusiveOwner(targetAi);
-  if (owner !== null && owner !== t.player) return false;
-  return true;
+  // Home-column exclusivity is enforced by HOMES arrays; the 52-cell main
+  // path is fully shared — no further zone check needed.
+  return t.steps + dice <= 57;
 }
 
 function applyMove(toks: Token[], gi: number, dice: number): Token[] {
