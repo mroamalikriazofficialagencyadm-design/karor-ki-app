@@ -1,24 +1,35 @@
 /**
  * games.tsx — Instant-play HTML5 Game Hub
- * 6 games built in-page: no iframes, no external deps, works on mobile touch.
+ * 8 games: Ludo, Candy Match-3, Tic Tac Toe, Memory Match,
+ * Number Hunt, Word Scramble, Math Sprint, Simon Says.
+ * No iframes · no external deps · works on mobile touch.
  */
 
-import { useState, useEffect } from "react";
-import { ArrowLeft, Gamepad2, Play, RotateCcw } from "lucide-react";
+import { lazy, Suspense, useState, useEffect } from "react";
+import { ArrowLeft, Gamepad2, Loader2, Play, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type GameId = "tictactoe" | "memory" | "numguess" | "scramble" | "math" | "simon";
+const LudoGame  = lazy(() => import("./games/ludo").then(m  => ({ default: m.Ludo  })));
+const CandyGame = lazy(() => import("./games/match3").then(m => ({ default: m.Match3 })));
 
-const GAME_LIST: {
+type GameId = "ludo" | "candy" | "tictactoe" | "memory" | "numguess" | "scramble" | "math" | "simon";
+
+interface GameDef {
   id: GameId; title: string; desc: string; icon: string;
-  genre: string; gradient: string; border: string;
-}[] = [
-  { id: "tictactoe", title: "Tic Tac Toe",   desc: "Beat the computer — 3 in a row wins", icon: "⭕", genre: "Strategy", gradient: "from-blue-500/15 to-indigo-600/15",  border: "border-blue-500/20"   },
-  { id: "memory",    title: "Memory Match",   desc: "Find all 8 matching pairs",            icon: "🃏", genre: "Memory",   gradient: "from-purple-500/15 to-pink-600/15",  border: "border-purple-500/20" },
-  { id: "numguess",  title: "Number Hunt",    desc: "Guess 1–100 in 7 tries",              icon: "🎯", genre: "Puzzle",   gradient: "from-green-500/15 to-emerald-600/15", border: "border-green-500/20"  },
-  { id: "scramble",  title: "Word Scramble",  desc: "Unscramble Bollywood & drama words",   icon: "🔤", genre: "Word",     gradient: "from-orange-500/15 to-amber-600/15",  border: "border-orange-500/20" },
-  { id: "math",      title: "Math Sprint",    desc: "10 questions — race against the clock", icon: "🧮", genre: "Brain",    gradient: "from-red-500/15 to-rose-600/15",      border: "border-red-500/20"    },
-  { id: "simon",     title: "Simon Says",     desc: "Repeat the color pattern — beat your best", icon: "🌈", genre: "Reaction", gradient: "from-cyan-500/15 to-sky-600/15", border: "border-cyan-500/20" },
+  genre: string; gradient: string; border: string; featured?: boolean;
+}
+
+const GAME_LIST: GameDef[] = [
+  // ── Featured ──────────────────────────────────────────────────────────────
+  { id: "ludo",      title: "Ludo",           desc: "Classic board game — roll the dice, race all 4 tokens home before the computer does!",  icon: "🎲", genre: "Board",    gradient: "from-amber-500/20 to-orange-600/20",  border: "border-amber-500/25",  featured: true },
+  { id: "candy",     title: "Candy Match",    desc: "Candy Crush-style match-3 — swap gems to make rows of 3 or more and rack up points!",   icon: "💎", genre: "Puzzle",   gradient: "from-pink-500/20 to-fuchsia-600/20",  border: "border-pink-500/25",   featured: true },
+  // ── Casual ────────────────────────────────────────────────────────────────
+  { id: "tictactoe", title: "Tic Tac Toe",   desc: "Beat the computer — 3 in a row wins",                icon: "⭕", genre: "Strategy", gradient: "from-blue-500/15 to-indigo-600/15",  border: "border-blue-500/20"   },
+  { id: "memory",    title: "Memory Match",   desc: "Find all 8 matching pairs",                          icon: "🃏", genre: "Memory",   gradient: "from-purple-500/15 to-pink-600/15",  border: "border-purple-500/20" },
+  { id: "numguess",  title: "Number Hunt",    desc: "Guess 1–100 in 7 tries",                            icon: "🎯", genre: "Puzzle",   gradient: "from-green-500/15 to-emerald-600/15", border: "border-green-500/20"  },
+  { id: "scramble",  title: "Word Scramble",  desc: "Unscramble Bollywood & drama words",                 icon: "🔤", genre: "Word",     gradient: "from-orange-500/15 to-amber-600/15",  border: "border-orange-500/20" },
+  { id: "math",      title: "Math Sprint",    desc: "10 questions — race against the clock",              icon: "🧮", genre: "Brain",    gradient: "from-red-500/15 to-rose-600/15",      border: "border-red-500/20"    },
+  { id: "simon",     title: "Simon Says",     desc: "Repeat the color pattern — beat your best",          icon: "🌈", genre: "Reaction", gradient: "from-cyan-500/15 to-sky-600/15",      border: "border-cyan-500/20"   },
 ];
 
 // ── Tic Tac Toe ───────────────────────────────────────────────────────────────
@@ -475,8 +486,16 @@ function SimonSays() {
 }
 
 // ── Game Router ───────────────────────────────────────────────────────────────
+const GameSpinner = () => (
+  <div className="flex justify-center py-20">
+    <Loader2 className="w-8 h-8 text-primary animate-spin" />
+  </div>
+);
+
 function GameRenderer({ id }: { id: GameId }) {
   switch (id) {
+    case "ludo":      return <Suspense fallback={<GameSpinner />}><LudoGame /></Suspense>;
+    case "candy":     return <Suspense fallback={<GameSpinner />}><CandyGame /></Suspense>;
     case "tictactoe": return <TicTacToe />;
     case "memory":    return <MemoryMatch />;
     case "numguess":  return <NumberGuess />;
@@ -491,6 +510,9 @@ export default function Games() {
   const [active, setActive] = useState<GameId | null>(null);
   const gameDef = GAME_LIST.find(g => g.id === active);
 
+  // Board games need overflow-x to fit on narrow screens
+  const isBoardGame = active === "ludo" || active === "candy";
+
   if (active) return (
     <div className="min-h-screen bg-background text-white flex flex-col">
       <div className="sticky top-0 z-20 bg-background/95 backdrop-blur border-b border-white/8 px-4 py-3 flex items-center gap-3">
@@ -502,47 +524,89 @@ export default function Games() {
         <span className="text-white/80 font-semibold text-sm">
           {gameDef?.icon} {gameDef?.title}
         </span>
+        {gameDef?.featured && (
+          <span className="ml-auto text-[10px] font-bold uppercase tracking-wider text-primary/80 bg-primary/10 rounded-full px-2 py-0.5">
+            Featured
+          </span>
+        )}
       </div>
-      <div className="flex-1 flex items-start justify-center px-4 py-10">
-        <div className="w-full max-w-sm">
+      <div className={cn(
+        "flex-1 flex items-start justify-center px-2 py-8",
+        isBoardGame ? "overflow-x-auto" : "px-4"
+      )}>
+        <div className={cn(isBoardGame ? "w-full" : "w-full max-w-sm")}>
           <GameRenderer id={active} />
         </div>
       </div>
     </div>
   );
 
+  const featured = GAME_LIST.filter(g => g.featured);
+  const casual   = GAME_LIST.filter(g => !g.featured);
+
   return (
     <div className="min-h-screen bg-background text-white pb-28">
-      <div className="px-4 pt-6 pb-5">
+      {/* Header */}
+      <div className="px-4 pt-6 pb-4">
         <div className="flex items-center gap-3 mb-1">
           <Gamepad2 className="w-6 h-6 text-primary" />
           <h1 className="text-xl font-bold tracking-tight">Game Hub</h1>
         </div>
-        <p className="text-white/35 text-sm">6 instant games — no download, no loading</p>
+        <p className="text-white/35 text-sm">8 instant games — play now, no download needed</p>
       </div>
 
-      <div className="px-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {GAME_LIST.map(game => (
-          <div key={game.id} className={cn(
-            "bg-gradient-to-br border rounded-2xl p-5 flex flex-col gap-4",
-            game.gradient, game.border,
-          )}>
-            <div className="flex items-start justify-between">
-              <span className="text-4xl">{game.icon}</span>
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-white/40 bg-white/6 rounded-full px-2 py-0.5">
-                {game.genre}
-              </span>
+      {/* Featured row (Ludo + Candy) */}
+      <div className="px-4 mb-4">
+        <p className="text-[11px] font-bold uppercase tracking-widest text-white/30 mb-2">⭐ Featured Games</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {featured.map(game => (
+            <div key={game.id} className={cn(
+              "bg-gradient-to-br border rounded-2xl p-5 flex gap-4 items-center",
+              game.gradient, game.border,
+            )}>
+              <div className="text-5xl flex-shrink-0">{game.icon}</div>
+              <div className="flex-1 min-w-0 space-y-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-white text-base">{game.title}</h3>
+                  <span className="text-[9px] font-bold uppercase tracking-wider text-primary/80 bg-primary/10 rounded-full px-1.5 py-0.5 flex-shrink-0">{game.genre}</span>
+                </div>
+                <p className="text-white/50 text-xs leading-snug line-clamp-2">{game.desc}</p>
+                <button onClick={() => setActive(game.id)}
+                  className="flex items-center gap-1.5 px-4 py-2 bg-primary text-black rounded-lg font-bold text-sm active:scale-95 transition-all">
+                  <Play className="w-3.5 h-3.5 fill-current" /> Play Now
+                </button>
+              </div>
             </div>
-            <div className="flex-1 space-y-1">
-              <h3 className="font-bold text-white">{game.title}</h3>
-              <p className="text-white/50 text-sm leading-snug">{game.desc}</p>
+          ))}
+        </div>
+      </div>
+
+      {/* Casual games grid */}
+      <div className="px-4">
+        <p className="text-[11px] font-bold uppercase tracking-widest text-white/30 mb-2">🎮 Casual Games</p>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {casual.map(game => (
+            <div key={game.id} className={cn(
+              "bg-gradient-to-br border rounded-2xl p-4 flex flex-col gap-3",
+              game.gradient, game.border,
+            )}>
+              <div className="flex items-start justify-between">
+                <span className="text-3xl">{game.icon}</span>
+                <span className="text-[9px] font-semibold uppercase tracking-wider text-white/40 bg-white/6 rounded-full px-1.5 py-0.5">
+                  {game.genre}
+                </span>
+              </div>
+              <div className="flex-1 space-y-0.5">
+                <h3 className="font-bold text-white text-sm">{game.title}</h3>
+                <p className="text-white/45 text-xs leading-snug line-clamp-2">{game.desc}</p>
+              </div>
+              <button onClick={() => setActive(game.id)}
+                className="flex items-center justify-center gap-1.5 w-full py-2 bg-white/8 hover:bg-white/15 active:scale-95 border border-white/12 rounded-lg font-semibold text-xs transition-all">
+                <Play className="w-3 h-3 fill-current" /> Play Now
+              </button>
             </div>
-            <button onClick={() => setActive(game.id)}
-              className="flex items-center justify-center gap-2 w-full py-2.5 bg-white/8 hover:bg-white/15 active:scale-95 border border-white/12 rounded-xl font-semibold text-sm transition-all">
-              <Play className="w-4 h-4 fill-current" /> Play Now
-            </button>
-          </div>
-        ))}
+          ))}
+        </div>
       </div>
     </div>
   );
