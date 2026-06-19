@@ -18,11 +18,11 @@ const TABS: Array<{
   accent?: boolean;
 }> = [
   { href: "/",        label: "Home",    Icon: Film,          live: false },
-  { href: "/reels",   label: "Reels",   Icon: PlayCircle,    live: false },
+  { href: "/market",  label: "Market",  Icon: Store,         live: false, accent: true },
   { href: "/free-movies", label: "Movies", Icon: Video,        live: false },
   { href: "/free-tv", label: "Free TV", Icon: Tv2,           live: true  },
   { href: "/games",   label: "Games",   Icon: Gamepad2,      live: false },
-  { href: "/market",  label: "Market",  Icon: Store,         live: false, accent: true },
+  { href: "/reels",   label: "Reels",   Icon: PlayCircle,    live: false },
   { href: "/malik",   label: "Malik",   Icon: MessageSquare, live: false },
 ];
 

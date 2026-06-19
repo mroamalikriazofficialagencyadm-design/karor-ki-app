@@ -14,6 +14,7 @@ import {
   BarChart3, Globe2, Sparkles, GraduationCap,
   Tag, BadgeCheck, Flame, ArrowRight,
   Brain, Crown, Check, Lock,
+  PlayCircle, Heart, Eye, Repeat2,
 } from "lucide-react";
 import { Shell } from "@/components/layout/Shell";
 import { cn } from "@/lib/utils";
@@ -21,13 +22,130 @@ import { cn } from "@/lib/utils";
 // ── Tab config ────────────────────────────────────────────────────────────────
 
 const TABS = [
-  { id: "shopping", label: "Shopping",  Icon: ShoppingBag, emoji: "🛍️" },
-  { id: "trading",  label: "Trading",   Icon: TrendingUp,  emoji: "📈" },
-  { id: "books",    label: "Books",     Icon: BookOpen,    emoji: "📚" },
-  { id: "ai",       label: "AI Hub",    Icon: Brain,       emoji: "🤖" },
+  { id: "reels",    label: "Reels",    Icon: PlayCircle,  emoji: "🎬" },
+  { id: "shopping", label: "Shopping", Icon: ShoppingBag, emoji: "🛍️" },
+  { id: "trading",  label: "Trading",  Icon: TrendingUp,  emoji: "📈" },
+  { id: "books",    label: "Books",    Icon: BookOpen,    emoji: "📚" },
+  { id: "ai",       label: "AI Hub",   Icon: Brain,       emoji: "🤖" },
 ] as const;
 
 type TabId = typeof TABS[number]["id"];
+
+// ── Reels panel ───────────────────────────────────────────────────────────────
+
+function ReelsPanel() {
+  const HIGHLIGHTS = [
+    { icon: <PlayCircle className="w-4 h-4" />,  label: "Short-form videos",  desc: "Vertical clips from creators worldwide"  },
+    { icon: <Globe2 className="w-4 h-4" />,      label: "195 Nations",         desc: "Localised content in your language"      },
+    { icon: <Shield className="w-4 h-4" />,      label: "100% Safe",           desc: "Strict NSFW filter on every reel"        },
+    { icon: <Flame className="w-4 h-4" />,       label: "Trending Now",        desc: "Real-time top clips by region"           },
+    { icon: <Heart className="w-4 h-4" />,       label: "Like & Engage",       desc: "React to content you love"              },
+    { icon: <Eye className="w-4 h-4" />,         label: "Auto-Play Feed",      desc: "Seamless infinite scroll experience"     },
+  ];
+
+  const CATEGORIES = [
+    { label: "Funny 😂",      color: "bg-yellow-500/15 text-yellow-300  border-yellow-500/20" },
+    { label: "Sports ⚽",     color: "bg-green-500/15  text-green-300   border-green-500/20"  },
+    { label: "Music 🎵",      color: "bg-pink-500/15   text-pink-300    border-pink-500/20"   },
+    { label: "News 📰",       color: "bg-blue-500/15   text-blue-300    border-blue-500/20"   },
+    { label: "Tech 💻",       color: "bg-cyan-500/15   text-cyan-300    border-cyan-500/20"   },
+    { label: "Food 🍔",       color: "bg-orange-500/15 text-orange-300  border-orange-500/20" },
+    { label: "Travel ✈️",    color: "bg-purple-500/15 text-purple-300  border-purple-500/20" },
+    { label: "Science 🔬",    color: "bg-indigo-500/15 text-indigo-300  border-indigo-500/20" },
+  ];
+
+  return (
+    <div className="space-y-5">
+
+      {/* Hero card */}
+      <div className="relative rounded-2xl overflow-hidden p-6"
+        style={{ background: "linear-gradient(135deg,#1a0005 0%,#200010 60%,#100020 100%)" }}>
+        <div className="absolute inset-0 opacity-20 pointer-events-none"
+          style={{ backgroundImage: "radial-gradient(circle at 20% 50%, #ef4444 0%, transparent 55%), radial-gradient(circle at 80% 30%, #a855f7 0%, transparent 50%)" }} />
+        <div className="relative z-10">
+          <div className="flex items-center gap-2 mb-3">
+            <PlayCircle className="w-5 h-5 text-red-400" />
+            <span className="text-red-400 text-xs font-bold tracking-widest uppercase">Short Video Feed</span>
+          </div>
+          <h2 className="text-2xl font-bold text-white mb-2">Reels</h2>
+          <p className="text-white/55 text-sm leading-relaxed mb-5">
+            Swipe through endless short clips curated from 195 nations —
+            auto-detected to your region, language, and interests.
+            Every reel passes our strict NSFW filter.
+          </p>
+          <Link href="/reels">
+            <button className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm text-white transition-all active:scale-95"
+              style={{ background: "linear-gradient(135deg,#ef4444,#dc2626)" }}>
+              <PlayCircle className="w-4 h-4" /> Browse Reels
+            </button>
+          </Link>
+        </div>
+      </div>
+
+      {/* Feature grid */}
+      <div>
+        <p className="text-white/30 text-[10px] font-bold tracking-widest uppercase mb-2.5">✨ Features</p>
+        <div className="grid grid-cols-2 gap-2.5">
+          {HIGHLIGHTS.map(h => (
+            <div key={h.label} className="flex items-start gap-3 p-3.5 rounded-xl border border-white/8 bg-white/3">
+              <div className="w-7 h-7 rounded-lg bg-red-500/15 border border-red-500/20 flex items-center justify-center flex-shrink-0 text-red-400">
+                {h.icon}
+              </div>
+              <div className="min-w-0">
+                <p className="text-white text-xs font-bold leading-tight">{h.label}</p>
+                <p className="text-white/35 text-[10px] mt-0.5 leading-tight">{h.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Category pills */}
+      <div>
+        <p className="text-white/30 text-[10px] font-bold tracking-widest uppercase mb-2.5">🔥 Browse by Category</p>
+        <div className="flex flex-wrap gap-2">
+          {CATEGORIES.map(c => (
+            <Link key={c.label} href="/reels">
+              <span className={cn(
+                "inline-flex items-center px-3 py-1.5 rounded-full border text-xs font-semibold cursor-pointer hover:opacity-80 transition-opacity",
+                c.color,
+              )}>
+                {c.label}
+              </span>
+            </Link>
+          ))}
+        </div>
+      </div>
+
+      {/* Stats bar */}
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          { value: "195",  label: "Countries",  icon: "🌍" },
+          { value: "∞",    label: "Daily Reels", icon: "🎬" },
+          { value: "0",    label: "NSFW clips",  icon: "🛡️" },
+        ].map(s => (
+          <div key={s.label} className="rounded-xl border border-white/8 bg-white/3 p-3 text-center">
+            <p className="text-xl mb-0.5">{s.icon}</p>
+            <p className="text-white font-black text-sm">{s.value}</p>
+            <p className="text-white/35 text-[9px]">{s.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* CTA strip */}
+      <Link href="/reels">
+        <div className="flex items-center justify-between p-4 rounded-xl border border-red-500/25 bg-red-500/8 cursor-pointer hover:bg-red-500/15 transition-colors">
+          <div className="flex items-center gap-2">
+            <Repeat2 className="w-4 h-4 text-red-400" />
+            <span className="text-red-300 text-sm font-semibold">Open Reels Feed →</span>
+          </div>
+          <ArrowRight className="w-4 h-4 text-red-400" />
+        </div>
+      </Link>
+
+    </div>
+  );
+}
 
 // ── Shopping panel ────────────────────────────────────────────────────────────
 
@@ -392,9 +510,10 @@ function AIHubPanel() {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function MarketPage() {
-  const [activeTab, setActiveTab] = useState<TabId>("shopping");
+  const [activeTab, setActiveTab] = useState<TabId>("reels");
 
   const accentColor: Record<TabId, string> = {
+    reels:    "#ef4444",
     shopping: "#f59e0b",
     trading:  "#10b981",
     books:    "#8b5cf6",
@@ -408,7 +527,7 @@ export default function MarketPage() {
         {/* Page header */}
         <div className="mb-6">
           <h1 className="text-2xl font-bold text-white mb-1">Market & AI Hub</h1>
-          <p className="text-white/40 text-sm">Shopping · Trading · Books · AI Models</p>
+          <p className="text-white/40 text-sm">Reels · Shopping · Trading · Books · AI Models</p>
         </div>
 
         {/* Tab strip */}
@@ -443,6 +562,7 @@ export default function MarketPage() {
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.18 }}
           >
+            {activeTab === "reels"    && <ReelsPanel />}
             {activeTab === "shopping" && <ShoppingPanel />}
             {activeTab === "trading"  && <TradingPanel />}
             {activeTab === "books"    && <BooksPanel />}
