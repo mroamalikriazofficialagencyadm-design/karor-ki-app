@@ -21,6 +21,7 @@
  * without an extra DB round-trip.
  */
 import { logger }                 from "../logger.js";
+import { alertHighContentFailureRate, alertRouteDown } from "../alerting.js";
 import { seedVideoHealthTable, getVideosToCheck, checkAndPersist } from "./youtube-checker.js";
 import { findAndStoreReplacement }                                 from "./content-replacer.js";
 import { runAppHealthCheck }                                       from "./app-monitor.js";
@@ -97,6 +98,12 @@ async function runVideoHealthBatch() {
 
   selfHealingState.lastVideoCheckAt = new Date();
   await refreshCounts();
+
+  // Alert if more than 30% of content is inactive
+  const { videosInactive, videosTotal } = selfHealingState;
+  if (videosTotal > 0 && videosInactive / videosTotal > 0.3) {
+    alertHighContentFailureRate(videosInactive, videosTotal);
+  }
 }
 
 // ── App route monitor loop ────────────────────────────────────────────────────
@@ -118,6 +125,10 @@ async function runAppMonitor() {
       label: nonHealthy.map((r) => `${r.name}:${r.status}`).join(", "),
       at:    new Date(),
     });
+    // Fire an alert for any route that is fully down (not just degraded)
+    for (const r of nonHealthy.filter((r) => r.status === "down")) {
+      alertRouteDown(r.name, r.httpCode ?? null);
+    }
   }
 }
 

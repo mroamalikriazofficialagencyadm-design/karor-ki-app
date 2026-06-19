@@ -23,6 +23,7 @@
  */
 
 import { logger } from "./logger.js";
+import { alertCircuitOpen, alertCircuitRecovered } from "./alerting.js";
 
 type CircuitState = "CLOSED" | "OPEN" | "HALF_OPEN";
 
@@ -114,12 +115,14 @@ export class CircuitBreaker {
         { circuit: this.opts.name, failureCount: this.failureCount },
         `Circuit OPEN — upstream failures exceeded threshold`,
       );
+      alertCircuitOpen(this.opts.name, this.failureCount);
     } else if (next === "HALF_OPEN") {
       logger.info({ circuit: this.opts.name }, "Circuit HALF_OPEN — probing upstream");
     } else if (next === "CLOSED") {
       this.failureCount = 0;
       this.openedAt     = null;
       logger.info({ circuit: this.opts.name }, "Circuit CLOSED — upstream recovered");
+      alertCircuitRecovered(this.opts.name);
     }
   }
 

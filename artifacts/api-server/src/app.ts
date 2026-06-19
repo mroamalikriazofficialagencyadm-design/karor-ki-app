@@ -13,6 +13,7 @@ import { cdnHeaders }        from "./middleware/cdn-headers.js";
 import { startContentRobot }        from "./lib/content-robot.js";
 import { startBotScheduler }        from "./lib/bot-scheduler.js";
 import { startSelfHealingScheduler } from "./lib/self-healing/scheduler.js";
+import { alertServerStarted, alertMemoryPressure } from "./lib/alerting.js";
 
 const app: Express = express();
 
@@ -118,5 +119,22 @@ startBotScheduler();
 // Start the Self-Healing Scheduler
 // (YouTube video health checks every 10min, app route pings every 2min)
 startSelfHealingScheduler();
+
+// ── Startup alert — confirms recovery after any crash ─────────────────────────
+// Fires 10 s after boot (let server settle first).
+// If ALERT_WEBHOOK_URL is set, you'll receive a notification every time
+// the process restarts — which means you know instantly if it crashed.
+setTimeout(() => alertServerStarted(), 10_000);
+
+// ── Memory watchdog — alert if heap > 80% ────────────────────────────────────
+// Runs every 5 minutes. Alerts once per pressure event (5-min cooldown).
+setInterval(() => {
+  const mem = process.memoryUsage();
+  const usedMB  = parseFloat((mem.heapUsed  / 1_048_576).toFixed(1));
+  const totalMB = parseFloat((mem.heapTotal / 1_048_576).toFixed(1));
+  if (usedMB / totalMB > 0.80) {
+    alertMemoryPressure(usedMB, totalMB);
+  }
+}, 5 * 60 * 1_000);
 
 export default app;
