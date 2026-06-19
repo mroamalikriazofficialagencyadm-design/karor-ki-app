@@ -445,63 +445,168 @@ export function Snake() {
           onTouchEnd={onTouchEnd}
         />
 
-        {/* Idle overlay */}
+        {/* ── Idle / Launch screen ────────────────────────────────────────── */}
         {status === 'idle' && (
           <div style={{
             position:'absolute', inset:0, borderRadius:18,
-            background:'rgba(6,13,24,0.88)', backdropFilter:'blur(4px)',
-            display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:16,
+            background:'#030a12',
+            display:'flex', flexDirection:'column',
+            alignItems:'center', justifyContent:'flex-end',
+            overflow:'hidden',
           }}>
-            <div style={{ fontSize:60, lineHeight:1, filter:'drop-shadow(0 0 24px rgba(0,255,80,0.7))' }}>🐍</div>
-            <div style={{ color:'#00ff55', fontSize:26, fontWeight:900, letterSpacing:3, textShadow:'0 0 24px rgba(0,255,80,0.7)' }}>SNAKE</div>
-            <div style={{ color:'rgba(255,255,255,0.4)', fontSize:13, textAlign:'center', maxWidth:200, lineHeight:1.5 }}>
-              Eat apples to grow.<br/>Don't hit the walls!
-            </div>
-            <button
-              onClick={startGame}
+            {/* Ambient radial glow behind cobra */}
+            <div style={{
+              position:'absolute', inset:0,
+              background:'radial-gradient(ellipse 70% 60% at 50% 62%, rgba(0,200,60,0.18) 0%, transparent 70%)',
+            }}/>
+
+            {/* Cobra hero image */}
+            <img
+              src="/cobra.jpg"
+              alt="cobra"
               style={{
-                padding:'13px 36px', borderRadius:16,
-                background:'linear-gradient(135deg,#00ff55,#00aa33)',
-                color:'#001a08', fontWeight:900, fontSize:16,
-                border:'none', cursor:'pointer',
-                boxShadow:'0 0 28px rgba(0,255,80,0.5)',
-                letterSpacing:1,
+                position:   'absolute',
+                bottom:     52,
+                left:       '50%',
+                transform:  'translateX(-50%)',
+                height:     '72%',
+                width:      'auto',
+                objectFit:  'contain',
+                filter:     'drop-shadow(0 0 28px rgba(0,255,80,0.55)) drop-shadow(0 8px 24px rgba(0,0,0,0.9)) contrast(1.08) brightness(1.05)',
+                pointerEvents: 'none',
               }}
-            >
-              ▶ PLAY
-            </button>
+            />
+
+            {/* Bottom gradient fade so button floats cleanly */}
+            <div style={{
+              position:'absolute', bottom:0, left:0, right:0, height:'38%',
+              background:'linear-gradient(to top, #030a12 40%, transparent 100%)',
+              pointerEvents:'none',
+            }}/>
+
+            {/* Top: game title */}
+            <div style={{
+              position:'absolute', top:20, left:0, right:0,
+              textAlign:'center',
+            }}>
+              <div style={{
+                fontSize:32, fontWeight:900, letterSpacing:5,
+                color:'#00ff55',
+                textShadow:'0 0 30px rgba(0,255,80,0.9), 0 0 60px rgba(0,255,80,0.4)',
+                lineHeight:1,
+              }}>
+                SNAKE
+              </div>
+              <div style={{ color:'rgba(0,255,80,0.4)', fontSize:10.5, letterSpacing:3.5, marginTop:4 }}>
+                EAT · GROW · SURVIVE
+              </div>
+            </div>
+
+            {/* Bottom CTA */}
+            <div style={{ position:'relative', zIndex:5, width:'100%', textAlign:'center', paddingBottom:18 }}>
+              <button
+                onClick={startGame}
+                style={{
+                  padding:    '14px 52px',
+                  borderRadius: 18,
+                  background: 'linear-gradient(135deg,#00ff55 0%,#00cc44 60%,#009933 100%)',
+                  color:      '#001a08',
+                  fontWeight: 900,
+                  fontSize:   17,
+                  border:     'none',
+                  cursor:     'pointer',
+                  letterSpacing: 2,
+                  boxShadow:  '0 0 32px rgba(0,255,80,0.65), 0 4px 16px rgba(0,0,0,0.4)',
+                }}
+              >
+                ▶ PLAY
+              </button>
+            </div>
           </div>
         )}
 
-        {/* Game over overlay */}
+        {/* ── Game Over overlay ────────────────────────────────────────────── */}
         {status === 'over' && (
           <div style={{
             position:'absolute', inset:0, borderRadius:18,
-            background:'rgba(6,13,24,0.9)', backdropFilter:'blur(5px)',
-            display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:14,
+            background:'rgba(4,8,16,0.93)',
+            display:'flex', flexDirection:'column',
+            alignItems:'center', justifyContent:'flex-end',
+            overflow:'hidden',
           }}>
-            <div style={{ fontSize:56, lineHeight:1 }}>💀</div>
-            <div style={{ color:'#ff4444', fontSize:26, fontWeight:900, letterSpacing:2, textShadow:'0 0 20px rgba(255,40,40,0.7)' }}>
-              GAME OVER
-            </div>
-            <div style={{ color:'rgba(255,255,255,0.45)', fontSize:14, textAlign:'center', lineHeight:1.6 }}>
-              Score: <span style={{ color:'#00ff55', fontWeight:900 }}>{score}</span>
-              {score > 0 && score === best && (
-                <><br/><span style={{ color:'#ffd700', fontSize:12 }}>🏆 New Best!</span></>
-              )}
-            </div>
-            <button
-              onClick={startGame}
+            {/* Dimmed cobra in background */}
+            <img
+              src="/cobra.jpg"
+              alt="cobra"
               style={{
-                padding:'13px 36px', borderRadius:16,
-                background:'linear-gradient(135deg,#00ff55,#00aa33)',
-                color:'#001a08', fontWeight:900, fontSize:16,
-                border:'none', cursor:'pointer',
-                boxShadow:'0 0 28px rgba(0,255,80,0.5)',
+                position:   'absolute',
+                bottom:     60,
+                left:       '50%',
+                transform:  'translateX(-50%)',
+                height:     '62%',
+                width:      'auto',
+                objectFit:  'contain',
+                filter:     'grayscale(0.6) brightness(0.45) drop-shadow(0 0 14px rgba(255,40,40,0.35))',
+                pointerEvents: 'none',
               }}
-            >
-              🔄 RETRY
-            </button>
+            />
+            {/* Red vignette overlay */}
+            <div style={{
+              position:'absolute', inset:0,
+              background:'radial-gradient(ellipse 80% 70% at 50% 55%, transparent 30%, rgba(120,0,0,0.45) 100%)',
+              pointerEvents:'none',
+            }}/>
+            {/* Bottom gradient */}
+            <div style={{
+              position:'absolute', bottom:0, left:0, right:0, height:'45%',
+              background:'linear-gradient(to top, rgba(4,8,16,1) 40%, transparent)',
+              pointerEvents:'none',
+            }}/>
+
+            {/* Top: GAME OVER title */}
+            <div style={{ position:'absolute', top:22, left:0, right:0, textAlign:'center' }}>
+              <div style={{
+                fontSize:28, fontWeight:900, letterSpacing:4,
+                color:'#ff3333',
+                textShadow:'0 0 28px rgba(255,40,40,0.9), 0 0 56px rgba(255,0,0,0.4)',
+                lineHeight:1,
+              }}>
+                GAME OVER
+              </div>
+              <div style={{ color:'rgba(255,255,255,0.35)', fontSize:11, letterSpacing:1.5, marginTop:6 }}>
+                The cobra wins this round…
+              </div>
+            </div>
+
+            {/* Score badge */}
+            <div style={{ position:'relative', zIndex:5, textAlign:'center', marginBottom:14 }}>
+              <div style={{
+                display:'inline-flex', flexDirection:'column', alignItems:'center',
+                background:'rgba(0,0,0,0.55)', border:'1px solid rgba(255,255,255,0.1)',
+                borderRadius:14, padding:'10px 28px', marginBottom:14,
+              }}>
+                <span style={{ color:'rgba(255,255,255,0.4)', fontSize:10, letterSpacing:3, textTransform:'uppercase' }}>Score</span>
+                <span style={{ color:'#00ff55', fontSize:28, fontWeight:900, textShadow:'0 0 14px rgba(0,255,80,0.6)' }}>
+                  {String(score).padStart(4,'0')}
+                </span>
+                {score > 0 && score === best && (
+                  <span style={{ color:'#ffd700', fontSize:11, fontWeight:700 }}>🏆 New Best!</span>
+                )}
+              </div>
+              <br/>
+              <button
+                onClick={startGame}
+                style={{
+                  padding:'13px 44px', borderRadius:16,
+                  background:'linear-gradient(135deg,#00ff55,#009933)',
+                  color:'#001a08', fontWeight:900, fontSize:16,
+                  border:'none', cursor:'pointer', letterSpacing:1.5,
+                  boxShadow:'0 0 28px rgba(0,255,80,0.5)',
+                }}
+              >
+                🔄 RETRY
+              </button>
+            </div>
           </div>
         )}
       </div>
