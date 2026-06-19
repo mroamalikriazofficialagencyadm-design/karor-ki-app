@@ -16,8 +16,9 @@ import {
   Camera, CameraOff, Send, Lock, Crown, ArrowLeft,
   UserCircle, Plus, Search, Wifi, WifiOff, AlertCircle,
   ChevronRight, LogIn, Shield, Globe, Smartphone,
-  CheckCircle, XCircle, ChevronDown,
+  CheckCircle, XCircle, Check,
 } from "lucide-react";
+import { CountryCodePicker, type CountryCode, DEFAULT_COUNTRY, isoToFlag } from "@/components/ui/CountryCodePicker";
 import { cn } from "@/lib/utils";
 import { useSubscription } from "@/context/SubscriptionContext";
 import { useAuth } from "@/context/AuthContext";
@@ -69,21 +70,22 @@ function loadContacts(): Contact[] {
 function saveContacts(c: Contact[]) { localStorage.setItem(CONTACTS_KEY, JSON.stringify(c)); }
 function fmtTime(s: number) { return `${Math.floor(s/60)}:${(s%60).toString().padStart(2,"0")}`; }
 
-// ── Phone countries ────────────────────────────────────────────────────────────
-const PHONE_COUNTRIES = [
-  { code: "+92",  flag: "🇵🇰", name: "Pakistan"       },
-  { code: "+966", flag: "🇸🇦", name: "Saudi Arabia"    },
-  { code: "+971", flag: "🇦🇪", name: "UAE"             },
-  { code: "+1",   flag: "🇺🇸", name: "United States"   },
-  { code: "+44",  flag: "🇬🇧", name: "United Kingdom"  },
-  { code: "+91",  flag: "🇮🇳", name: "India"           },
-  { code: "+880", flag: "🇧🇩", name: "Bangladesh"      },
-  { code: "+20",  flag: "🇪🇬", name: "Egypt"           },
-  { code: "+90",  flag: "🇹🇷", name: "Turkey"          },
-  { code: "+62",  flag: "🇮🇩", name: "Indonesia"       },
-  { code: "+55",  flag: "🇧🇷", name: "Brazil"          },
-  { code: "+86",  flag: "🇨🇳", name: "China"           },
-];
+// ── Avatar color helper ────────────────────────────────────────────────────────
+const AVATAR_COLORS = ["#7c3aed","#2563eb","#059669","#d97706","#dc2626","#0891b2","#7e22ce","#0d9488","#b45309","#1d4ed8"];
+function avatarColor(name: string): string {
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) % AVATAR_COLORS.length;
+  return AVATAR_COLORS[h]!;
+}
+
+// ── Message time formatter ─────────────────────────────────────────────────────
+function fmtMsgTime(d: Date): string {
+  const now  = new Date();
+  const diff = now.getTime() - d.getTime();
+  if (diff < 86_400_000) return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  if (diff < 604_800_000) return d.toLocaleDateString([], { weekday: "short" });
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
 
 // ── Google icon ────────────────────────────────────────────────────────────────
 function GoogleIcon() {
@@ -216,11 +218,10 @@ export default function MalikPage() {
   type AuthLoading = "google" | "phone" | "phone-verify" | null;
   const [setupName,         setSetupName]         = useState("");
   const [phoneStep,         setPhoneStep]         = useState<PhoneStep>("input");
-  const [phoneCountry,      setPhoneCountry]      = useState(PHONE_COUNTRIES[0]!);
+  const [phoneCountry,      setPhoneCountry]      = useState<CountryCode>(DEFAULT_COUNTRY);
   const [phoneNum,          setPhoneNum]          = useState("");
   const [phoneOtp,          setPhoneOtp]          = useState("");
   const [phoneError,        setPhoneError]        = useState<string | null>(null);
-  const [showCountryPicker, setShowCountryPicker] = useState(false);
   const [authLoading,       setAuthLoading]       = useState<AuthLoading>(null);
   const [otpCountdown,      setOtpCountdown]      = useState(0);
   const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -259,7 +260,7 @@ export default function MalikPage() {
     if (digits.length < 7) return;
     setPhoneError(null);
     setAuthLoading("phone");
-    const full = `${phoneCountry.code}${digits}`;
+    const full = `${phoneCountry.dial}${digits}`;
     const { error } = await sendPhoneOtp(full, `rcv-${recaptchaId}`);
     setAuthLoading(null);
     if (error) { setPhoneError(error.message); return; }
@@ -281,7 +282,7 @@ export default function MalikPage() {
     if (otpCountdown > 0) return;
     setPhoneOtp(""); setPhoneError(null);
     setAuthLoading("phone");
-    const { error } = await sendPhoneOtp(`${phoneCountry.code}${phoneNum}`, `rcv-${recaptchaId}`);
+    const { error } = await sendPhoneOtp(`${phoneCountry.dial}${phoneNum}`, `rcv-${recaptchaId}`);
     setAuthLoading(null);
     if (error) { setPhoneError(error.message); return; }
     setOtpCountdown(60);
@@ -514,35 +515,14 @@ export default function MalikPage() {
                     <div className="flex-1 h-px bg-white/8"/>
                   </div>
 
-                  {/* Phone row */}
+                  {/* Phone row — searchable picker covering all 250 countries */}
                   <div className="flex gap-2">
-                    <button onClick={() => setShowCountryPicker(v => !v)}
-                      className="flex items-center gap-1 px-3 py-3 rounded-xl bg-white/6 border border-white/10 text-white text-sm font-medium whitespace-nowrap shrink-0">
-                      {phoneCountry.flag} {phoneCountry.code}
-                      <ChevronDown className="w-3 h-3 text-white/30 ml-0.5"/>
-                    </button>
+                    <CountryCodePicker value={phoneCountry} onChange={setPhoneCountry} />
                     <input value={phoneNum} onChange={e => setPhoneNum(e.target.value.replace(/\D/g, ""))}
                       onKeyDown={e => e.key === "Enter" && void handleSendPhoneOtp()}
                       type="tel" inputMode="numeric" placeholder="Phone number"
                       className="flex-1 px-4 py-3 rounded-xl bg-white/6 border border-white/10 text-white placeholder:text-white/25 focus:outline-none focus:border-purple-500/50 text-sm"/>
                   </div>
-
-                  {/* Country dropdown */}
-                  <AnimatePresence>
-                    {showCountryPicker && (
-                      <motion.div initial={{ opacity:0, y:-6 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0 }}
-                        className="rounded-xl border border-white/10 bg-[#111] overflow-auto max-h-48">
-                        {PHONE_COUNTRIES.map(c => (
-                          <button key={c.code} onClick={() => { setPhoneCountry(c); setShowCountryPicker(false); }}
-                            className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-white/6 text-left text-sm transition-colors">
-                            <span>{c.flag}</span>
-                            <span className="text-white/70 flex-1">{c.name}</span>
-                            <span className="text-white/30 text-xs font-mono">{c.code}</span>
-                          </button>
-                        ))}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
 
                   <button onClick={() => void handleSendPhoneOtp()}
                     disabled={phoneNum.replace(/\D/g,"").length < 7 || authLoading === "phone"}
@@ -591,7 +571,7 @@ export default function MalikPage() {
                     </div>
                     <p className="text-white font-bold">Enter verification code</p>
                     <p className="text-white/40 text-sm mt-1">
-                      Sent to {phoneCountry.flag} {phoneCountry.code} {phoneNum}
+                      Sent to {isoToFlag(phoneCountry.iso2)} {phoneCountry.dial} {phoneNum}
                     </p>
                   </div>
 
@@ -714,6 +694,23 @@ export default function MalikPage() {
     );
   }
 
+  // ── Contact search + guest block state ────────────────────────────────────
+  const [contactSearch,       setContactSearch]       = useState("");
+  const [guestBlockedContact, setGuestBlockedContact] = useState<Contact | null>(null);
+
+  function handleContactClick(c: Contact) {
+    if (isGuest) { setGuestBlockedContact(c); return; }
+    setActiveContact(c);
+    void ensureSharedKey(c);
+  }
+
+  const filteredContacts = contactSearch.trim()
+    ? contacts.filter(c =>
+        c.displayName.toLowerCase().includes(contactSearch.toLowerCase()) ||
+        c.id.toLowerCase().includes(contactSearch.toLowerCase())
+      )
+    : contacts;
+
   const activeMessages = activeContact ? (messages.get(activeContact.id) ?? []) : [];
 
   return (
@@ -725,6 +722,46 @@ export default function MalikPage() {
         {rtc.incomingCall && (
           <IncomingCallOverlay caller={rtc.incomingCall.fromName} callType={rtc.incomingCall.callType}
             onAccept={() => void rtc.acceptCall()} onReject={rtc.rejectCall} />
+        )}
+      </AnimatePresence>
+
+      {/* Guest gating modal — shown when guest taps a contact */}
+      <AnimatePresence>
+        {guestBlockedContact && (
+          <motion.div initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 pb-24 px-4"
+            onClick={() => setGuestBlockedContact(null)}>
+            <motion.div initial={{ y:50, opacity:0 }} animate={{ y:0, opacity:1 }} exit={{ y:50, opacity:0 }}
+              transition={{ type:"spring", damping:25, stiffness:300 }}
+              onClick={e => e.stopPropagation()}
+              className="w-full max-w-sm bg-[#0f0f18] rounded-3xl p-6 border border-white/10 shadow-2xl space-y-4">
+              <div className="text-center">
+                <div className="w-16 h-16 rounded-full mx-auto mb-3 flex items-center justify-center text-2xl font-bold text-white"
+                  style={{ background: avatarColor(guestBlockedContact.displayName) }}>
+                  {guestBlockedContact.displayName[0]?.toUpperCase()}
+                </div>
+                <p className="text-white font-bold text-lg">Sign in to message</p>
+                <p className="text-white/40 text-sm mt-1">
+                  Create a free account to chat with{" "}
+                  <span className="text-white/70 font-medium">{guestBlockedContact.displayName}</span>
+                </p>
+              </div>
+              <div className="space-y-2.5">
+                <button onClick={() => { setGuestBlockedContact(null); navigate("/login"); }}
+                  className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-sm transition-colors flex items-center justify-center gap-2">
+                  <LogIn className="w-4 h-4"/> Sign In / Create Account
+                </button>
+                <button onClick={() => setGuestBlockedContact(null)}
+                  className="w-full py-2.5 rounded-xl bg-white/6 text-white/40 text-sm hover:bg-white/10 transition-colors">
+                  Continue as Guest
+                </button>
+              </div>
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/3 border border-white/6">
+                <Lock className="w-3 h-3 text-white/20 shrink-0"/>
+                <p className="text-white/20 text-[10px]">Free accounts get E2EE messaging + unlimited audio calls worldwide</p>
+              </div>
+            </motion.div>
+          </motion.div>
         )}
       </AnimatePresence>
 
@@ -782,6 +819,19 @@ export default function MalikPage() {
             </div>
           </div>
 
+          {/* Contact search bar */}
+          <div className="px-3 pb-2.5 border-b border-white/6">
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/5 border border-white/8 focus-within:border-purple-500/30 transition-colors">
+              <Search className="w-3.5 h-3.5 text-white/25 shrink-0"/>
+              <input value={contactSearch} onChange={e => setContactSearch(e.target.value)}
+                placeholder="Search contacts or User ID…"
+                className="flex-1 bg-transparent text-white text-xs placeholder:text-white/25 focus:outline-none"/>
+              {contactSearch && (
+                <button onClick={() => setContactSearch("")} className="text-white/25 hover:text-white/50 text-xs transition-colors">✕</button>
+              )}
+            </div>
+          </div>
+
           {/* Add contact form */}
           <AnimatePresence>
             {showAddContact && (
@@ -804,28 +854,67 @@ export default function MalikPage() {
             )}
           </AnimatePresence>
 
-          {/* Contacts */}
+          {/* Contacts — WhatsApp-style */}
           <div className="flex-1 overflow-y-auto">
             {contacts.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full gap-3 text-white/20 px-6 text-center">
-                <Search className="w-8 h-8"/>
-                <p className="text-sm">No contacts yet</p>
-                <p className="text-xs">Tap + and share User IDs to connect</p>
+              <div className="flex flex-col items-center justify-center h-full gap-3 px-6 text-center">
+                <div className="w-16 h-16 rounded-full bg-white/4 flex items-center justify-center">
+                  <MessageSquare className="w-8 h-8 text-white/15"/>
+                </div>
+                <p className="text-white/30 text-sm font-medium">No contacts yet</p>
+                <p className="text-white/15 text-xs leading-relaxed">
+                  Tap <span className="text-purple-400">+</span> and share your User ID<br/>with friends to start chatting
+                </p>
               </div>
-            ) : contacts.map(c => (
-              <button key={c.id} onClick={() => { setActiveContact(c); void ensureSharedKey(c); }}
-                className={cn("w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-white/4 transition-colors border-b border-white/4",
-                  activeContact?.id === c.id && "bg-white/6")}>
-                <div className="w-10 h-10 rounded-full bg-purple-500/15 flex items-center justify-center flex-shrink-0">
-                  <span className="text-purple-300 font-bold text-sm">{c.displayName[0]?.toUpperCase()}</span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-white/80 text-sm font-medium truncate">{c.displayName}</p>
-                  <p className="text-white/25 text-xs truncate">{(messages.get(c.id) ?? []).at(-1)?.text ?? "No messages yet"}</p>
-                </div>
-                <ChevronRight className="w-4 h-4 text-white/15 flex-shrink-0"/>
-              </button>
-            ))}
+            ) : filteredContacts.length === 0 ? (
+              <div className="flex flex-col items-center justify-center h-full gap-2 text-white/20 px-6 text-center">
+                <Search className="w-6 h-6"/>
+                <p className="text-sm">No contacts match "{contactSearch}"</p>
+              </div>
+            ) : filteredContacts.map(c => {
+              const msgs    = messages.get(c.id) ?? [];
+              const lastMsg = msgs.at(-1);
+              const isMineLastMsg = lastMsg?.senderId === userId;
+              return (
+                <button key={c.id} onClick={() => handleContactClick(c)}
+                  className={cn(
+                    "w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-white/4 transition-colors border-b border-white/[0.04]",
+                    activeContact?.id === c.id && "bg-white/6",
+                  )}>
+                  {/* Avatar with online indicator */}
+                  <div className="relative flex-shrink-0">
+                    <div className="w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-lg"
+                      style={{ background: avatarColor(c.displayName) }}>
+                      {c.displayName[0]?.toUpperCase()}
+                    </div>
+                    {rtc.wsReady && (
+                      <div className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#07070f]"/>
+                    )}
+                  </div>
+                  {/* Name + last message + time */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-white font-semibold text-sm truncate">{c.displayName}</p>
+                      {lastMsg && (
+                        <p className="text-white/30 text-[10px] flex-shrink-0">{fmtMsgTime(lastMsg.createdAt)}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 mt-0.5">
+                      {isMineLastMsg && <Check className="w-3 h-3 text-purple-400/60 flex-shrink-0"/>}
+                      <p className="text-white/35 text-xs truncate flex-1">
+                        {lastMsg
+                          ? lastMsg.text
+                          : isGuest
+                            ? "Sign in to message"
+                            : "Tap to start chatting"
+                        }
+                      </p>
+                      {isGuest && <Lock className="w-2.5 h-2.5 text-white/15 flex-shrink-0"/>}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
 
           {/* VIP upsell */}
@@ -845,18 +934,27 @@ export default function MalikPage() {
         <div className={cn("flex flex-col flex-1", !activeContact && "hidden md:flex")}>
           {activeContact ? (
             <>
-              {/* Chat header */}
+              {/* Chat header — WhatsApp-style */}
               <div className="flex items-center gap-3 px-4 py-3 border-b border-white/8 flex-shrink-0">
-                <button onClick={() => setActiveContact(null)} className="md:hidden w-8 h-8 flex items-center justify-center">
+                <button onClick={() => setActiveContact(null)} className="md:hidden w-8 h-8 flex items-center justify-center -ml-1">
                   <ArrowLeft className="w-5 h-5 text-white/50"/>
                 </button>
-                <div className="w-9 h-9 rounded-full bg-purple-500/15 flex items-center justify-center flex-shrink-0">
-                  <span className="text-purple-300 font-bold">{activeContact.displayName[0]?.toUpperCase()}</span>
+                <div className="relative flex-shrink-0">
+                  <div className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold"
+                    style={{ background: avatarColor(activeContact.displayName) }}>
+                    {activeContact.displayName[0]?.toUpperCase()}
+                  </div>
+                  {rtc.wsReady && (
+                    <div className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#07070f]"/>
+                  )}
                 </div>
                 <div className="flex-1">
                   <p className="text-white font-semibold text-sm">{activeContact.displayName}</p>
-                  <p className="text-white/25 text-[10px] flex items-center gap-1">
-                    <Lock className="w-2.5 h-2.5"/> E2EE · AES-GCM-256
+                  <p className={cn("text-[10px] flex items-center gap-1", rtc.wsReady ? "text-emerald-400/70" : "text-white/25")}>
+                    {rtc.wsReady
+                      ? <><span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"/>online</>
+                      : <><Lock className="w-2.5 h-2.5"/> E2EE · AES-GCM-256</>
+                    }
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -874,25 +972,50 @@ export default function MalikPage() {
                 </div>
               </div>
 
-              {/* Messages */}
-              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-2">
+              {/* Messages — WhatsApp-style bubbles */}
+              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-1">
                 {activeMessages.length === 0 ? (
                   <div className="flex flex-col items-center justify-center h-full gap-3 text-white/15 text-center">
-                    <Lock className="w-8 h-8"/>
-                    <p className="text-sm">Messages are end-to-end encrypted.</p>
-                    <p className="text-xs">Say something to {activeContact.displayName} 👋</p>
+                    <div className="w-14 h-14 rounded-full bg-white/4 flex items-center justify-center">
+                      <Lock className="w-7 h-7"/>
+                    </div>
+                    <div>
+                      <p className="text-sm font-medium text-white/20">End-to-end encrypted</p>
+                      <p className="text-xs text-white/10 mt-1">Say hi to {activeContact.displayName} 👋</p>
+                    </div>
                   </div>
-                ) : activeMessages.map(m => {
+                ) : activeMessages.map((m, i) => {
                   const isMine = m.senderId === userId;
+                  const prevMsg = activeMessages[i - 1];
+                  const showAvatar = !isMine && (prevMsg?.senderId !== m.senderId);
                   return (
-                    <div key={m.id} className={cn("flex", isMine ? "justify-end" : "justify-start")}>
-                      <div className={cn("max-w-[75%] px-3.5 py-2.5 rounded-2xl text-sm",
-                        isMine ? "bg-purple-600 text-white rounded-br-sm" : "bg-white/8 text-white/80 rounded-bl-sm border border-white/6")}>
-                        <p className="leading-relaxed">{m.text}</p>
-                        <p className={cn("text-[9px] mt-0.5", isMine ? "text-purple-200/50" : "text-white/20")}>
-                          {m.createdAt.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})}
-                          {isMine && " · 🔒"}
-                        </p>
+                    <div key={m.id} className={cn("flex items-end gap-2", isMine ? "justify-end" : "justify-start", i > 0 && "mt-0.5")}>
+                      {/* Received: show colored initial dot */}
+                      {!isMine && (
+                        <div className={cn("w-6 h-6 rounded-full flex items-center justify-center text-white text-[9px] font-bold flex-shrink-0",
+                          !showAvatar && "opacity-0")}
+                          style={{ background: avatarColor(activeContact.displayName) }}>
+                          {activeContact.displayName[0]?.toUpperCase()}
+                        </div>
+                      )}
+                      <div className={cn(
+                        "max-w-[75%] px-3.5 py-2 rounded-2xl text-sm shadow-sm",
+                        isMine
+                          ? "bg-purple-600 text-white rounded-br-[4px]"
+                          : "bg-white/8 text-white/85 rounded-bl-[4px] border border-white/6",
+                      )}>
+                        <p className="leading-relaxed break-words">{m.text}</p>
+                        <div className={cn("flex items-center justify-end gap-1 mt-0.5",
+                          isMine ? "text-purple-200/50" : "text-white/20")}>
+                          <span className="text-[9px]">
+                            {m.createdAt.toLocaleTimeString([], { hour:"2-digit", minute:"2-digit" })}
+                          </span>
+                          {isMine && (
+                            rtc.wsReady
+                              ? <span className="text-[10px] tracking-tighter text-purple-200/60" title="Delivered">✓✓</span>
+                              : <Check className="w-2.5 h-2.5 text-purple-200/40"/>
+                          )}
+                        </div>
                       </div>
                     </div>
                   );

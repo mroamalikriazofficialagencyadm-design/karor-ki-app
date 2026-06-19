@@ -9,23 +9,10 @@
  */
 import { useState, useRef, useEffect, useCallback, useId } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Phone, Mail, ArrowLeft, RefreshCw, CheckCircle, AlertCircle, ChevronDown } from "lucide-react";
+import { Phone, Mail, ArrowLeft, RefreshCw, CheckCircle, AlertCircle } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useLocation } from "wouter";
-
-/* ── Country codes ───────────────────────────────────────────────────────────*/
-const COUNTRIES = [
-  { code: "+92",  flag: "🇵🇰", name: "Pakistan"      },
-  { code: "+966", flag: "🇸🇦", name: "Saudi Arabia"   },
-  { code: "+971", flag: "🇦🇪", name: "UAE"            },
-  { code: "+1",   flag: "🇺🇸", name: "United States"  },
-  { code: "+44",  flag: "🇬🇧", name: "United Kingdom" },
-  { code: "+91",  flag: "🇮🇳", name: "India"          },
-  { code: "+880", flag: "🇧🇩", name: "Bangladesh"     },
-  { code: "+20",  flag: "🇪🇬", name: "Egypt"          },
-  { code: "+90",  flag: "🇹🇷", name: "Turkey"         },
-  { code: "+62",  flag: "🇮🇩", name: "Indonesia"      },
-];
+import { CountryCodePicker, type CountryCode, DEFAULT_COUNTRY } from "@/components/ui/CountryCodePicker";
 
 const OTP_LEN = 6;
 const RESEND_S = 60;
@@ -179,16 +166,15 @@ export default function LoginPage() {
   const [step,          setStep]          = useState<Step>("method");
   const [otpMode,       setOtpMode]       = useState<OtpMode>("email");
   const [email,         setEmail]         = useState("");
-  const [country,       setCountry]       = useState(COUNTRIES[0]!);
+  const [country,       setCountry]       = useState<CountryCode>(DEFAULT_COUNTRY);
   const [phoneNum,      setPhoneNum]      = useState("");
   const [otp,           setOtp]           = useState("");
   const [countdown,     setCountdown]     = useState(0);
   const [loading,       setLoading]       = useState(false);
   const [socialLoading, setSocialLoading] = useState<SocialId | null>(null);
   const [error,         setError]         = useState<string | null>(null);
-  const [showCountry,   setShowCountry]   = useState(false);
 
-  const fullPhone = `${country.code}${phoneNum.replace(/\D/g, "")}`;
+  const fullPhone = `${country.dial}${phoneNum.replace(/\D/g, "")}`;
   const sentTo    = otpMode === "email" ? email : fullPhone;
 
   /* ── Countdown ── */
@@ -361,34 +347,10 @@ export default function LoginPage() {
                   {/* Firebase setup guide — shown only when not yet configured */}
                   {!hasFirebase && <FirebaseSetupGuide />}
 
-                  {/* Country picker */}
-                  <div className="relative">
-                    <button onClick={() => setShowCountry(v => !v)}
-                      className="w-full flex items-center gap-2 px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white text-sm hover:border-purple-500/30 transition-colors">
-                      <span className="text-lg">{country.flag}</span>
-                      <span className="font-medium">{country.name}</span>
-                      <span className="text-white/40">{country.code}</span>
-                      <ChevronDown className="w-4 h-4 text-white/30 ml-auto" />
-                    </button>
-                    {showCountry && (
-                      <div className="absolute z-50 top-full mt-1 w-full max-h-48 overflow-y-auto rounded-xl bg-[#111] border border-white/10 shadow-2xl">
-                        {COUNTRIES.map(c => (
-                          <button key={c.code + c.name} onClick={() => { setCountry(c); setShowCountry(false); }}
-                            className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-white hover:bg-white/5 transition-colors">
-                            <span className="text-base">{c.flag}</span>
-                            <span>{c.name}</span>
-                            <span className="ml-auto text-white/30 text-xs">{c.code}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
+                  {/* Country picker + phone input */}
                   <div className="flex gap-2">
-                    <div className="flex items-center px-3 rounded-xl bg-white/5 border border-white/10 text-white/50 text-sm font-mono flex-shrink-0">
-                      {country.code}
-                    </div>
-                    <input type="tel" placeholder="3XX XXXXXXX"
+                    <CountryCodePicker value={country} onChange={setCountry} showName />
+                    <input type="tel" placeholder="Phone number"
                       value={phoneNum} onChange={e => setPhoneNum(e.target.value)}
                       onKeyDown={e => e.key === "Enter" && hasFirebase && handleSend()}
                       className="flex-1 px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/25 focus:outline-none focus:border-purple-500/50 transition-colors font-mono tracking-wide"
