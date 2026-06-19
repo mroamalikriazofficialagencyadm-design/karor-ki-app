@@ -19,6 +19,7 @@ import {
   Eye, EyeOff, LogOut, CreditCard, ExternalLink, BadgeCheck, Clock,
   Bell, BellRing, Save, Link2, Youtube, Instagram, Facebook, Twitter,
   MessageCircle, Mail, Globe, X, Hash,
+  Film, Tv, PlaySquare, Radio, Play, WifiOff,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -894,6 +895,193 @@ function CommandTerminal({ secret }: { secret: string }) {
   );
 }
 
+// ── Content Sync Panel ─────────────────────────────────────────────────────────
+
+interface SyncSection {
+  section:    string;
+  lastRunAt:  string | null;
+  nextRunAt:  string | null;
+  enabled:    boolean;
+  totalAdded: number;
+  itemCount:  number;
+}
+interface SyncStatusResponse {
+  sections:        SyncSection[];
+  schedulerActive: boolean;
+}
+
+const SYNC_ICONS: Record<string, React.ElementType> = {
+  movie: Film,
+  drama: Tv,
+  clip:  PlaySquare,
+  live:  Radio,
+};
+const SYNC_LABELS: Record<string, string> = {
+  movie: "Movies",
+  drama: "Dramas",
+  clip:  "Clips",
+  live:  "Live",
+};
+const SYNC_COLORS: Record<string, { icon: string; bg: string; border: string }> = {
+  movie: { icon: "text-blue-400",    bg: "bg-blue-500/10",    border: "border-blue-500/20"    },
+  drama: { icon: "text-purple-400",  bg: "bg-purple-500/10",  border: "border-purple-500/20"  },
+  clip:  { icon: "text-emerald-400", bg: "bg-emerald-500/10", border: "border-emerald-500/20" },
+  live:  { icon: "text-red-400",     bg: "bg-red-500/10",     border: "border-red-500/20"     },
+};
+
+function ContentSyncPanel({ secret }: { secret: string }) {
+  const [data,     setData]     = useState<SyncStatusResponse | null>(null);
+  const [syncing,  setSyncing]  = useState(false);
+  const [syncDone, setSyncDone] = useState(false);
+  const [error,    setError]    = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(api("/bots/sync-status"), {
+        headers: { "X-Admin-Secret": secret },
+      });
+      if (res.ok) setData(await res.json() as SyncStatusResponse);
+    } catch { /* ignore */ }
+  }, [secret]);
+
+  useEffect(() => {
+    void load();
+    const iv = setInterval(() => void load(), 60_000);
+    return () => clearInterval(iv);
+  }, [load]);
+
+  async function handleSyncAll() {
+    setSyncing(true);
+    setError("");
+    setSyncDone(false);
+    try {
+      const res = await fetch(api("/bots/trigger/all"), {
+        method: "POST",
+        headers: { "X-Admin-Secret": secret, "Content-Type": "application/json" },
+      });
+      if (res.ok) {
+        setSyncDone(true);
+        setTimeout(() => setSyncDone(false), 5000);
+        // Reload status after a short delay to reflect new timestamps
+        setTimeout(() => void load(), 4000);
+      } else {
+        const d = await res.json() as { error?: string };
+        setError(d.error ?? "Sync failed");
+      }
+    } catch {
+      setError("Network error — try again");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  return (
+    <div className="rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/8 to-teal-700/5 overflow-hidden">
+      {/* Header row */}
+      <div className="flex items-center gap-3 px-5 py-4">
+        <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center flex-shrink-0">
+          <Bot className="w-4 h-4 text-emerald-400" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <p className="text-sm font-semibold text-white/90">Content Sync Status</p>
+            {data && (
+              <span className={cn(
+                "text-[9px] px-1.5 py-0.5 rounded-full font-bold tracking-wide uppercase border",
+                data.schedulerActive
+                  ? "text-emerald-300 bg-emerald-500/12 border-emerald-500/20"
+                  : "text-yellow-300 bg-yellow-500/12 border-yellow-500/20"
+              )}>
+                {data.schedulerActive ? "● Active" : "○ Idle"}
+              </span>
+            )}
+          </div>
+          <p className="text-[10px] text-white/35">Last updated timestamps per content type</p>
+        </div>
+        <Link href="/admin/bots">
+          <span className="text-emerald-400 text-xs hover:text-emerald-300 flex items-center gap-1 flex-shrink-0">
+            Manage <ArrowRight className="w-3 h-3" />
+          </span>
+        </Link>
+      </div>
+
+      {/* Section grid */}
+      <div className="px-5 pb-4 border-t border-white/8">
+        {!data ? (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4">
+            {[1,2,3,4].map(i => (
+              <div key={i} className="h-20 rounded-xl bg-white/3 animate-pulse border border-white/6" />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4">
+            {data.sections.map(sec => {
+              const Icon  = SYNC_ICONS[sec.section] ?? Bot;
+              const color = SYNC_COLORS[sec.section] ?? { icon: "text-white/40", bg: "bg-white/5", border: "border-white/10" };
+              const label = SYNC_LABELS[sec.section] ?? sec.section;
+
+              const lastRunDiff = sec.lastRunAt
+                ? Date.now() - new Date(sec.lastRunAt).getTime()
+                : null;
+              const isStale = lastRunDiff === null || lastRunDiff > 4 * 60 * 60 * 1000;
+
+              return (
+                <div
+                  key={sec.section}
+                  className={cn(
+                    "rounded-xl p-3 border flex flex-col gap-1.5",
+                    color.bg, color.border,
+                  )}
+                >
+                  <div className="flex items-center gap-2">
+                    <Icon className={cn("w-3.5 h-3.5", color.icon)} />
+                    <span className="text-white/70 text-xs font-semibold">{label}</span>
+                    {!sec.enabled && (
+                      <WifiOff className="w-3 h-3 text-white/25 ml-auto" />
+                    )}
+                  </div>
+                  <p className={cn("text-[10px] font-medium leading-none", isStale ? "text-yellow-300/80" : "text-white/50")}>
+                    {sec.lastRunAt
+                      ? timeAgo(sec.lastRunAt)
+                      : "Never run"}
+                  </p>
+                  <p className="text-[10px] text-white/25 leading-none">
+                    {sec.itemCount.toLocaleString()} items
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Sync All button + status */}
+        <div className="flex items-center gap-3 mt-4">
+          <button
+            onClick={handleSyncAll}
+            disabled={syncing}
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-bold transition-all"
+          >
+            {syncing
+              ? <Loader2 className="w-4 h-4 animate-spin" />
+              : <Play className="w-4 h-4" />}
+            {syncing ? "Syncing…" : "Sync All Content"}
+          </button>
+          {syncDone && (
+            <span className="flex items-center gap-1.5 text-emerald-300 text-xs font-semibold">
+              <CheckCircle2 className="w-4 h-4" /> All bots triggered
+            </span>
+          )}
+          {error && (
+            <span className="flex items-center gap-1.5 text-red-300 text-xs">
+              <XCircle className="w-3.5 h-3.5" /> {error}
+            </span>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Main dashboard ─────────────────────────────────────────────────────────────
 
 function Dashboard({ secret, onLogout }: { secret: string; onLogout: () => void }) {
@@ -1003,6 +1191,12 @@ function Dashboard({ secret, onLogout }: { secret: string; onLogout: () => void 
               />
             </div>
           ) : null}
+        </div>
+
+        {/* ── Content Sync ── */}
+        <div>
+          <p className="text-white/30 text-[10px] font-bold tracking-widest uppercase mb-3">🔄 Content Sync</p>
+          <ContentSyncPanel secret={secret} />
         </div>
 
         {/* ── Financial snapshot ── */}

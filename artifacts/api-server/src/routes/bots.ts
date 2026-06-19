@@ -31,16 +31,22 @@ router.get("/bots/status", async (_req, res) => {
     const schedulerStatus = getBotSchedulerStatus();
     const dbSettings      = await db.select().from(botSettings).orderBy(botSettings.section);
 
-    // Merge scheduler live state with DB settings
+    // Merge scheduler live state with DB settings.
+    // Prefer the DB lastRunAt when the in-memory value is null (e.g. after a restart
+    // before seedFromDb() completes).
     const merged = schedulerStatus.map(s => {
-      const dbRow = dbSettings.find(d => d.section === s.section && d.country === "ALL");
+      const dbRow     = dbSettings.find(d => d.section === s.section && d.country === "ALL");
+      const lastRunAt = s.lastRunAt ?? dbRow?.lastRunAt?.toISOString() ?? null;
+      const nextRunAt = s.nextRunAt ?? dbRow?.nextRunAt?.toISOString() ?? null;
       return {
         ...s,
-        enabled:          dbRow?.enabled     ?? true,
-        dailyLimit:       dbRow?.dailyLimit  ?? 20,
-        totalAdded:       dbRow?.totalAdded  ?? 0,
-        dbLastRunAt:      dbRow?.lastRunAt?.toISOString() ?? null,
-        dbNextRunAt:      dbRow?.nextRunAt?.toISOString() ?? null,
+        lastRunAt,
+        nextRunAt,
+        enabled:     dbRow?.enabled     ?? true,
+        dailyLimit:  dbRow?.dailyLimit  ?? 20,
+        totalAdded:  dbRow?.totalAdded  ?? 0,
+        dbLastRunAt: dbRow?.lastRunAt?.toISOString() ?? null,
+        dbNextRunAt: dbRow?.nextRunAt?.toISOString() ?? null,
       };
     });
 
@@ -129,6 +135,52 @@ router.post("/bots/trigger/:section", async (req, res) => {
       return;
     }
     res.json({ ok: true, section, message: `${section} bot run complete` });
+  }
+});
+
+// ── GET /api/bots/sync-status ─────────────────────────────────────────────────
+// Public-facing endpoint — returns per-section content counts and last-run
+// timestamps. Used by the main admin dashboard "Content Sync" widget.
+router.get("/bots/sync-status", async (_req, res) => {
+  try {
+    const [dbRows, typeCounts] = await Promise.all([
+      // Last run time + enabled flag per media section from bot_settings
+      db.select({
+        section:   botSettings.section,
+        lastRunAt: botSettings.lastRunAt,
+        nextRunAt: botSettings.nextRunAt,
+        enabled:   botSettings.enabled,
+        totalAdded:botSettings.totalAdded,
+      }).from(botSettings).where(eq(botSettings.country, "ALL")),
+
+      // Item count per type from the media library
+      db.execute(
+        sql`SELECT type, count(*)::int AS count FROM media_library GROUP BY type`
+      ),
+    ]);
+
+    const countMap: Record<string, number> = {};
+    for (const row of (typeCounts.rows as { type: string; count: number }[])) {
+      countMap[row.type] = row.count;
+    }
+
+    const sections = ["movie", "drama", "clip", "live"].map(section => {
+      const row = dbRows.find(r => r.section === section);
+      return {
+        section,
+        lastRunAt:  row?.lastRunAt?.toISOString() ?? null,
+        nextRunAt:  row?.nextRunAt?.toISOString() ?? null,
+        enabled:    row?.enabled ?? true,
+        totalAdded: row?.totalAdded ?? 0,
+        itemCount:  countMap[section] ?? 0,
+      };
+    });
+
+    const schedulerOk = sections.some(s => s.lastRunAt !== null);
+    res.json({ sections, schedulerActive: schedulerOk });
+  } catch (err) {
+    logger.error({ err }, "GET /bots/sync-status failed");
+    res.status(500).json({ error: "Failed to fetch sync status" });
   }
 });
 

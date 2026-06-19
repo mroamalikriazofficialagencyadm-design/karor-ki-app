@@ -17,8 +17,8 @@ import { logger } from "./logger.js";
 import { registerManagedBot, startBotWatchdog } from "./bot-watchdog.js";
 import { alertBotError } from "./alerting.js";
 import { db } from "@workspace/db";
-import { mediaLibrary } from "@workspace/db";
-import { lt } from "drizzle-orm";
+import { mediaLibrary, botSettings } from "@workspace/db";
+import { lt, eq, and } from "drizzle-orm";
 import {
   runMovieBot,
   runDramaBot,
@@ -115,29 +115,63 @@ function scheduleBot(key: string): void {
 
 let started = false;
 
+/**
+ * Seed in-memory BOTS state from the DB on startup.
+ * This ensures lastRunAt/nextRunAt survive server restarts — without it
+ * every restart shows "Never" in the admin until the first interval fires.
+ */
+async function seedFromDb(): Promise<void> {
+  try {
+    const rows = await db
+      .select()
+      .from(botSettings)
+      .where(and(eq(botSettings.country, "ALL")));
+
+    for (const row of rows) {
+      const bot = BOTS[row.section];
+      if (!bot) continue;
+      if (row.lastRunAt) bot.lastRunAt = row.lastRunAt;
+      if (row.nextRunAt) {
+        // If the persisted nextRunAt is already in the past, schedule for
+        // one intervalMs from now so we don't pile up missed runs.
+        const persisted = row.nextRunAt.getTime();
+        bot.nextRunAt = persisted > Date.now()
+          ? row.nextRunAt
+          : new Date(Date.now() + bot.intervalMs);
+      }
+    }
+    logger.info("BotScheduler: seeded in-memory state from DB");
+  } catch (err) {
+    logger.warn({ err }, "BotScheduler: failed to seed from DB — using defaults");
+  }
+}
+
 export function startBotScheduler(): void {
   if (started) return;
   started = true;
   logger.info("BotScheduler: starting — Movie(2h) Drama(2h) Clip(2h) Live(30m) TMDB(2h) Archive(2h) YtScraper(4h) Pruner(24h)");
 
-  // Run bots once on startup (movie/drama/clip/live)
-  void runAllBotsOnce().then(() => {
-    logger.info("BotScheduler: initial population run complete");
-    const now = Date.now();
-    for (const bot of Object.values(BOTS)) {
-      bot.lastRunAt = new Date(now);
-      bot.nextRunAt = new Date(now + bot.intervalMs);
+  // Seed in-memory timestamps from DB before scheduling
+  void seedFromDb().then(() => {
+    // Run bots once on startup (movie/drama/clip/live)
+    void runAllBotsOnce().then(() => {
+      logger.info("BotScheduler: initial population run complete");
+      const now = Date.now();
+      for (const bot of Object.values(BOTS)) {
+        bot.lastRunAt = new Date(now);
+        bot.nextRunAt = new Date(now + bot.intervalMs);
+      }
+    });
+
+    // Schedule periodic runs and register each bot with the hung-bot watchdog
+    for (const key of Object.keys(BOTS)) {
+      scheduleBot(key);
+      registerManagedBot(key, BOTS[key]!);
     }
+
+    // Start the hung-bot watchdog (checks every 60 s for stuck isRunning flags)
+    startBotWatchdog();
   });
-
-  // Schedule periodic runs and register each bot with the hung-bot watchdog
-  for (const key of Object.keys(BOTS)) {
-    scheduleBot(key);
-    registerManagedBot(key, BOTS[key]!);
-  }
-
-  // Start the hung-bot watchdog (checks every 60 s for stuck isRunning flags)
-  startBotWatchdog();
 }
 
 export function stopBotScheduler(): void {
