@@ -18,20 +18,39 @@ import { z } from "zod/v4";
 // One active row per user. plan_id matches the SUBSCRIPTION_PLANS constant.
 
 export const userSubscriptions = pgTable("user_subscriptions", {
-  id:               serial("id").primaryKey(),
-  userId:           text("user_id").notNull().unique(), // anonymous UUID from client
-  planId:           text("plan_id").notNull(),          // 'monthly' | 'quarterly' | 'annual'
-  status:           text("status").notNull().default("active"), // active | cancelled | expired
-  paymentReference: text("payment_reference"),          // filled by payment provider webhook
-  startedAt:        timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
-  expiresAt:        timestamp("expires_at", { withTimezone: true }).notNull(),
-  createdAt:        timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt:        timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  id:                    serial("id").primaryKey(),
+  userId:                text("user_id").notNull().unique(),
+  planId:                text("plan_id").notNull(),
+  status:                text("status").notNull().default("active"), // active | cancelled | expired
+  paymentReference:      text("payment_reference"),
+  stripeCustomerId:      text("stripe_customer_id"),      // Stripe Customer ID (payment vault)
+  stripeSubscriptionId:  text("stripe_subscription_id"),  // Stripe Subscription ID
+  cancelAtPeriodEnd:     boolean("cancel_at_period_end").notNull().default(false),
+  autoRenewalEnabled:    boolean("auto_renewal_enabled").notNull().default(true),
+  startedAt:             timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  expiresAt:             timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt:             timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt:             timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const insertUserSubscriptionSchema = createInsertSchema(userSubscriptions).omit({ id: true, createdAt: true, updatedAt: true });
 export type InsertUserSubscription = z.infer<typeof insertUserSubscriptionSchema>;
 export type UserSubscription = typeof userSubscriptions.$inferSelect;
+
+// ── renewal_notifications ─────────────────────────────────────────────────────
+// Stores 24-hour pre-renewal alerts triggered by invoice.upcoming webhook
+export const renewalNotifications = pgTable("renewal_notifications", {
+  id:             serial("id").primaryKey(),
+  userId:         text("user_id").notNull(),
+  subscriptionId: text("subscription_id").notNull(),
+  type:           text("type").notNull().default("upcoming_renewal"),
+  message:        text("message").notNull(),
+  renewalDate:    timestamp("renewal_date", { withTimezone: true }).notNull(),
+  read:           boolean("read").notNull().default(false),
+  createdAt:      timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type RenewalNotification = typeof renewalNotifications.$inferSelect;
 
 // ── malik_rooms ───────────────────────────────────────────────────────────────
 // Rooms are created per 1:1 or group conversation.
