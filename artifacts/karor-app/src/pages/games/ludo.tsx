@@ -1,12 +1,11 @@
 /**
- * ludo.tsx — Premium Ludo (Ludo Star style)
+ * ludo.tsx — Premium 4-Player Ludo (Ludo Star style)
  *
- * Design overhaul:
- *  • No "CPU" or robot references — all 4 players look human
- *  • Correct classic Ludo palette: Red · Blue · Green · true Yellow (not amber)
- *  • Token color matches yard color exactly
- *  • Smooth CSS-transition animation: tokens SLIDE between cells (no jumping)
- *  • Top HUD · 4-corner player panels · emoji chat · Free Undo · sparkles
+ * 4 players: Red (You) vs Blue (Alex) + Yellow (Sara) + Green (Raza) [AI]
+ *  • Every yard is populated with its matching-color tokens
+ *  • Each color exits its own yard and enters the path at its own entry point
+ *  • Tokens slide step-by-step via CSS transitions — no jumping
+ *  • No CPU/robot labels anywhere — all opponents look human
  */
 
 import { useState, useEffect, useRef, CSSProperties } from "react";
@@ -15,65 +14,72 @@ import { Settings, Info, X, Smile, MessageCircle, RotateCcw, Gem } from "lucide-
 // ── Board geometry ─────────────────────────────────────────────────────────────
 
 const PATH: [number, number][] = [
-  [6,1],[6,2],[6,3],[6,4],[6,5],
-  [5,6],[4,6],[3,6],[2,6],[1,6],[0,6],
-  [0,7],[0,8],
-  [1,8],[2,8],[3,8],[4,8],[5,8],
-  [6,9],[6,10],[6,11],[6,12],[6,13],[6,14],
-  [7,14],[8,14],
-  [8,13],[8,12],[8,11],[8,10],[8,9],
-  [9,8],[10,8],[11,8],[12,8],[13,8],[14,8],
-  [14,7],[14,6],
-  [13,6],[12,6],[11,6],[10,6],[9,6],
-  [8,5],[8,4],[8,3],[8,2],[8,1],[8,0],
-  [7,0],[6,0],
+  [6,1],[6,2],[6,3],[6,4],[6,5],          //  0– 4  Red entry lane
+  [5,6],[4,6],[3,6],[2,6],[1,6],[0,6],    //  5–10
+  [0,7],[0,8],                             // 11–12
+  [1,8],[2,8],[3,8],[4,8],[5,8],          // 13–17  Blue entry lane
+  [6,9],[6,10],[6,11],[6,12],[6,13],[6,14],// 18–23
+  [7,14],[8,14],                           // 24–25
+  [8,13],[8,12],[8,11],[8,10],[8,9],       // 26–30  Yellow entry lane
+  [9,8],[10,8],[11,8],[12,8],[13,8],[14,8],// 31–36
+  [14,7],[14,6],                           // 37–38
+  [13,6],[12,6],[11,6],[10,6],[9,6],       // 39–43  Green entry lane
+  [8,5],[8,4],[8,3],[8,2],[8,1],[8,0],    // 44–49
+  [7,0],[6,0],                             // 50–51
 ];
 
-const RED_HOME:  [number,number][] = [[7,1],[7,2],[7,3],[7,4],[7,5]];
-const BLUE_HOME: [number,number][] = [[1,7],[2,7],[3,7],[4,7],[5,7]];
-const RED_YARD:  [number,number][] = [[10,1],[10,3],[12,1],[12,3]];
-const BLUE_YARD: [number,number][] = [[2,10],[2,12],[4,10],[4,12]];
-
+// Home lanes (steps 52–56)
+const RED_HOME:    [number,number][] = [[7,1],[7,2],[7,3],[7,4],[7,5]];
+const BLUE_HOME:   [number,number][] = [[1,7],[2,7],[3,7],[4,7],[5,7]];
 const YELLOW_HOME: [number,number][] = [[7,9],[7,10],[7,11],[7,12],[7,13]];
 const GREEN_HOME:  [number,number][] = [[9,7],[10,7],[11,7],[12,7],[13,7]];
 
-const GREEN_YARD_SLOTS:  [number,number][] = [[2,1],[2,3],[4,1],[4,3]];
-const YELLOW_YARD_SLOTS: [number,number][] = [[10,10],[10,12],[12,10],[12,12]];
+const HOMES = [RED_HOME, BLUE_HOME, YELLOW_HOME, GREEN_HOME] as const;
 
-const RED_ENTRY  = 0;
-const BLUE_ENTRY = 13;
+// Yard token slots (initial positions, steps = -1)
+const RED_YARD:    [number,number][] = [[10,1],[10,3],[12,1],[12,3]];
+const BLUE_YARD:   [number,number][] = [[2,10],[2,12],[4,10],[4,12]];
+const YELLOW_YARD: [number,number][] = [[10,10],[10,12],[12,10],[12,12]];
+const GREEN_YARD:  [number,number][] = [[2,1],[2,3],[4,1],[4,3]];
+
+const YARDS = [RED_YARD, BLUE_YARD, YELLOW_YARD, GREEN_YARD] as const;
+
+// Each player's entry step on PATH
+const ENTRIES = [0, 13, 26, 39] as const;
+
 const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 
-// ── Classic Ludo Color Palette — matching Ludo Star reference exactly ──────────
-//  Red   #f44336  ·  Blue   #2979ff  ·  Green  #43a047  ·  Yellow (amber) #f5a623
+// ── Color palette — matching Ludo Star reference ────────────────────────────────
 
 const C = {
   red: {
-    yard:   '#c62828',  inner:  '#f44336',
-    path:   '#ffcdd2',  home:   ['#ffcdd2','#f44336'] as [string,string],
-    token1: '#ff8a80',  token2: '#f44336',  token3: '#b71c1c',
+    yard:   '#c62828', inner:  '#f44336',
+    path:   '#ffcdd2', home:   ['#ffcdd2','#f44336'] as [string,string],
+    token1: '#ff8a80', token2: '#f44336', token3: '#b71c1c',
     ring:   '#ff5252',
   },
   blue: {
-    yard:   '#1565c0',  inner:  '#2979ff',
-    path:   '#bbdefb',  home:   ['#bbdefb','#2979ff'] as [string,string],
-    token1: '#82b1ff',  token2: '#2979ff',  token3: '#0d47a1',
+    yard:   '#1565c0', inner:  '#2979ff',
+    path:   '#bbdefb', home:   ['#bbdefb','#2979ff'] as [string,string],
+    token1: '#82b1ff', token2: '#2979ff', token3: '#0d47a1',
     ring:   '#448aff',
   },
-  green: {
-    yard:   '#2e7d32',  inner:  '#43a047',
-    path:   '#c8e6c9',  home:   ['#c8e6c9','#43a047'] as [string,string],
-    token1: '#a5d6a7',  token2: '#43a047',  token3: '#1b5e20',
-    ring:   '#69f0ae',
-  },
   yellow: {
-    // Warm amber/gold — matching Ludo Star reference (NOT neon yellow)
-    yard:   '#c47600',  inner:  '#f5a623',
-    path:   '#ffe0b2',  home:   ['#ffe0b2','#f5a623'] as [string,string],
-    token1: '#ffcc80',  token2: '#f5a623',  token3: '#e65100',
+    yard:   '#c47600', inner:  '#f5a623',
+    path:   '#ffe0b2', home:   ['#ffe0b2','#f5a623'] as [string,string],
+    token1: '#ffcc80', token2: '#f5a623', token3: '#e65100',
     ring:   '#ffb74d',
   },
+  green: {
+    yard:   '#2e7d32', inner:  '#43a047',
+    path:   '#c8e6c9', home:   ['#c8e6c9','#43a047'] as [string,string],
+    token1: '#a5d6a7', token2: '#43a047', token3: '#1b5e20',
+    ring:   '#69f0ae',
+  },
 } as const;
+
+// Indexed palette for 4-player lookups: [Red, Blue, Yellow, Green]
+const CP_ARR = [C.red, C.blue, C.yellow, C.green] as const;
 
 // ── Cell map ───────────────────────────────────────────────────────────────────
 
@@ -121,10 +127,10 @@ function cellBg(kind: CellKind, r: number, c: number): CSSProperties {
     case 'path_blue':   return { background: C.blue.path,   border: `0.5px solid ${C.blue.inner}40` };
     case 'path_yellow': return { background: C.yellow.path, border: `0.5px solid ${C.yellow.inner}60` };
     case 'path_green':  return { background: C.green.path,  border: `0.5px solid ${C.green.inner}40` };
-    case 'home_red':    return { background: `linear-gradient(90deg,${C.red.path},${C.red.inner})`,       border: '0.5px solid #ef9a9a' };
-    case 'home_blue':   return { background: `linear-gradient(180deg,${C.blue.path},${C.blue.inner})`,   border: '0.5px solid #90caf9' };
-    case 'home_yellow': return { background: `linear-gradient(270deg,${C.yellow.path},${C.yellow.inner})`, border: '0.5px solid #fff176' };
-    case 'home_green':  return { background: `linear-gradient(0deg,${C.green.path},${C.green.inner})`,   border: '0.5px solid #a5d6a7' };
+    case 'home_red':    return { background: `linear-gradient(90deg,${C.red.path},${C.red.inner})`,         border: '0.5px solid #ef9a9a' };
+    case 'home_blue':   return { background: `linear-gradient(180deg,${C.blue.path},${C.blue.inner})`,     border: '0.5px solid #90caf9' };
+    case 'home_yellow': return { background: `linear-gradient(270deg,${C.yellow.path},${C.yellow.inner})`, border: '0.5px solid #ffcc80' };
+    case 'home_green':  return { background: `linear-gradient(0deg,${C.green.path},${C.green.inner})`,     border: '0.5px solid #a5d6a7' };
     case 'center':      return centerCellBg(r, c);
     default:            return {};
   }
@@ -135,22 +141,17 @@ function centerCellBg(r: number, c: number): CSSProperties {
     background: `conic-gradient(from 315deg, ${C.blue.inner} 0deg 90deg, ${C.yellow.inner} 90deg 180deg, ${C.green.inner} 180deg 270deg, ${C.red.inner} 270deg 360deg)`,
     border: 'none',
   };
-  if (r===7 && c===6) return { background: `linear-gradient(90deg,${C.red.path},${C.red.inner})`,       border: 'none' };
+  if (r===7 && c===6) return { background: `linear-gradient(90deg,${C.red.path},${C.red.inner})`,         border: 'none' };
   if (r===7 && c===8) return { background: `linear-gradient(270deg,${C.yellow.path},${C.yellow.inner})`, border: 'none' };
-  if (r===6 && c===7) return { background: `linear-gradient(180deg,${C.blue.path},${C.blue.inner})`,    border: 'none' };
-  if (r===8 && c===7) return { background: `linear-gradient(0deg,${C.green.path},${C.green.inner})`,    border: 'none' };
+  if (r===6 && c===7) return { background: `linear-gradient(180deg,${C.blue.path},${C.blue.inner})`,     border: 'none' };
+  if (r===8 && c===7) return { background: `linear-gradient(0deg,${C.green.path},${C.green.inner})`,     border: 'none' };
   return { background: '#f8f8f8', border: 'none' };
 }
 
-// Direction arrows on colored entry path tiles — styled as diagonal chevrons
 const PATH_ARROWS: Record<number, string> = {
-  // Red lane (col 6, rows 1-5): arrows point up toward center
   0:'↑',1:'↑',2:'↑',3:'↑',4:'↑',
-  // Blue lane (row 1-5, col 8): arrows point right toward center
   13:'→',14:'→',15:'→',16:'→',17:'→',
-  // Yellow lane (col 8, rows 9-13): arrows point down
   26:'↓',27:'↓',28:'↓',29:'↓',30:'↓',
-  // Green lane (row 9-13, col 6): arrows point left
   39:'←',40:'←',41:'←',42:'←',43:'←',
 };
 function pathArrow(r: number, c: number): string {
@@ -160,25 +161,23 @@ function pathArrow(r: number, c: number): string {
 
 // ── Token model ────────────────────────────────────────────────────────────────
 
-interface Token { player: 0|1; idx: number; steps: number }
+type P4 = 0|1|2|3;
+interface Token { player: P4; idx: number; steps: number }
 
 function makeTokens(): Token[] {
-  return [
-    ...[0,1,2,3].map(idx => ({ player: 0 as const, idx, steps: -1 })),
-    ...[0,1,2,3].map(idx => ({ player: 1 as const, idx, steps: -1 })),
-  ];
+  return ([0,1,2,3] as P4[]).flatMap(p => [0,1,2,3].map(idx => ({ player: p, idx, steps: -1 })));
 }
 
-function getPos(player: 0|1, idx: number, steps: number): [number,number] | null {
-  if (steps < 0)   return (player === 0 ? RED_YARD : BLUE_YARD)[idx];
+function getPos(player: P4, idx: number, steps: number): [number,number] | null {
+  if (steps < 0)   return YARDS[player][idx];
   if (steps >= 57) return null;
-  if (steps >= 52) return (player === 0 ? RED_HOME : BLUE_HOME)[steps - 52];
-  return PATH[((player === 0 ? RED_ENTRY : BLUE_ENTRY) + steps) % 52];
+  if (steps >= 52) return HOMES[player][steps - 52];
+  return PATH[(ENTRIES[player] + steps) % 52];
 }
 
-function absIdx(player: 0|1, steps: number): number {
+function absIdx(player: P4, steps: number): number {
   if (steps < 0 || steps >= 52) return -1;
-  return ((player === 0 ? RED_ENTRY : BLUE_ENTRY) + steps) % 52;
+  return (ENTRIES[player] + steps) % 52;
 }
 
 function canMove(t: Token, dice: number) {
@@ -194,9 +193,8 @@ function applyMove(toks: Token[], gi: number, dice: number): Token[] {
   if (t.steps >= 0 && t.steps < 52) {
     const ai = absIdx(t.player, t.steps);
     if (!SAFE.has(ai)) {
-      const opp = 1 - t.player as 0|1;
       next.forEach((ot, oi) => {
-        if (oi !== gi && ot.player === opp && ot.steps >= 0 && ot.steps < 52 && absIdx(ot.player, ot.steps) === ai)
+        if (oi !== gi && ot.player !== t.player && ot.steps >= 0 && ot.steps < 52 && absIdx(ot.player, ot.steps) === ai)
           next[oi] = { ...ot, steps: -1 };
       });
     }
@@ -204,24 +202,23 @@ function applyMove(toks: Token[], gi: number, dice: number): Token[] {
   return next;
 }
 
-function allDone(toks: Token[], p: 0|1) {
+function allDone(toks: Token[], p: P4) {
   return toks.filter(t => t.player === p).every(t => t.steps >= 57);
 }
 
 // ── Visual constants ───────────────────────────────────────────────────────────
 
-const CP  = 26;  // cell pixels → 15×26 = 390px board (slightly larger, more room for tokens)
+const CP  = 26;
 const PAD = 3;
 
 // ── Yard inner box ─────────────────────────────────────────────────────────────
 
-function YardBox({ startRow, startCol, color }: { startRow: number; startCol: number; color: keyof typeof C }) {
+const YARD_COLOR_KEYS = ['red', 'blue', 'yellow', 'green'] as const;
+type YardColor = typeof YARD_COLOR_KEYS[number];
+
+function YardBox({ startRow, startCol, color }: { startRow: number; startCol: number; color: YardColor }) {
   const palette = C[color];
-  const slots =
-    color === 'red'    ? RED_YARD
-  : color === 'blue'   ? BLUE_YARD
-  : color === 'green'  ? GREEN_YARD_SLOTS
-  :                      YELLOW_YARD_SLOTS;
+  const slots = YARDS[YARD_COLOR_KEYS.indexOf(color) as P4];
   return (
     <div style={{
       position: 'absolute',
@@ -251,21 +248,20 @@ function YardBox({ startRow, startCol, color }: { startRow: number; startCol: nu
   );
 }
 
-// ── Crown token piece ──────────────────────────────────────────────────────────
+// ── Crown token piece (4-color) ────────────────────────────────────────────────
 
 function TokenPiece({ player, sz, pickable, nearFinish }: {
-  player: 0|1; sz: number; pickable: boolean; nearFinish: boolean;
+  player: P4; sz: number; pickable: boolean; nearFinish: boolean;
 }) {
-  const col = player === 0 ? C.red : C.blue;
+  const col = CP_ARR[player];
   return (
     <div style={{
       position: 'relative',
       width: sz, height: sz,
       borderRadius: '50%',
-      flexShrink: 0,
       cursor: pickable ? 'pointer' : 'default',
       background: `radial-gradient(circle at 33% 26%, ${col.token1}, ${col.token2} 52%, ${col.token3})`,
-      border: `2.5px solid white`,
+      border: '2.5px solid white',
       boxShadow: pickable
         ? `0 0 0 3.5px ${col.ring}, 0 0 14px ${col.ring}bb, 0 4px 18px rgba(0,0,0,0.55)`
         : `0 0 0 1.5px ${col.ring}70, 0 3px 10px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.45)`,
@@ -273,26 +269,23 @@ function TokenPiece({ player, sz, pickable, nearFinish }: {
       transition: 'transform 0.12s, box-shadow 0.12s',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
     }}>
-      {/* Crown glyph */}
       <span style={{
         fontSize: sz * 0.48, lineHeight: 1, color: 'rgba(255,255,255,0.96)',
         textShadow: `0 1px 3px rgba(0,0,0,0.7), 0 0 6px ${col.ring}`,
         userSelect: 'none', pointerEvents: 'none', zIndex: 2,
       }}>♔</span>
-      {/* Gloss */}
       <div style={{
         position: 'absolute', top: sz * 0.08, left: sz * 0.14,
         width: sz * 0.38, height: sz * 0.2,
         background: 'rgba(255,255,255,0.5)', borderRadius: '50%', pointerEvents: 'none',
       }}/>
-      {/* Near-finish badge */}
       {nearFinish && (
         <div style={{
           position: 'absolute', top: -9, left: '50%', transform: 'translateX(-50%)',
           fontSize: 8, lineHeight: 1, background: '#ffd700', borderRadius: 4,
           padding: '1px 3px', color: '#7a4800', fontWeight: 900, whiteSpace: 'nowrap',
           boxShadow: '0 1px 4px rgba(0,0,0,0.5)',
-        }}>★ NEAR</div>
+        }}>★</div>
       )}
     </div>
   );
@@ -300,7 +293,7 @@ function TokenPiece({ player, sz, pickable, nearFinish }: {
 
 // ── Dice face ──────────────────────────────────────────────────────────────────
 
-function DiceFace({ val, player, sz = 52 }: { val: number; player: 0|1; sz?: number }) {
+function DiceFace({ val, player, sz = 52 }: { val: number; player: P4; sz?: number }) {
   const PIPS: Record<number,[number,number][]> = {
     1: [[50,50]],
     2: [[27,27],[73,73]],
@@ -309,7 +302,7 @@ function DiceFace({ val, player, sz = 52 }: { val: number; player: 0|1; sz?: num
     5: [[27,27],[73,27],[50,50],[27,73],[73,73]],
     6: [[27,22],[73,22],[27,50],[73,50],[27,78],[73,78]],
   };
-  const col = player === 0 ? C.red : C.blue;
+  const col = CP_ARR[player];
   if (val < 1 || val > 6) {
     return <div style={{ width:sz, height:sz, display:'flex', alignItems:'center', justifyContent:'center', fontSize:sz*0.65 }}>🎲</div>;
   }
@@ -337,22 +330,20 @@ function DiceFace({ val, player, sz = 52 }: { val: number; player: 0|1; sz?: num
 }
 
 // ── Player corner panel ────────────────────────────────────────────────────────
-// All 4 players look human — no robot/CPU labels anywhere
 
-const PLAYER_META = [
-  { name: 'You',    emoji: '😎', itemEmoji: '🦋', color: C.red.inner,    avatarBg: C.red.inner    },
-  { name: 'Alex',   emoji: '🧒', itemEmoji: '🎯', color: C.blue.inner,   avatarBg: C.blue.inner   },
-  { name: 'Sara',   emoji: '👩', itemEmoji: '🍕', color: C.yellow.inner, avatarBg: C.yellow.inner },
-  { name: 'Raza',   emoji: '👦', itemEmoji: '🏆', color: C.green.inner,  avatarBg: C.green.inner  },
-] as const;
+const PLAYER_META: { name: string; emoji: string; itemEmoji: string; color: string }[] = [
+  { name: 'You',  emoji: '😎', itemEmoji: '🦋', color: C.red.inner    },
+  { name: 'Alex', emoji: '🧒', itemEmoji: '🎯', color: C.blue.inner   },
+  { name: 'Sara', emoji: '👩', itemEmoji: '🍕', color: C.yellow.inner },
+  { name: 'Raza', emoji: '👦', itemEmoji: '🏆', color: C.green.inner  },
+];
 
-function PlayerPanel({
-  pIdx, wins, isActive, chatEmoji,
-}: { pIdx: 0|1|2|3; wins: number; isActive: boolean; chatEmoji?: string | null }) {
+function PlayerPanel({ pIdx, wins, isActive, chatEmoji }: {
+  pIdx: P4; wins: number; isActive: boolean; chatEmoji?: string | null;
+}) {
   const meta = PLAYER_META[pIdx];
   return (
     <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, width: 72 }}>
-      {/* Emoji chat bubble */}
       {chatEmoji && (
         <div style={{
           position: 'absolute', top: -8, left: '50%', transform: 'translateX(-50%)',
@@ -362,7 +353,6 @@ function PlayerPanel({
           zIndex: 20, whiteSpace: 'nowrap',
         }}>{chatEmoji}</div>
       )}
-      {/* Avatar circle */}
       <div style={{
         width: 50, height: 50, borderRadius: '50%',
         background: isActive
@@ -385,7 +375,6 @@ function PlayerPanel({
           }}/>
         )}
       </div>
-      {/* Item card */}
       <div style={{
         background: 'rgba(255,255,255,0.12)', borderRadius: 8,
         border: '1px solid rgba(255,255,255,0.2)',
@@ -393,7 +382,6 @@ function PlayerPanel({
         display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 17,
         boxShadow: '0 2px 8px rgba(0,0,0,0.28)',
       }}>{meta.itemEmoji}</div>
-      {/* Name */}
       <div style={{ textAlign: 'center' }}>
         <div style={{ color: 'rgba(255,255,255,0.88)', fontSize: 11, fontWeight: 700, lineHeight: 1 }}>{meta.name}</div>
         <div style={{ display: 'flex', justifyContent: 'center', gap: 2, marginTop: 2 }}>
@@ -420,9 +408,8 @@ function TopHUD({ coins, gems, onReset }: { coins: number; gems: number; onReset
       background: 'rgba(0,0,0,0.3)',
       borderBottom: '1px solid rgba(255,255,255,0.07)',
     }}>
-      {/* Settings / Info */}
       <div style={{ display: 'flex', gap: 5 }}>
-        {[<Settings size={14}/>, <Info size={14}/>].map((icon, i) => (
+        {([<Settings size={14}/>, <Info size={14}/>] as const).map((icon, i) => (
           <button key={i} style={{
             width: 30, height: 30, borderRadius: 8, border: 'none',
             background: 'rgba(255,255,255,0.12)', cursor: 'pointer',
@@ -431,38 +418,25 @@ function TopHUD({ coins, gems, onReset }: { coins: number; gems: number; onReset
           }}>{icon}</button>
         ))}
       </div>
-      {/* Currency badges */}
       <div style={{ display: 'flex', gap: 6 }}>
-        <div style={{
-          display: 'flex', flexDirection: 'column', alignItems: 'center',
-          background: 'linear-gradient(135deg,#6d2f00,#b84f00)',
-          borderRadius: 8, padding: '3px 8px',
-          border: '1px solid #ffaa44',
-          boxShadow: '0 2px 8px rgba(0,0,0,0.38)',
-          minWidth: 50,
-        }}>
-          <div style={{ fontSize: 7.5, color: '#ffcc80', letterSpacing: 1, fontWeight: 800 }}>WINNER</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <span style={{ fontSize: 11 }}>🪙</span>
-            <span style={{ color: 'white', fontWeight: 900, fontSize: 12 }}>{coins.toLocaleString()}</span>
+        {[
+          { label:'WINNER', bg:'linear-gradient(135deg,#6d2f00,#b84f00)', border:'#ffaa44', textColor:'#ffcc80' },
+          { label:'RANK 2', bg:'linear-gradient(135deg,#0d2b6e,#1748a8)', border:'#5588ff', textColor:'#90b8ff' },
+        ].map(({ label, bg, border, textColor }, i) => (
+          <div key={i} style={{
+            display: 'flex', flexDirection: 'column', alignItems: 'center',
+            background: bg, borderRadius: 8, padding: '3px 8px',
+            border: `1px solid ${border}`,
+            boxShadow: '0 2px 8px rgba(0,0,0,0.38)', minWidth: 50,
+          }}>
+            <div style={{ fontSize: 7.5, color: textColor, letterSpacing: 1, fontWeight: 800 }}>{label}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+              <span style={{ fontSize: 11 }}>🪙</span>
+              <span style={{ color: 'white', fontWeight: 900, fontSize: 12 }}>{coins.toLocaleString()}</span>
+            </div>
           </div>
-        </div>
-        <div style={{
-          display: 'flex', flexDirection: 'column', alignItems: 'center',
-          background: 'linear-gradient(135deg,#0d2b6e,#1748a8)',
-          borderRadius: 8, padding: '3px 8px',
-          border: '1px solid #5588ff',
-          boxShadow: '0 2px 8px rgba(0,0,0,0.38)',
-          minWidth: 50,
-        }}>
-          <div style={{ fontSize: 7.5, color: '#90b8ff', letterSpacing: 1, fontWeight: 800 }}>RANK 2</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <span style={{ fontSize: 11 }}>🪙</span>
-            <span style={{ color: 'white', fontWeight: 900, fontSize: 12 }}>{Math.round(coins*0.35).toLocaleString()}</span>
-          </div>
-        </div>
+        ))}
       </div>
-      {/* Gems + close */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
         <div style={{
           display: 'flex', alignItems: 'center', gap: 3,
@@ -491,22 +465,21 @@ function BottomBar({
   phase, rolling, isAnimating, player, dispDice, winner,
   onRoll, onUndo, undoAvailable, gemCount, onEmojiPick,
 }: {
-  phase: string; rolling: boolean; isAnimating: boolean; player: 0|1;
-  dispDice: number; winner: 0|1|null;
+  phase: string; rolling: boolean; isAnimating: boolean; player: P4;
+  dispDice: number; winner: P4|null;
   onRoll: () => void; onUndo: () => void; undoAvailable: boolean; gemCount: number;
   onEmojiPick: (e: string) => void;
 }) {
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const col = player === 0 ? C.red : C.blue;
+  const col = CP_ARR[player];
   const canRoll = phase === 'roll' && !rolling && !isAnimating && winner === null;
-
-  const p2name = PLAYER_META[1].name;
+  const winnerName = winner !== null ? PLAYER_META[winner].name : '';
   const statusText =
-    winner !== null  ? (winner === 0 ? `🏆 You Win!` : `${p2name} Wins!`) :
+    winner !== null  ? (winner === 0 ? '🏆 You Win!' : `${winnerName} Wins!`) :
     phase === 'pick' ? 'Tap your token' :
     rolling          ? 'Rolling…' :
     phase === 'roll' ? 'Tap to Roll 🎲' :
-    phase === 'ai'   ? `${p2name}'s turn…` : '';
+    phase === 'ai'   ? `${PLAYER_META[player].name}'s turn…` : '';
 
   return (
     <div style={{ padding: '10px 12px 10px', display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -525,7 +498,6 @@ function BottomBar({
         </div>
       )}
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-        {/* Left: emoji + chat + gems */}
         <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
           <button onClick={() => setEmojiOpen(o => !o)} style={{
             width: 36, height: 36, borderRadius: 11,
@@ -549,7 +521,6 @@ function BottomBar({
           </div>
         </div>
 
-        {/* Center: dice + status */}
         <button onClick={onRoll} disabled={!canRoll}
           style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, background: 'none', border: 'none', cursor: canRoll ? 'pointer' : 'default' }}>
           <div style={{ position: 'relative' }}>
@@ -568,7 +539,6 @@ function BottomBar({
           }}>{statusText}</span>
         </button>
 
-        {/* Right: Free Undo + chat */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'flex-end' }}>
           <button onClick={onUndo} disabled={!undoAvailable} style={{
             display: 'flex', alignItems: 'center', gap: 5,
@@ -620,36 +590,37 @@ function SparklesBg() {
   );
 }
 
-// ── Main component ─────────────────────────────────────────────────────────────
+// ── Main game component ────────────────────────────────────────────────────────
 
 type Phase = 'roll'|'pick'|'ai'|'over';
 
 interface Snapshot {
   tokens: Token[]; animSteps: number[];
-  player: 0|1; dice: number; dispDice: number; phase: Phase; msg: string;
+  player: P4; dice: number; dispDice: number; phase: Phase; msg: string;
 }
 
 export function Ludo() {
+  // 16 tokens: indices 0–3=Red, 4–7=Blue, 8–11=Yellow, 12–15=Green
   const [tokens,      setTokens]      = useState<Token[]>(makeTokens);
-  const [animSteps,   setAnimSteps]   = useState<number[]>(() => Array(8).fill(-1));
-  const [player,      setPlayer]      = useState<0|1>(0);
+  const [animSteps,   setAnimSteps]   = useState<number[]>(() => Array(16).fill(-1));
+  const [player,      setPlayer]      = useState<P4>(0);
   const [dice,        setDice]        = useState(0);
   const [dispDice,    setDispDice]    = useState(0);
   const [phase,       setPhase]       = useState<Phase>('roll');
   const [movable,     setMovable]     = useState<number[]>([]);
   const [msg,         setMsg]         = useState('Your turn! Roll the dice 🎲');
-  const [winner,      setWinner]      = useState<0|1|null>(null);
+  const [winner,      setWinner]      = useState<P4|null>(null);
   const [rolling,     setRolling]     = useState(false);
   const [isAnimating, setIsAnimating] = useState(false);
   const [aiKey,       setAiKey]       = useState(0);
-  const [chatEmoji,   setChatEmoji]   = useState<{p:0|1|2|3; emoji:string; id:number}|null>(null);
+  const [chatEmoji,   setChatEmoji]   = useState<{p:P4; emoji:string; id:number}|null>(null);
   const [undoSnap,    setUndoSnap]    = useState<Snapshot|null>(null);
   const [undoUsed,    setUndoUsed]    = useState(false);
   const [coins]                       = useState(1500 + Math.floor(Math.random()*600));
   const [gems,        setGems]        = useState(12);
 
-  const timers   = useRef<ReturnType<typeof setTimeout>[]>([]);
-  const chatTmr  = useRef<ReturnType<typeof setTimeout>|null>(null);
+  const timers  = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const chatTmr = useRef<ReturnType<typeof setTimeout>|null>(null);
 
   function clearTimers() { timers.current.forEach(clearTimeout); timers.current = []; }
 
@@ -668,65 +639,61 @@ export function Ludo() {
     setUndoSnap(null); setUndoUsed(true); setGems(g=>g-1);
   }
 
-  const p2 = PLAYER_META[1].name;
+  // ── Turn rotation: 0 → 1 → 2 → 3 → 0 ───────────────────────────────────────
 
-  function transition(cur: 0|1, toks: Token[], extra: boolean) {
+  function transition(cur: P4, toks: Token[], extra: boolean) {
     if (allDone(toks, cur)) {
       setWinner(cur); setPhase('over');
-      setMsg(cur === 0 ? '🏆 You Win!' : `${p2} wins!`);
+      setMsg(cur === 0 ? '🏆 You Win!' : `${PLAYER_META[cur].name} wins!`);
       return;
     }
     if (extra) {
-      setMsg(cur === 0 ? 'Rolled 6 — roll again! 🎲' : `${p2} rolls again…`);
+      const msg2 = cur === 0 ? 'Rolled 6 — roll again! 🎲' : `${PLAYER_META[cur].name} rolls again…`;
+      setMsg(msg2);
       setPhase(cur === 0 ? 'roll' : 'ai');
-      if (cur === 1) setAiKey(k=>k+1);
+      if (cur !== 0) setAiKey(k=>k+1);
     } else {
-      const np: 0|1 = cur === 0 ? 1 : 0;
-      setPlayer(np); setPhase(np === 0 ? 'roll' : 'ai');
-      setMsg(np === 0 ? 'Your turn! Roll the dice 🎲' : `${p2} is thinking…`);
-      if (np === 1) setAiKey(k=>k+1);
+      const np = ((cur + 1) % 4) as P4;
+      setPlayer(np);
+      setPhase(np === 0 ? 'roll' : 'ai');
+      setMsg(np === 0 ? 'Your turn! Roll the dice 🎲' : `${PLAYER_META[np].name} is thinking…`);
+      if (np !== 0) setAiKey(k=>k+1);
     }
   }
 
-  // ── Smooth step-by-step animation (120ms per step with 100ms CSS transition) ──
-  function animateToken(gi: number, _p: 0|1, fromSteps: number, toSteps: number, onDone: () => void) {
+  // ── Animation: CSS-transition smooth slide, 120ms per step ──────────────────
+
+  function animateToken(gi: number, fromSteps: number, toSteps: number, onDone: () => void) {
     clearTimers();
     setIsAnimating(true);
     const steps: number[] = [];
     for (let s = fromSteps + 1; s <= toSteps; s++) steps.push(s);
     if (steps.length === 0) { setIsAnimating(false); onDone(); return; }
 
-    // 120ms between steps — this matches the 100ms CSS transition duration
-    // giving enough time for each step to complete before the next
-    const MS_PER_STEP = 120;
-
+    const MS = 120;
     steps.forEach((s, idx) => {
       const t = setTimeout(() => {
         setAnimSteps(prev => { const n=[...prev]; n[gi]=s; return n; });
-      }, idx * MS_PER_STEP);
+      }, idx * MS);
       timers.current.push(t);
     });
-
-    const done = setTimeout(() => {
-      setIsAnimating(false);
-      onDone();
-    }, steps.length * MS_PER_STEP + 80);
+    const done = setTimeout(() => { setIsAnimating(false); onDone(); }, steps.length * MS + 80);
     timers.current.push(done);
   }
 
-  function executeMove(gi: number, currentPlayer: 0|1, currentTokens: Token[], diceVal: number) {
-    const fromSteps = currentTokens[gi].steps;
-    const next = applyMove(currentTokens, gi, diceVal);
+  function executeMove(gi: number, cur: P4, toks: Token[], val: number) {
+    const fromSteps = toks[gi].steps;
+    const next = applyMove(toks, gi, val);
     setTokens(next);
     setAnimSteps(prev => {
       const n = [...prev];
-      next.forEach((t, i) => { if (i !== gi && currentTokens[i].steps >= 0 && t.steps === -1) n[i] = -1; });
+      next.forEach((t, i) => { if (i !== gi && toks[i].steps >= 0 && t.steps === -1) n[i] = -1; });
       return n;
     });
-    animateToken(gi, currentPlayer, fromSteps, next[gi].steps, () => {
-      transition(currentPlayer, next, diceVal === 6);
-    });
+    animateToken(gi, fromSteps, next[gi].steps, () => transition(cur, next, val === 6));
   }
+
+  // ── Human roll ───────────────────────────────────────────────────────────────
 
   function doRoll() {
     if (phase !== 'roll' || rolling || isAnimating) return;
@@ -742,7 +709,8 @@ export function Ludo() {
       const idxs = tokens.map((t,i)=>({t,i})).filter(({t})=>t.player===0&&canMove(t,val)).map(({i})=>i);
       if (idxs.length === 0) {
         setMsg(`Rolled ${val} — no moves!`);
-        const t = setTimeout(()=>{ setPlayer(1); setPhase('ai'); setMsg(`${p2} is thinking…`); setAiKey(k=>k+1); }, 1100);
+        const np: P4 = 1;
+        const t = setTimeout(()=>{ setPlayer(np); setPhase('ai'); setMsg(`${PLAYER_META[np].name} is thinking…`); setAiKey(k=>k+1); }, 1100);
         timers.current.push(t);
       } else if (idxs.length === 1) {
         setMsg(`Rolled ${val}!`);
@@ -760,64 +728,74 @@ export function Ludo() {
     executeMove(gi, 0, tokens, dice);
   }
 
+  // ── AI turn (players 1, 2, 3) ────────────────────────────────────────────────
+
   useEffect(() => {
     if (phase !== 'ai' || winner !== null) return;
+    const cur = player;
     const snap = tokens;
     const t = setTimeout(() => {
       const val = Math.ceil(Math.random()*6);
       setDice(val); setDispDice(val);
-      const aiIdxs = snap.map((t,i)=>({t,i})).filter(({t})=>t.player===1&&canMove(t,val)).map(({i})=>i);
+      const aiIdxs = snap.map((t,i)=>({t,i})).filter(({t})=>t.player===cur&&canMove(t,val)).map(({i})=>i);
       if (aiIdxs.length === 0) {
-        setMsg(`${p2} rolled ${val} — no moves`);
-        const t2 = setTimeout(()=>{ setPlayer(0); setPhase('roll'); setMsg('Your turn! Roll the dice 🎲'); }, 900);
+        setMsg(`${PLAYER_META[cur].name} rolled ${val} — no moves`);
+        const np = ((cur + 1) % 4) as P4;
+        const t2 = setTimeout(()=>{
+          setPlayer(np); setPhase(np===0?'roll':'ai');
+          setMsg(np===0?'Your turn! Roll the dice 🎲':`${PLAYER_META[np].name} is thinking…`);
+          if (np!==0) setAiKey(k=>k+1);
+        }, 900);
         timers.current.push(t2);
         return;
       }
+      // AI strategy: prefer captures > advance farthest > enter board on 6
       let best = aiIdxs[0], bestScore = -Infinity;
       aiIdxs.forEach(gi => {
         const tok = snap[gi];
         let score = tok.steps === -1 ? 50 : tok.steps;
         const ns = tok.steps === -1 ? 0 : tok.steps + val;
         if (ns < 52) {
-          const ai = (BLUE_ENTRY + ns) % 52;
-          if (snap.some(ot=>ot.player===0&&ot.steps>=0&&ot.steps<52&&absIdx(0,ot.steps)===ai&&!SAFE.has(ai)))
+          const ai = (ENTRIES[cur] + ns) % 52;
+          if (snap.some(ot => ot.player !== cur && ot.steps >= 0 && ot.steps < 52 && absIdx(ot.player, ot.steps) === ai && !SAFE.has(ai)))
             score += 200;
         }
         if (score > bestScore) { bestScore = score; best = gi; }
       });
-      const captured = (() => {
-        const ns = snap[best].steps === -1 ? 0 : snap[best].steps + val;
-        if (ns >= 52) return false;
-        const ai = (BLUE_ENTRY + ns) % 52;
-        return snap.some(ot=>ot.player===0&&ot.steps>=0&&ot.steps<52&&absIdx(0,ot.steps)===ai&&!SAFE.has(ai));
-      })();
-      setMsg(captured ? `${p2} rolled ${val} — captures your token! 💀` : `${p2} rolled ${val}`);
-      executeMove(best, 1, snap, val);
+      const ns2 = snap[best].steps === -1 ? 0 : snap[best].steps + val;
+      const captured = ns2 < 52 && snap.some(ot => {
+        if (ot.player === cur || ot.steps < 0 || ot.steps >= 52) return false;
+        const ai = (ENTRIES[cur] + ns2) % 52;
+        return absIdx(ot.player, ot.steps) === ai && !SAFE.has(ai);
+      });
+      setMsg(captured
+        ? `${PLAYER_META[cur].name} rolled ${val} — captures a token! 💀`
+        : `${PLAYER_META[cur].name} rolled ${val}`);
+      executeMove(best, cur, snap, val);
     }, 500 + Math.random()*300);
     timers.current.push(t);
     return () => clearTimeout(t);
   }, [phase, winner, aiKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function sendEmoji(emoji: string) {
-    const id = Date.now();
-    setChatEmoji({ p: 0, emoji, id });
+    setChatEmoji({ p: 0, emoji, id: Date.now() });
     if (chatTmr.current) clearTimeout(chatTmr.current);
     chatTmr.current = setTimeout(() => setChatEmoji(null), 2800);
   }
 
   function reset() {
     clearTimers();
-    setTokens(makeTokens()); setAnimSteps(Array(8).fill(-1));
+    setTokens(makeTokens()); setAnimSteps(Array(16).fill(-1));
     setPlayer(0); setDice(0); setDispDice(0); setPhase('roll');
     setMovable([]); setWinner(null); setRolling(false); setIsAnimating(false);
     setAiKey(0); setMsg('Your turn! Roll the dice 🎲');
     setUndoSnap(null); setUndoUsed(false); setChatEmoji(null);
   }
 
-  const redHome  = tokens.filter(t=>t.player===0&&t.steps>=57).length;
-  const blueHome = tokens.filter(t=>t.player===1&&t.steps>=57).length;
+  // Count tokens home per player (for panel dots)
+  const homeCount = ([0,1,2,3] as P4[]).map(p => tokens.filter(t=>t.player===p&&t.steps>=57).length);
 
-  // Build target cell set for highlight
+  // Target cells (movable token positions for highlight)
   const targetCells = new Set(
     movable.map(gi => {
       const pos = getPos(tokens[gi].player, tokens[gi].idx, animSteps[gi]);
@@ -825,14 +803,14 @@ export function Ludo() {
     }).filter(Boolean)
   );
 
-  // Token positions for the smooth animated layer
+  // Token visual positions (for smooth animated CSS-transition layer)
   const tokenPositions = tokens.map((tok, gi) => {
     const pos = getPos(tok.player, tok.idx, animSteps[gi]);
     return pos ? { pos, gi, tok } : null;
   });
 
-  const BOARD_W = 15 * CP + 2 * PAD;
-  const TOKEN_SZ = CP * 0.86;  // Larger tokens — fill slot circles like in reference
+  const BOARD_W  = 15 * CP + 2 * PAD;
+  const TOKEN_SZ = CP * 0.86;
 
   return (
     <div
@@ -856,11 +834,9 @@ export function Ludo() {
       `}</style>
 
       <SparklesBg />
-
-      {/* Top HUD */}
       <TopHUD coins={coins} gems={gems} onReset={reset}/>
 
-      {/* Status message */}
+      {/* Status bar */}
       <div style={{
         textAlign: 'center', padding: '5px 12px',
         fontSize: 12, fontWeight: 700, letterSpacing: 0.3,
@@ -870,10 +846,11 @@ export function Ludo() {
         minHeight: 26,
       }}>{msg}</div>
 
-      {/* Top players: Sara (Yellow P3) | Alex (Blue P2) */}
+      {/* Top row: Sara (Yellow, top-left) | Alex (Blue, top-right) */}
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-end', padding:'8px 14px 4px' }}>
-        <PlayerPanel pIdx={2} wins={0} isActive={false} chatEmoji={null}/>
-        <PlayerPanel pIdx={1} wins={blueHome} isActive={player===1 && winner===null}
+        <PlayerPanel pIdx={2} wins={homeCount[2]} isActive={player===2 && winner===null}
+          chatEmoji={chatEmoji?.p===2 ? chatEmoji.emoji : null}/>
+        <PlayerPanel pIdx={1} wins={homeCount[1]} isActive={player===1 && winner===null}
           chatEmoji={chatEmoji?.p===1 ? chatEmoji.emoji : null}/>
       </div>
 
@@ -881,18 +858,18 @@ export function Ludo() {
       <div style={{ display:'flex', justifyContent:'center', padding:'2px 0' }}>
         <div style={{
           position: 'relative',
-          width:  BOARD_W, height: BOARD_W,
+          width: BOARD_W, height: BOARD_W,
           background: '#fdf8f0',
           border: '4px solid #c47830',
           borderRadius: 16,
           boxShadow: '0 0 0 2px rgba(255,200,80,0.28), 0 8px 32px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.3)',
           flexShrink: 0, overflow: 'hidden',
         }}>
-          {/* Yard overlays */}
-          <YardBox startRow={0}  startCol={0}  color="green" />
-          <YardBox startRow={0}  startCol={9}  color="blue"  />
-          <YardBox startRow={9}  startCol={0}  color="red"   />
-          <YardBox startRow={9}  startCol={9}  color="yellow"/>
+          {/* Colored yard overlays with slot circles */}
+          <YardBox startRow={0}  startCol={0}  color="green"  />
+          <YardBox startRow={0}  startCol={9}  color="blue"   />
+          <YardBox startRow={9}  startCol={0}  color="red"    />
+          <YardBox startRow={9}  startCol={9}  color="yellow" />
 
           {/* Static cell grid */}
           {Array.from({length:15}, (_,r) => Array.from({length:15}, (_,c) => {
@@ -913,36 +890,31 @@ export function Ludo() {
                 ...cellBg(kind, r, c),
                 ...(isTarget ? { outline:'2.5px solid #ffd600', outlineOffset:'-1px', animation:'pulseGlow 0.8s ease-in-out infinite' } : {}),
               }} onClick={() => {
-                if (isTarget) {
-                  const gi = movable.find(i => {
-                    const p = getPos(tokens[i].player, tokens[i].idx, animSteps[i]);
-                    return p?.[0]===r && p?.[1]===c;
-                  });
-                  if (gi !== undefined) doPick(gi);
-                }
+                if (!isTarget) return;
+                const gi = movable.find(i => {
+                  const p = getPos(tokens[i].player, tokens[i].idx, animSteps[i]);
+                  return p?.[0]===r && p?.[1]===c;
+                });
+                if (gi !== undefined) doPick(gi);
               }}>
-                {/* Safe star — clearly visible, colored rose/pink like reference */}
                 {kind === 'safe' && (
                   <span style={{
-                    fontSize: CP * 0.6, color: '#e879a0', lineHeight: 1,
+                    fontSize: CP*0.6, color: '#e879a0', lineHeight: 1,
                     userSelect: 'none', zIndex: 1,
-                    textShadow: '0 1px 3px rgba(0,0,0,0.18)',
                     filter: 'drop-shadow(0 0 2px rgba(232,121,160,0.5))',
                   }}>★</span>
                 )}
-                {/* Entry lane direction arrows — visible, colored */}
                 {arrow && !isTarget && (
                   <span style={{
-                    fontSize: CP * 0.44, lineHeight: 1, fontWeight: 900,
+                    fontSize: CP*0.44, lineHeight: 1, fontWeight: 900,
                     userSelect: 'none', zIndex: 1,
-                    color: kind === 'path_red'    ? `${C.red.inner}99`
-                         : kind === 'path_blue'   ? `${C.blue.inner}99`
-                         : kind === 'path_yellow' ? `${C.yellow.inner}cc`
-                         : kind === 'path_green'  ? `${C.green.inner}99`
+                    color: kind==='path_red'    ? `${C.red.inner}99`
+                         : kind==='path_blue'   ? `${C.blue.inner}99`
+                         : kind==='path_yellow' ? `${C.yellow.inner}cc`
+                         : kind==='path_green'  ? `${C.green.inner}99`
                          : 'rgba(0,0,0,0.22)',
                   }}>{arrow}</span>
                 )}
-                {/* Target pulse dot */}
                 {isTarget && (
                   <div style={{
                     position:'absolute', width:CP*0.55, height:CP*0.55, borderRadius:'50%',
@@ -954,12 +926,12 @@ export function Ludo() {
             );
           }))}
 
-          {/* ── Token layer (absolutely positioned + CSS transitions for smooth slide) ── */}
+          {/* ── Token layer: absolute positioning + CSS slide transitions ── */}
           {tokenPositions.map(item => {
             if (!item) return null;
-            const { pos: [r, c], gi, tok } = item;
-            const pickable = movable.includes(gi);
-            const near = tok.steps >= 48 && tok.steps < 52;
+            const { pos:[r,c], gi, tok } = item;
+            const pickable  = movable.includes(gi);
+            const nearFinish = tok.steps >= 48 && tok.steps < 52;
             const left = c * CP + PAD + CP * 0.5 - TOKEN_SZ * 0.5;
             const top  = r * CP + PAD + CP * 0.5 - TOKEN_SZ * 0.5;
             return (
@@ -971,25 +943,24 @@ export function Ludo() {
                   width: TOKEN_SZ, height: TOKEN_SZ,
                   zIndex: pickable ? 15 : 10,
                   cursor: pickable ? 'pointer' : 'default',
-                  // Smooth CSS slide between cells — this eliminates "jumping"
+                  // Smooth step-by-step CSS slide — eliminates "jumping"
                   transition: 'left 0.1s ease-out, top 0.1s ease-out',
-                  // Stagger multi-token offsets in same cell
-                  transform: isAnimating ? undefined : undefined,
                 }}
                 onClick={() => { if (pickable) doPick(gi); }}
               >
-                <TokenPiece player={tok.player} sz={TOKEN_SZ} pickable={pickable} nearFinish={near}/>
+                <TokenPiece player={tok.player} sz={TOKEN_SZ} pickable={pickable} nearFinish={nearFinish}/>
               </div>
             );
           })}
         </div>
       </div>
 
-      {/* Bottom players: You (Red P1) | Raza (Green P4) */}
+      {/* Bottom row: You (Red, bottom-left) | Raza (Green, bottom-right) */}
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', padding:'4px 14px 0' }}>
-        <PlayerPanel pIdx={0} wins={redHome} isActive={player===0 && winner===null}
+        <PlayerPanel pIdx={0} wins={homeCount[0]} isActive={player===0 && winner===null}
           chatEmoji={chatEmoji?.p===0 ? chatEmoji.emoji : null}/>
-        <PlayerPanel pIdx={3} wins={0} isActive={false} chatEmoji={null}/>
+        <PlayerPanel pIdx={3} wins={homeCount[3]} isActive={player===3 && winner===null}
+          chatEmoji={chatEmoji?.p===3 ? chatEmoji.emoji : null}/>
       </div>
 
       {/* Winner overlay */}
@@ -1000,12 +971,12 @@ export function Ludo() {
           display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center',
           gap:14, borderRadius:20,
         }}>
-          <div style={{ fontSize:64 }}>{winner === 0 ? '🏆' : PLAYER_META[1].emoji}</div>
-          <div style={{ fontSize:28, fontWeight:900, color: winner===0 ? '#ffd700' : C.blue.ring }}>
-            {winner === 0 ? 'You Win!' : `${p2} Wins!`}
+          <div style={{ fontSize:64 }}>{winner===0 ? '🏆' : PLAYER_META[winner].emoji}</div>
+          <div style={{ fontSize:28, fontWeight:900, color: CP_ARR[winner].ring }}>
+            {winner===0 ? 'You Win!' : `${PLAYER_META[winner].name} Wins!`}
           </div>
           <div style={{ fontSize:13, color:'rgba(255,255,255,0.6)' }}>
-            {winner === 0 ? `+${coins} coins earned!` : 'Better luck next time!'}
+            {winner===0 ? `+${coins} coins earned!` : 'Better luck next time!'}
           </div>
           <button onClick={reset} style={{
             display:'flex', alignItems:'center', gap:8,
@@ -1020,7 +991,6 @@ export function Ludo() {
         </div>
       )}
 
-      {/* Bottom action bar */}
       <BottomBar
         phase={phase} rolling={rolling} isAnimating={isAnimating}
         player={player} dispDice={dispDice} winner={winner}
