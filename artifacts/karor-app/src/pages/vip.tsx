@@ -14,6 +14,7 @@ import { motion } from "framer-motion";
 import {
   Crown, Check, Zap, Shield, Star, Phone, Video,
   BadgeCheck, Headphones, Wifi, Users, X, ChevronDown, ChevronUp,
+  Loader2, CreditCard, Lock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSubscription } from "@/context/SubscriptionContext";
@@ -85,11 +86,13 @@ function PlanCard({
   selected,
   onSelect,
   onSubscribe,
+  loading,
 }: {
   plan: Plan;
   selected: boolean;
   onSelect: () => void;
   onSubscribe: (planId: string) => void;
+  loading: boolean;
 }) {
   const colors: Record<string, { ring: string; badge: string; bg: string; glow: string }> = {
     yellow: {
@@ -164,17 +167,27 @@ function PlanCard({
         {/* CTA */}
         <button
           onClick={(e) => { e.stopPropagation(); onSubscribe(plan.id); }}
+          disabled={loading}
           className={cn(
-            "w-full py-3 rounded-xl font-bold text-sm transition-all",
+            "w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2",
             plan.bestValue
               ? "bg-gradient-to-r from-emerald-500 to-teal-400 text-black hover:opacity-90"
               : plan.popular
               ? "bg-gradient-to-r from-yellow-500 to-amber-400 text-black hover:opacity-90"
               : "bg-white/10 text-white hover:bg-white/15 border border-white/10",
+            loading && "opacity-60 cursor-not-allowed",
           )}
         >
-          {selected ? "✓ Selected" : "Subscribe Now"}
+          {loading
+            ? <><Loader2 className="w-4 h-4 animate-spin" /> Opening checkout…</>
+            : <><CreditCard className="w-4 h-4" /> {selected ? "Pay Now" : "Subscribe Now"}</>
+          }
         </button>
+
+        {/* Security badge */}
+        <div className="flex items-center justify-center gap-1 text-white/20 text-[9px]">
+          <Lock className="w-2.5 h-2.5" /> Secured by Stripe · SSL encrypted
+        </div>
 
         {/* Disclosure */}
         <p className="text-white/20 text-[9px] text-center leading-snug">
@@ -202,12 +215,47 @@ export default function VIPPage() {
       .catch(() => setLoading(false));
   }, []);
 
-  const handleSubscribe = (_planId: string) => {
-    // TODO: Integrate payment provider (Stripe / Google Play IAB).
-    // Once the payment provider is configured, replace this with:
-    //   stripe.redirectToCheckout({ lineItems: [...], mode: "subscription" })
-    // or the Google Play Billing flow for the Android wrapper.
-    alert("Payment provider setup required.\nAdd your STRIPE_SECRET_KEY or Google Play IAB to enable subscriptions.\nSee the console for integration instructions.");
+  const [checkoutLoading, setCheckoutLoading] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError]     = useState("");
+
+  // Check for payment success/cancel return from Stripe Checkout
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get("payment");
+    if (status === "success") {
+      // Subscription granted by webhook — refresh subscription status
+      window.history.replaceState({}, "", window.location.pathname);
+    } else if (status === "cancelled") {
+      setCheckoutError("Payment was cancelled. Choose a plan below to try again.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
+  const handleSubscribe = async (planId: string) => {
+    if (!userId || userId === "guest") {
+      navigate("/login");
+      return;
+    }
+    setCheckoutLoading(planId);
+    setCheckoutError("");
+    try {
+      const res = await fetch(api("/stripe/create-checkout"), {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ planId, userId }),
+      });
+      const data = await res.json() as { url?: string; error?: string };
+      if (!res.ok || !data.url) {
+        setCheckoutError(data.error ?? "Could not start checkout. Please try again.");
+        return;
+      }
+      // Redirect to Stripe-hosted checkout page
+      window.location.href = data.url;
+    } catch {
+      setCheckoutError("Network error — please check your connection and try again.");
+    } finally {
+      setCheckoutLoading(null);
+    }
   };
 
   if (subStatus.isVIP) {
@@ -287,17 +335,26 @@ export default function VIPPage() {
               {[1,2,3].map(i => <div key={i} className="h-72 rounded-2xl bg-white/4 animate-pulse" />)}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {plans.map(plan => (
-                <PlanCard
-                  key={plan.id}
-                  plan={plan}
-                  selected={selected === plan.id}
-                  onSelect={() => setSelected(plan.id)}
-                  onSubscribe={handleSubscribe}
-                />
-              ))}
-            </div>
+            <>
+              {checkoutError && (
+                <div className="mb-4 rounded-xl bg-red-500/10 border border-red-500/25 px-4 py-3 flex items-start gap-3">
+                  <X className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                  <p className="text-sm text-red-300">{checkoutError}</p>
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {plans.map(plan => (
+                  <PlanCard
+                    key={plan.id}
+                    plan={plan}
+                    selected={selected === plan.id}
+                    onSelect={() => setSelected(plan.id)}
+                    onSubscribe={handleSubscribe}
+                    loading={checkoutLoading === plan.id}
+                  />
+                ))}
+              </div>
+            </>
           )}
 
           {/* Google Play compliant disclosure */}

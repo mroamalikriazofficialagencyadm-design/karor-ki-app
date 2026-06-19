@@ -5,6 +5,8 @@ import { rateLimit } from "express-rate-limit";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { WebhookHandlers } from "./lib/webhookHandlers.js";
+import { handlePaymentSuccess } from "./routes/stripe.js";
 import { startPatrolBot }    from "./lib/moderation.js";
 import { startLinkPatrol }    from "./lib/link-patrol.js";
 import { startDiscoveryBot }  from "./lib/sports-discovery.js";
@@ -85,6 +87,52 @@ app.use(
   }),
 );
 app.use(cors());
+
+// ── Stripe webhook — MUST be registered BEFORE express.json() ─────────────────
+// Stripe requires the raw Buffer body to verify the signature.
+app.post(
+  "/api/stripe/webhook",
+  express.raw({ type: "application/json" }),
+  async (req: Request, res: Response) => {
+    const sig = req.headers["stripe-signature"];
+    if (!sig) { res.status(400).json({ error: "Missing stripe-signature header" }); return; }
+    const signature = Array.isArray(sig) ? sig[0]! : sig;
+    try {
+      await WebhookHandlers.processWebhook(req.body as Buffer, signature);
+
+      // After sync: handle checkout.session.completed for VIP grants
+      try {
+        const event = JSON.parse((req.body as Buffer).toString()) as {
+          type: string;
+          data: { object: {
+            metadata?: { userId?: string; planId?: string; durationDays?: string; priceUsd?: string };
+            id?: string;
+            payment_status?: string;
+          }};
+        };
+        if (event.type === "checkout.session.completed") {
+          const s    = event.data.object;
+          const meta = s.metadata ?? {};
+          if (meta.userId && meta.planId && s.payment_status === "paid") {
+            await handlePaymentSuccess({
+              userId:      meta.userId,
+              planId:      meta.planId,
+              durationDays: parseInt(meta.durationDays ?? "30", 10),
+              priceUsd:    parseFloat(meta.priceUsd ?? "10"),
+              sessionId:   s.id ?? "unknown",
+            }).catch(err => logger.error({ err }, "handlePaymentSuccess failed"));
+          }
+        }
+      } catch { /* non-fatal parse error */ }
+
+      res.status(200).json({ received: true });
+    } catch (err) {
+      logger.error({ err }, "Stripe webhook processing failed");
+      res.status(400).json({ error: "Webhook processing failed" });
+    }
+  }
+);
+
 app.use(express.json({ limit: "256kb" }));
 app.use(express.urlencoded({ extended: true, limit: "256kb" }));
 

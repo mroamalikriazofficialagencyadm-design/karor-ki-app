@@ -20,10 +20,12 @@ import moviesRouter         from "./movies.js";
 import logoRouter           from "./logo.js";
 import adminWalletRouter    from "./admin-wallet.js";
 import adminRouter           from "./admin.js";
+import stripeRouter          from "./stripe.js";
 
 const router: IRouter = Router();
 
 router.use(adminRouter);
+router.use(stripeRouter);
 router.use(healthRouter);
 router.use(regionRouter);
 router.use(categoriesRouter);
