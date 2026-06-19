@@ -1,31 +1,31 @@
 /**
  * ludo.tsx — Full 2-player Ludo (Human Red vs Computer Blue)
  *
- * Board: 15×15 grid. 52-cell main path + 5-cell home columns.
- * Rules: Need 6 to exit yard · Capture on non-safe cells · Extra turn on 6
- * AI: prefers captures > yard exit > advancing furthest token
+ * Visually polished: 4-color board, glossy gradient tokens,
+ * animated dice, bright colors inspired by Ludo Star.
+ * Board: 15×15 grid · 52-cell main path + 5-cell home columns.
+ * Rules: Need 6 to exit yard · Capture on non-safe · Extra turn on 6
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, CSSProperties } from "react";
 import { RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-// ── Board geometry ────────────────────────────────────────────────────────────
+// ── Board geometry ─────────────────────────────────────────────────────────────
 
-/** 52 main path cells [row, col], clockwise starting at Red's entry. */
 const PATH: [number, number][] = [
-  [6,1],[6,2],[6,3],[6,4],[6,5],             // 0-4   Red entry  (going right)
-  [5,6],[4,6],[3,6],[2,6],[1,6],[0,6],       // 5-10  going up
-  [0,7],[0,8],                               // 11-12 top
-  [1,8],[2,8],[3,8],[4,8],[5,8],             // 13-17 Blue entry (going down)
-  [6,9],[6,10],[6,11],[6,12],[6,13],[6,14],  // 18-23 going right
-  [7,14],[8,14],                             // 24-25 right side
-  [8,13],[8,12],[8,11],[8,10],[8,9],         // 26-30 going left
-  [9,8],[10,8],[11,8],[12,8],[13,8],[14,8],  // 31-36 going down
-  [14,7],[14,6],                             // 37-38 bottom
-  [13,6],[12,6],[11,6],[10,6],[9,6],         // 39-43 going up
-  [8,5],[8,4],[8,3],[8,2],[8,1],[8,0],      // 44-49 going left
-  [7,0],[6,0],                               // 50-51 up to start
+  [6,1],[6,2],[6,3],[6,4],[6,5],
+  [5,6],[4,6],[3,6],[2,6],[1,6],[0,6],
+  [0,7],[0,8],
+  [1,8],[2,8],[3,8],[4,8],[5,8],
+  [6,9],[6,10],[6,11],[6,12],[6,13],[6,14],
+  [7,14],[8,14],
+  [8,13],[8,12],[8,11],[8,10],[8,9],
+  [9,8],[10,8],[11,8],[12,8],[13,8],[14,8],
+  [14,7],[14,6],
+  [13,6],[12,6],[11,6],[10,6],[9,6],
+  [8,5],[8,4],[8,3],[8,2],[8,1],[8,0],
+  [7,0],[6,0],
 ];
 
 const RED_HOME:  [number,number][] = [[7,1],[7,2],[7,3],[7,4],[7,5]];
@@ -37,45 +37,63 @@ const RED_ENTRY  = 0;
 const BLUE_ENTRY = 13;
 const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 
-// ── Cell colour map ───────────────────────────────────────────────────────────
+// ── Cell kind & colors ─────────────────────────────────────────────────────────
 
-type CellKind = 'unused'|'path'|'safe'|'red_path'|'blue_path'|
-                'red_home'|'blue_home'|'red_yard'|'blue_yard'|'center';
+type CellKind =
+  | 'unused' | 'path' | 'safe'
+  | 'red_path' | 'blue_path'
+  | 'red_home' | 'blue_home'
+  | 'red_yard' | 'blue_yard'
+  | 'green_yard' | 'yellow_yard'
+  | 'center';
 
-const CELL_BG: Record<CellKind, string> = {
-  unused:    '',
-  path:      'bg-white/12 border border-white/10',
-  safe:      'bg-yellow-500/30 border border-yellow-400/40',
-  red_path:  'bg-red-500/35 border border-red-400/35',
-  blue_path: 'bg-blue-500/35 border border-blue-400/35',
-  red_home:  'bg-red-500/30 border border-red-400/25',
-  blue_home: 'bg-blue-500/30 border border-blue-400/25',
-  red_yard:  'bg-red-950/60',
-  blue_yard: 'bg-blue-950/60',
-  center:    'bg-white/8 border border-white/15',
+// CSS inline style per cell kind (for vivid board colors)
+const CELL_STYLE: Record<CellKind, CSSProperties> = {
+  unused:      { background: 'transparent' },
+  path:        { background: '#ffffff', border: '1px solid #ddd' },
+  safe:        { background: '#ffd700', border: '1px solid #ccaa00' },
+  red_path:    { background: '#ff6666', border: '1px solid #cc2222' },
+  blue_path:   { background: '#66aaff', border: '1px solid #2266cc' },
+  red_home:    { background: '#ffaaaa', border: '1px solid #ff6666' },
+  blue_home:   { background: '#aaccff', border: '1px solid #6699ff' },
+  red_yard:    { background: '#dc2626' },
+  blue_yard:   { background: '#2563eb' },
+  green_yard:  { background: '#16a34a' },
+  yellow_yard: { background: '#d97706' },
+  center:      { background: 'linear-gradient(135deg, #ff6666 25%, #66aaff 25%, #66aaff 50%, #22bb55 50%, #22bb55 75%, #ffcc00 75%)', border: '1px solid #ccc' },
 };
 
 function buildCellMap(): Map<string, CellKind> {
   const m = new Map<string, CellKind>();
+
+  // 4-color home quadrants
+  for (let r = 0; r <= 5;  r++) for (let c = 0; c <= 5;  c++) m.set(`${r},${c}`, 'green_yard');
+  for (let r = 0; r <= 5;  r++) for (let c = 9; c <= 14; c++) m.set(`${r},${c}`, 'blue_yard');
+  for (let r = 9; r <= 14; r++) for (let c = 0; c <= 5;  c++) m.set(`${r},${c}`, 'red_yard');
+  for (let r = 9; r <= 14; r++) for (let c = 9; c <= 14; c++) m.set(`${r},${c}`, 'yellow_yard');
+
+  // Path cells
   PATH.forEach(([r,c], i) => {
-    if (i <= 4) m.set(`${r},${c}`, 'red_path');
+    if (i <= 4)            m.set(`${r},${c}`, 'red_path');
     else if (i >= 13 && i <= 17) m.set(`${r},${c}`, 'blue_path');
-    else if (SAFE.has(i)) m.set(`${r},${c}`, 'safe');
-    else m.set(`${r},${c}`, 'path');
+    else if (SAFE.has(i))  m.set(`${r},${c}`, 'safe');
+    else                   m.set(`${r},${c}`, 'path');
   });
+
+  // Home columns (colored strips leading to center)
   RED_HOME.forEach(([r,c])  => m.set(`${r},${c}`, 'red_home'));
   BLUE_HOME.forEach(([r,c]) => m.set(`${r},${c}`, 'blue_home'));
-  for (let r = 9;  r <= 14; r++) for (let c = 0;  c <= 5;  c++) m.set(`${r},${c}`, 'red_yard');
-  for (let r = 0;  r <= 5;  r++) for (let c = 9;  c <= 14; c++) m.set(`${r},${c}`, 'blue_yard');
-  for (let r = 6;  r <= 8;  r++) for (let c = 6;  c <= 8;  c++) m.set(`${r},${c}`, 'center');
+
+  // Center finish
+  for (let r = 6; r <= 8; r++) for (let c = 6; c <= 8; c++) m.set(`${r},${c}`, 'center');
+
   return m;
 }
 
 const CELL_MAP = buildCellMap();
 
-// ── Token model ───────────────────────────────────────────────────────────────
+// ── Token model ────────────────────────────────────────────────────────────────
 
-/** steps: -1=yard  0-51=main path  52-56=home col  57=done */
 interface Token { player: 0|1; idx: number; steps: number }
 
 function makeTokens(): Token[] {
@@ -107,8 +125,6 @@ function applyMove(toks: Token[], gi: number, dice: number): Token[] {
   const next = toks.map(t => ({ ...t }));
   const t = next[gi];
   t.steps = t.steps === -1 ? 0 : t.steps + dice;
-
-  // Capture opponent tokens on non-safe main path cells
   if (t.steps >= 0 && t.steps < 52) {
     const ai = absIdx(t);
     if (!SAFE.has(ai)) {
@@ -122,57 +138,97 @@ function applyMove(toks: Token[], gi: number, dice: number): Token[] {
   return next;
 }
 
-function allDone(toks: Token[], p: 0|1) { return toks.filter(t => t.player === p).every(t => t.steps >= 57); }
+function allDone(toks: Token[], p: 0|1) {
+  return toks.filter(t => t.player === p).every(t => t.steps >= 57);
+}
 
-// ── Component ─────────────────────────────────────────────────────────────────
+// ── Dice faces (Unicode) ───────────────────────────────────────────────────────
 
-type Phase = 'roll'|'pick'|'ai'|'over';
-const CP = 26; // cell pixels
+const DICE_FACE = ['', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+
+// ── Token inline styles ────────────────────────────────────────────────────────
+
+const TOKEN_GRADIENT: Record<0|1, string> = {
+  0: 'radial-gradient(circle at 35% 28%, #ffaaaa 0%, #ee1111 55%, #880000 100%)',
+  1: 'radial-gradient(circle at 35% 28%, #aaccff 0%, #2244ee 55%, #001188 100%)',
+};
+const TOKEN_SHADOW: Record<0|1, string> = {
+  0: '0 2px 8px rgba(200,0,0,0.7)',
+  1: '0 2px 8px rgba(0,40,220,0.7)',
+};
+const TOKEN_BORDER: Record<0|1, string> = {
+  0: '#ff5555',
+  1: '#5588ff',
+};
+
+// Cell pixel size
+const CP = 24;
+
+// ── Component ──────────────────────────────────────────────────────────────────
+
+type Phase = 'roll' | 'pick' | 'ai' | 'over';
 
 export function Ludo() {
-  const [tokens,  setTokens]  = useState<Token[]>(makeTokens);
-  const [player,  setPlayer]  = useState<0|1>(0);
-  const [dice,    setDice]    = useState(0);
-  const [phase,   setPhase]   = useState<Phase>('roll');
-  const [movable, setMovable] = useState<number[]>([]);
-  const [msg,     setMsg]     = useState('Your turn — roll the dice!');
-  const [winner,  setWinner]  = useState<0|1|null>(null);
+  const [tokens,   setTokens]   = useState<Token[]>(makeTokens);
+  const [player,   setPlayer]   = useState<0|1>(0);
+  const [dice,     setDice]     = useState(0);
+  const [phase,    setPhase]    = useState<Phase>('roll');
+  const [movable,  setMovable]  = useState<number[]>([]);
+  const [msg,      setMsg]      = useState('🎲 Your turn — roll the dice!');
+  const [winner,   setWinner]   = useState<0|1|null>(null);
+  const [rolling,  setRolling]  = useState(false);
+  const [animDice, setAnimDice] = useState(0);
 
-  function transition(currentPlayer: 0|1, toks: Token[], extra: boolean) {
-    if (allDone(toks, currentPlayer)) {
-      setWinner(currentPlayer);
+  function transition(cur: 0|1, toks: Token[], extra: boolean) {
+    if (allDone(toks, cur)) {
+      setWinner(cur);
       setPhase('over');
-      setMsg(currentPlayer === 0 ? '🎉 You Win!' : '🤖 Computer Wins!');
+      setMsg(cur === 0 ? '🏆 You Win! Congratulations!' : '🤖 Computer Wins!');
       return;
     }
     if (extra) {
-      setMsg(currentPlayer === 0 ? 'Rolled 6 — roll again!' : '🤖 Computer rolls again…');
-      setPhase(currentPlayer === 0 ? 'roll' : 'ai');
+      setMsg(cur === 0 ? '🎲 Rolled 6 — roll again!' : '🤖 Computer rolls again…');
+      setPhase(cur === 0 ? 'roll' : 'ai');
     } else {
-      const np: 0|1 = currentPlayer === 0 ? 1 : 0;
+      const np: 0|1 = cur === 0 ? 1 : 0;
       setPlayer(np);
       setPhase(np === 0 ? 'roll' : 'ai');
-      setMsg(np === 0 ? 'Your turn — roll the dice!' : '🤖 Computer is thinking…');
+      setMsg(np === 0 ? '🎲 Your turn — roll the dice!' : '🤖 Computer is thinking…');
     }
   }
 
   function doRoll() {
-    if (phase !== 'roll') return;
-    const val = Math.floor(Math.random() * 6) + 1;
-    setDice(val);
-    const indices = tokens.map((t,i) => ({t,i})).filter(({t}) => t.player === 0 && canMove(t, val)).map(({i}) => i);
-    if (indices.length === 0) {
-      setMsg(`Rolled ${val} — no moves!`);
-      setTimeout(() => { setPlayer(1); setPhase('ai'); setMsg('🤖 Computer is thinking…'); }, 1200);
-    } else if (indices.length === 1) {
-      const next = applyMove(tokens, indices[0], val);
-      setTokens(next);
-      setTimeout(() => transition(0, next, val === 6), 300);
-    } else {
-      setMovable(indices);
-      setPhase('pick');
-      setMsg(`Rolled ${val} — pick a token to move`);
-    }
+    if (phase !== 'roll' || rolling) return;
+    setRolling(true);
+    // Animate dice rolling
+    let ticks = 0;
+    const interval = setInterval(() => {
+      setAnimDice(Math.floor(Math.random() * 6) + 1);
+      ticks++;
+      if (ticks >= 8) {
+        clearInterval(interval);
+        const val = Math.floor(Math.random() * 6) + 1;
+        setDice(val);
+        setAnimDice(val);
+        setRolling(false);
+        const indices = tokens
+          .map((t, i) => ({ t, i }))
+          .filter(({ t }) => t.player === 0 && canMove(t, val))
+          .map(({ i }) => i);
+        if (indices.length === 0) {
+          setMsg(`Rolled ${val} — no moves!`);
+          setTimeout(() => { setPlayer(1); setPhase('ai'); setMsg('🤖 Computer is thinking…'); }, 1200);
+        } else if (indices.length === 1) {
+          const next = applyMove(tokens, indices[0], val);
+          setTokens(next);
+          setTimeout(() => transition(0, next, val === 6), 300);
+        } else {
+          setMovable(indices);
+          setPhase('pick');
+          setMsg(`Rolled ${val} — pick a token!`);
+        }
+      }
+    }, 80);
   }
 
   function doPick(gi: number) {
@@ -183,49 +239,50 @@ export function Ludo() {
     setTimeout(() => transition(0, next, dice === 6), 300);
   }
 
-  // AI turn effect
   useEffect(() => {
     if (phase !== 'ai' || winner !== null) return;
     const snap = tokens;
     const t = setTimeout(() => {
       const val = Math.floor(Math.random() * 6) + 1;
       setDice(val);
+      setAnimDice(val);
 
-      const aiIdxs = snap.map((t,i)=>({t,i})).filter(({t}) => t.player === 1 && canMove(t, val)).map(({i})=>i);
+      const aiIdxs = snap
+        .map((t, i) => ({ t, i }))
+        .filter(({ t }) => t.player === 1 && canMove(t, val))
+        .map(({ i }) => i);
+
       if (aiIdxs.length === 0) {
         setMsg(`🤖 Rolled ${val} — no moves!`);
-        setTimeout(() => { setPlayer(0); setPhase('roll'); setMsg('Your turn — roll the dice!'); }, 1000);
+        setTimeout(() => { setPlayer(0); setPhase('roll'); setMsg('🎲 Your turn — roll the dice!'); }, 1000);
         return;
       }
 
-      // AI heuristic: capture > exit yard > advance furthest
       let best = aiIdxs[0], bestScore = -Infinity;
       aiIdxs.forEach(gi => {
         const tok = snap[gi];
         let score = tok.steps;
         if (tok.steps === -1) score = 50;
-        const newSteps = tok.steps === -1 ? 0 : tok.steps + val;
-        if (newSteps < 52) {
-          const ai = ((BLUE_ENTRY + newSteps) % 52);
-          const wouldCapture = snap.some(ot =>
-            ot.player === 0 && ot.steps >= 0 && ot.steps < 52 && absIdx(ot) === ai && !SAFE.has(ai)
-          );
-          if (wouldCapture) score += 200;
+        const ns = tok.steps === -1 ? 0 : tok.steps + val;
+        if (ns < 52) {
+          const ai = (BLUE_ENTRY + ns) % 52;
+          if (snap.some(ot => ot.player === 0 && ot.steps >= 0 && ot.steps < 52 && absIdx(ot) === ai && !SAFE.has(ai)))
+            score += 200;
         }
         if (score > bestScore) { bestScore = score; best = gi; }
       });
 
       const next = applyMove(snap, best, val);
       setTokens(next);
-
-      const captured = snap[best].steps >= 0 && next.some((nt,ni) => ni !== best && snap[ni]?.player === 0 && snap[ni].steps >= 0 && nt.steps === -1);
+      const captured = snap[best].steps >= 0 &&
+        next.some((nt, ni) => ni !== best && snap[ni]?.player === 0 && snap[ni].steps >= 0 && nt.steps === -1);
       setMsg(captured ? `🤖 Rolled ${val} — captured your token! 💀` : `🤖 Rolled ${val}`);
       setTimeout(() => transition(1, next, val === 6), 700);
-    }, 900 + Math.random() * 400);
+    }, 1000 + Math.random() * 500);
     return () => clearTimeout(t);
   }, [phase, winner]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Build token positions map for rendering
+  // Token positions map
   const byCell = new Map<string, Token[]>();
   tokens.forEach(t => {
     const pos = tokenPos(t);
@@ -235,107 +292,242 @@ export function Ludo() {
   });
 
   function reset() {
-    setTokens(makeTokens()); setPlayer(0); setDice(0);
-    setPhase('roll'); setMovable([]); setWinner(null);
-    setMsg('Your turn — roll the dice!');
+    setTokens(makeTokens()); setPlayer(0); setDice(0); setAnimDice(0);
+    setPhase('roll'); setMovable([]); setWinner(null); setRolling(false);
+    setMsg('🎲 Your turn — roll the dice!');
   }
 
+  const diceDisplay = rolling ? animDice : (animDice || dice);
+
   return (
-    <div className="flex flex-col items-center gap-4 select-none">
-      {/* Status */}
-      <div className="flex items-center gap-2">
-        <div className={cn("w-2.5 h-2.5 rounded-full", player === 0 ? "bg-red-500" : "bg-blue-500")} />
-        <p className="text-white/80 text-sm font-medium">{msg}</p>
+    <div className="flex flex-col items-center gap-3 select-none w-full" style={{ fontFamily: "'Segoe UI', sans-serif" }}>
+
+      {/* ── Status bar ── */}
+      <div className="w-full rounded-2xl overflow-hidden shadow-lg"
+        style={{ background: 'linear-gradient(135deg, #1e3a6e 0%, #2a52a0 100%)' }}>
+        <div className="px-4 py-3 flex items-center justify-between gap-3">
+          {/* Player indicator */}
+          <div className="flex items-center gap-2">
+            <div className="w-5 h-5 rounded-full shadow-lg flex-shrink-0" style={{
+              background: player === 0 ? TOKEN_GRADIENT[0] : TOKEN_GRADIENT[1],
+              border: `2px solid ${player === 0 ? TOKEN_BORDER[0] : TOKEN_BORDER[1]}`,
+              boxShadow: TOKEN_SHADOW[player],
+            }} />
+            <span className="text-white text-sm font-bold">
+              {player === 0 ? 'You' : 'Computer'}
+            </span>
+          </div>
+
+          {/* Dice */}
+          <div className="text-5xl leading-none" style={{
+            filter: 'drop-shadow(0 2px 6px rgba(255,200,0,0.8))',
+            transition: rolling ? 'none' : 'transform 0.2s',
+            transform: rolling ? `rotate(${Math.random() * 360}deg)` : 'none',
+          }}>
+            {diceDisplay > 0 ? DICE_FACE[diceDisplay] : '🎲'}
+          </div>
+
+          {/* Score / progress */}
+          <div className="text-right">
+            <div className="text-white/60 text-[10px] uppercase tracking-wider">Tokens home</div>
+            <div className="text-white font-black text-lg leading-none">
+              {tokens.filter(t => t.player === 0 && t.steps >= 57).length}/4
+              <span className="text-white/40 text-sm font-normal"> vs </span>
+              {tokens.filter(t => t.player === 1 && t.steps >= 57).length}/4
+            </div>
+          </div>
+        </div>
+
+        {/* Message */}
+        <div className="bg-black/20 px-4 py-2 text-center">
+          <p className="text-white/90 text-sm font-medium">{msg}</p>
+        </div>
       </div>
 
-      {/* Dice face */}
-      {dice > 0 && (
-        <div className="text-4xl leading-none">
-          {["","⚀","⚁","⚂","⚃","⚄","⚅"][dice]}
-        </div>
-      )}
-
-      {/* Board */}
-      <div
-        className="relative rounded-xl overflow-hidden border border-white/10 bg-[#1a1a2e]"
-        style={{ width: 15*CP, height: 15*CP, flexShrink: 0 }}
-      >
-        {Array.from({length:15}, (_,r) => Array.from({length:15}, (_,c) => {
-          const key = `${r},${c}`;
+      {/* ── Board ── */}
+      <div className="relative rounded-2xl overflow-hidden shadow-2xl"
+        style={{
+          width: 15 * CP + 6,
+          height: 15 * CP + 6,
+          background: '#f0e8d8',
+          border: '3px solid #c8a850',
+          flexShrink: 0,
+        }}>
+        {Array.from({length: 15}, (_, r) => Array.from({length: 15}, (_, c) => {
+          const key  = `${r},${c}`;
           const kind = CELL_MAP.get(key) ?? 'unused';
           const toks = byCell.get(key) ?? [];
-          const isTarget = movable.some(gi => { const p = tokenPos(tokens[gi]); return p?.[0]===r && p?.[1]===c; });
+          const isTarget = movable.some(gi => {
+            const p = tokenPos(tokens[gi]);
+            return p?.[0] === r && p?.[1] === c;
+          });
+
+          if (kind === 'unused') return null;
+
+          const baseStyle: CSSProperties = {
+            position: 'absolute',
+            left: c * CP + 3,
+            top:  r * CP + 3,
+            width: CP,
+            height: CP,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            ...CELL_STYLE[kind],
+            boxSizing: 'border-box',
+            ...(isTarget ? { outline: '2px solid #ffe000', zIndex: 5 } : {}),
+          };
 
           return (
-            <div
-              key={key}
-              className={cn(
-                "absolute flex items-center justify-center",
-                CELL_BG[kind],
-                isTarget && "ring-2 ring-yellow-400/80",
-              )}
-              style={{ left:c*CP, top:r*CP, width:CP, height:CP }}
+            <div key={key} style={baseStyle}
               onClick={() => {
-                if (isTarget && toks.length > 0) doPick(tokens.indexOf(toks.find(t=>t.player===0)!));
-              }}
-            >
-              {/* Safe star */}
+                if (isTarget && toks.length > 0) {
+                  const redTok = toks.find(t => t.player === 0);
+                  if (redTok) doPick(tokens.indexOf(redTok));
+                }
+              }}>
+
+              {/* Safe star marker */}
               {kind === 'safe' && toks.length === 0 && (
-                <span className="text-yellow-400 text-[9px] font-bold">★</span>
+                <span style={{ fontSize: 10, color: '#885500', fontWeight: 900, lineHeight: 1 }}>★</span>
               )}
+
+              {/* Token dots in yard areas — 2×2 slot indicators */}
+              {(kind === 'red_yard' || kind === 'blue_yard' || kind === 'green_yard' || kind === 'yellow_yard')
+                && toks.length === 0 && (
+                <div style={{
+                  width: CP * 0.5, height: CP * 0.5,
+                  borderRadius: '50%',
+                  background: 'rgba(255,255,255,0.15)',
+                  border: '1.5px solid rgba(255,255,255,0.3)',
+                }} />
+              )}
+
               {/* Tokens */}
-              <div className="flex flex-wrap gap-px items-center justify-center w-full h-full p-0.5">
-                {toks.map((tok, ti) => {
-                  const gi = tokens.indexOf(tok);
-                  const pickable = movable.includes(gi);
-                  const sz = toks.length > 2 ? CP*0.35 : toks.length > 1 ? CP*0.42 : CP*0.62;
-                  return (
-                    <div
-                      key={ti}
-                      className={cn(
-                        "rounded-full border border-white/30 flex-shrink-0 cursor-pointer transition-transform",
-                        tok.player === 0 ? "bg-red-500" : "bg-blue-500",
-                        pickable && "ring-2 ring-white ring-offset-1 ring-offset-black scale-110",
-                      )}
-                      style={{ width:sz, height:sz }}
-                      onClick={e => { e.stopPropagation(); doPick(gi); }}
-                    />
-                  );
-                })}
-              </div>
+              {toks.length > 0 && (
+                <div style={{
+                  display: 'flex', flexWrap: 'wrap', gap: 1,
+                  width: '100%', height: '100%',
+                  padding: 2, alignItems: 'center', justifyContent: 'center',
+                  position: 'relative', zIndex: 6,
+                }}>
+                  {toks.map((tok, ti) => {
+                    const gi = tokens.indexOf(tok);
+                    const pickable = movable.includes(gi);
+                    const sz = toks.length > 2 ? CP * 0.36 : toks.length > 1 ? CP * 0.44 : CP * 0.68;
+                    return (
+                      <div key={ti}
+                        style={{
+                          width: sz, height: sz,
+                          borderRadius: '50%',
+                          background: TOKEN_GRADIENT[tok.player],
+                          border: `2px solid ${TOKEN_BORDER[tok.player]}`,
+                          boxShadow: pickable
+                            ? `0 0 0 2px white, ${TOKEN_SHADOW[tok.player]}`
+                            : TOKEN_SHADOW[tok.player],
+                          flexShrink: 0,
+                          cursor: 'pointer',
+                          transform: pickable ? 'scale(1.15)' : 'scale(1)',
+                          transition: 'transform 0.12s, box-shadow 0.12s',
+                          position: 'relative',
+                        }}
+                        onClick={e => { e.stopPropagation(); doPick(gi); }}
+                      >
+                        {/* Crown for tokens near finish */}
+                        {tok.steps >= 48 && tok.steps < 57 && (
+                          <span style={{
+                            position: 'absolute', top: -6, left: '50%',
+                            transform: 'translateX(-50%)',
+                            fontSize: 8, lineHeight: 1,
+                          }}>👑</span>
+                        )}
+                        {/* Gloss */}
+                        <div style={{
+                          position: 'absolute', top: 2, left: 3,
+                          width: sz * 0.35, height: sz * 0.22,
+                          background: 'rgba(255,255,255,0.5)',
+                          borderRadius: '50%',
+                          pointerEvents: 'none',
+                        }} />
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           );
         }))}
+
+        {/* Winner overlay */}
+        {winner !== null && (
+          <div style={{
+            position: 'absolute', inset: 0,
+            background: 'rgba(0,0,0,0.75)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex', flexDirection: 'column',
+            alignItems: 'center', justifyContent: 'center', gap: 12,
+            zIndex: 20,
+          }}>
+            <div style={{ fontSize: 60, lineHeight: 1 }}>{winner === 0 ? '🏆' : '🤖'}</div>
+            <div style={{ color: 'white', fontSize: 22, fontWeight: 900 }}>
+              {winner === 0 ? 'You Win!' : 'Computer Wins!'}
+            </div>
+            <button onClick={reset} style={{
+              display: 'flex', alignItems: 'center', gap: 8,
+              padding: '10px 24px', borderRadius: 14,
+              background: 'linear-gradient(135deg, #ffd700, #ff8800)',
+              color: '#000', fontWeight: 900, fontSize: 15,
+              border: 'none', cursor: 'pointer',
+              boxShadow: '0 4px 16px rgba(255,160,0,0.5)',
+            }}>
+              🎲 Play Again
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Controls */}
-      <div className="flex items-center gap-4">
+      {/* ── Roll button ── */}
+      <div className="flex items-center gap-3 w-full justify-center">
         {phase === 'roll' && winner === null && (
-          <button onClick={doRoll}
-            className="px-6 py-2.5 bg-primary text-black rounded-xl font-bold text-sm active:scale-95 transition-all">
-            🎲 Roll Dice
+          <button onClick={doRoll} disabled={rolling}
+            className="flex items-center gap-2 px-8 py-3 rounded-2xl font-black text-lg text-white active:scale-95 transition-all disabled:opacity-60"
+            style={{
+              background: rolling
+                ? 'linear-gradient(135deg, #888, #555)'
+                : 'linear-gradient(135deg, #ffd700 0%, #ff8800 100%)',
+              boxShadow: '0 4px 20px rgba(255,160,0,0.5)',
+              border: 'none',
+              color: '#000',
+            }}>
+            {rolling ? '🎲 Rolling…' : '🎲 Roll Dice'}
           </button>
         )}
-        {phase === 'ai' && <p className="text-white/40 text-xs animate-pulse">🤖 Computer playing…</p>}
-        {phase === 'pick' && <p className="text-primary text-xs font-semibold animate-pulse">👆 Tap a red token</p>}
-        {winner !== null && (
-          <button onClick={reset}
-            className="flex items-center gap-2 px-5 py-2.5 bg-primary text-black rounded-xl font-semibold text-sm">
-            <RotateCcw className="w-4 h-4" /> Play Again
-          </button>
+        {phase === 'ai' && (
+          <p className="text-white/50 text-sm animate-pulse">🤖 Computer is playing…</p>
+        )}
+        {phase === 'pick' && (
+          <p className="text-yellow-400 text-sm font-bold animate-pulse">👆 Tap one of your red tokens to move</p>
         )}
         {winner === null && (
-          <button onClick={reset} className="text-white/25 text-xs hover:text-white/50 transition-colors">
-            Restart
+          <button onClick={reset}
+            className="flex items-center gap-1 text-white/25 text-xs hover:text-white/50 transition-colors">
+            <RotateCcw className="w-3 h-3" /> Restart
           </button>
         )}
       </div>
 
-      {/* Legend */}
-      <div className="flex gap-5 text-xs text-white/35">
-        <span><span className="inline-block w-2 h-2 rounded-full bg-red-500 mr-1.5 align-middle" />You (Red)</span>
-        <span><span className="inline-block w-2 h-2 rounded-full bg-blue-500 mr-1.5 align-middle" />Computer (Blue)</span>
-        <span className="text-yellow-400/60">★ safe cell</span>
+      {/* ── Legend ── */}
+      <div className="flex flex-wrap gap-4 text-xs text-white/40 justify-center">
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block w-3 h-3 rounded-full" style={{ background: TOKEN_GRADIENT[0], border: `1.5px solid ${TOKEN_BORDER[0]}` }} />
+          You (Red)
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block w-3 h-3 rounded-full" style={{ background: TOKEN_GRADIENT[1], border: `1.5px solid ${TOKEN_BORDER[1]}` }} />
+          Computer (Blue)
+        </span>
+        <span className="text-yellow-500/60">★ safe cell</span>
+        <span>👑 near finish</span>
       </div>
     </div>
   );
