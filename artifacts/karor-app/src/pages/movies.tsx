@@ -13,6 +13,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { VirtualGrid } from "@/lib/virtual-list";
 import { cn } from "@/lib/utils";
+import { YouTubePlayer } from "@/components/video/YouTubePlayer";
 
 const PAGE_SIZE = 20;
 
@@ -148,21 +149,11 @@ function VideoPlayer({ video, onClose }: { video: YtVideo; onClose: () => void }
           </button>
         </div>
 
-        {/* YouTube embed — autoplay, no related, no branding */}
-        <div className="aspect-video bg-black relative overflow-hidden">
-          <iframe
-            title={video.title}
-            src={`https://www.youtube.com/embed/${video.video_id}?autoplay=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&fs=0&playsinline=1`}
-            className="w-full h-full"
-            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-            allowFullScreen
-          />
-          {/* Anti-branding masks — physically cover YouTube logo + control bar */}
-          <div aria-hidden="true" style={{ position:"absolute", bottom:0, left:0, right:0, height:"14%", background:"linear-gradient(to top,#000 55%,rgba(0,0,0,0) 100%)", pointerEvents:"none", zIndex:2 }} />
-          <div aria-hidden="true" style={{ position:"absolute", bottom:0, right:0, width:"30%", height:"18%", background:"#000", pointerEvents:"none", zIndex:2 }} />
-          <div aria-hidden="true" style={{ position:"absolute", bottom:0, left:0, width:"35%", height:"14%", background:"#000", pointerEvents:"none", zIndex:2 }} />
-          <div aria-hidden="true" style={{ position:"absolute", top:0, left:0, right:0, height:"16%", background:"linear-gradient(to bottom,rgba(0,0,0,0.96) 45%,rgba(0,0,0,0) 100%)", pointerEvents:"none", zIndex:2 }} />
-        </div>
+        {/* Full YouTubePlayer — custom controls, click-guard, anti-branding masks */}
+        <YouTubePlayer
+          videoId={video.video_id}
+          videoTitle={video.title}
+        />
       </motion.div>
     </motion.div>
   );

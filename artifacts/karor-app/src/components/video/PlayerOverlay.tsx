@@ -397,10 +397,24 @@ export function PlayerOverlay({
       data-testid="player-overlay"
     >
       {/* ── Tap-to-play zone (full area) ──────────────────────────────────── */}
+      {/* Always intercepts taps — never lets clicks reach YouTube's UI.
+          In tapThroughMode (before first play) we call player.playVideo()
+          directly from the user-gesture handler; browsers permit this because
+          the call is synchronous within the click event, satisfying autoplay
+          policy without exposing YouTube's own clickable elements. */}
       <div
         className="absolute inset-0"
-        style={{ pointerEvents: noPointer ?? (tapThroughMode ? "none" : "auto") }}
-        onClick={tapThroughMode ? undefined : togglePlayPause}
+        style={{ pointerEvents: noPointer ?? "auto" }}
+        onClick={(e) => {
+          if (tapThroughMode) {
+            e.stopPropagation();
+            const p = playerRef.current;
+            if (p) { try { p.playVideo(); } catch { /* ignore */ } }
+            showAndResetHide();
+          } else {
+            togglePlayPause(e);
+          }
+        }}
         data-testid="overlay-tap-zone"
       />
 

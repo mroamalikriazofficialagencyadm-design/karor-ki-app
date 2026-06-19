@@ -14,6 +14,7 @@ import {
   Search, Loader2, AlertCircle, ExternalLink, Eye, X,
   Youtube, RefreshCw,
 } from "lucide-react";
+import { YouTubePlayer } from "@/components/video/YouTubePlayer";
 import { cn } from "@/lib/utils";
 import { useWebView } from "@/context/WebViewContext";
 import { supabase } from "@/lib/supabase";
@@ -140,20 +141,11 @@ function YtPlayer({ video, onClose }: { video: YtVideo; onClose: () => void }) {
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="aspect-video bg-black relative overflow-hidden">
-          <iframe
-            title={video.title}
-            src={`https://www.youtube.com/embed/${video.video_id}?autoplay=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&fs=0&playsinline=1`}
-            className="w-full h-full"
-            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-            allowFullScreen
-          />
-          {/* Anti-branding masks */}
-          <div aria-hidden="true" style={{ position:"absolute", bottom:0, left:0, right:0, height:"14%", background:"linear-gradient(to top,#000 55%,rgba(0,0,0,0) 100%)", pointerEvents:"none", zIndex:2 }} />
-          <div aria-hidden="true" style={{ position:"absolute", bottom:0, right:0, width:"30%", height:"18%", background:"#000", pointerEvents:"none", zIndex:2 }} />
-          <div aria-hidden="true" style={{ position:"absolute", bottom:0, left:0, width:"35%", height:"14%", background:"#000", pointerEvents:"none", zIndex:2 }} />
-          <div aria-hidden="true" style={{ position:"absolute", top:0, left:0, right:0, height:"16%", background:"linear-gradient(to bottom,rgba(0,0,0,0.96) 45%,rgba(0,0,0,0) 100%)", pointerEvents:"none", zIndex:2 }} />
-        </div>
+        {/* Full YouTubePlayer — custom controls, click-guard, anti-branding masks */}
+        <YouTubePlayer
+          videoId={video.video_id}
+          videoTitle={video.title}
+        />
       </motion.div>
     </motion.div>
   );

@@ -555,13 +555,17 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
         )}
 
         {/* ─── z-10: Click-guard ────────────────────────────────────────────
-            Starts transparent so the first mobile tap reaches the iframe
-            (required for autoplay policy). Re-enabled once PLAYING fires. */}
+            Always active — prevents any click from reaching YouTube's
+            "Watch on YouTube" link, red play button, or end-cards inside
+            the cross-origin iframe. First-play is handled by PlayerOverlay
+            calling player.playVideo() from within the user-gesture handler,
+            which satisfies browser autoplay policy without passing the tap
+            through to YouTube. */}
         <div
           style={{
             position: "absolute", inset: 0, zIndex: 10, background: "transparent",
             cursor: "default",
-            pointerEvents: hasStartedPlaying ? "auto" : "none",
+            pointerEvents: "auto",
           }}
           data-testid="overlay-clickguard"
         />
