@@ -136,18 +136,72 @@ export default function Legal() {
           </p>
         </Section>
 
-        {/* ── Privacy ───────────────────────────────────────────────────────── */}
-        <Section icon={<Shield className="w-5 h-5 text-blue-400" />} title="Privacy & Data">
+        {/* ── Privacy & Data Safety ─────────────────────────────────────────── */}
+        <Section icon={<Shield className="w-5 h-5 text-blue-400" />} title="Privacy Policy & Data Safety">
+
+          {/* Data Safety summary — mirrors Google Play Data Safety form */}
+          <div className="rounded-xl bg-blue-950/30 border border-blue-500/15 p-4 space-y-3 not-prose">
+            <p className="text-blue-300 text-xs font-semibold uppercase tracking-wide">Google Play Data Safety Summary</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-white/60">
+              {[
+                ["Data collected",       "None — we do not collect personal data"],
+                ["Data shared",          "None — no third-party data sharing"],
+                ["Security practices",   "Data encrypted in transit (HTTPS/TLS 1.3)"],
+                ["Data deletion",        "No account data stored; nothing to delete"],
+                ["Children's policy",    "App is not directed at children under 13"],
+                ["Account required",     "No — browsing and playback are anonymous"],
+              ].map(([k, v]) => (
+                <div key={String(k)}>
+                  <span className="text-white/30 block">{k}</span>
+                  <span className="text-white/70 font-medium">{v}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
           <p>
-            Karor Ki App uses IP-based geolocation solely to personalise content recommendations
-            by region. No geolocation data is stored beyond the current session. We do not
-            sell, rent, or share user data with third parties for advertising purposes.
+            <strong>IP Geolocation</strong> — Your IP address is used solely to auto-detect
+            your country and preferred language for content recommendations. This lookup is
+            performed by ip-api.com (a free, no-account service) and is not logged or stored
+            on our servers beyond the duration of a single request.
           </p>
+
           <p>
-            For full details, contact us at{" "}
+            <strong>Google AdMob Ads</strong> — This app displays ads served by Google AdMob
+            (Google LLC). AdMob may collect device identifiers and use them to serve
+            interest-based advertising in accordance with{" "}
+            <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer"
+               className="text-primary underline">
+              Google's Privacy Policy
+            </a>.
+            You can opt out of personalised ads at any time in your device Settings →
+            Google → Ads → "Opt out of Ads Personalisation".
+          </p>
+
+          <p>
+            <strong>YouTube Embeds</strong> — Videos play inside YouTube's iFrame player.
+            YouTube (Google LLC) may set cookies and collect viewing data under its own
+            privacy policy. Karor Ki App does not receive or store any YouTube-side
+            analytics or viewer identity data.
+          </p>
+
+          <p>
+            <strong>Phone Authentication (optional)</strong> — If you choose to sign in
+            with a phone number, your number is used solely to send a one-time verification
+            code. It is hashed server-side and is never sold or shared.
+          </p>
+
+          <p>
+            <strong>No advertising profile</strong> — We do not build, sell, or share user
+            advertising profiles. We do not track you across other apps or websites.
+          </p>
+
+          <p>
+            For privacy enquiries or data deletion requests, contact{" "}
             <a href="mailto:privacy@karor.app" className="text-primary underline">
               privacy@karor.app
             </a>.
+            We will respond within 30 days.
           </p>
         </Section>
 

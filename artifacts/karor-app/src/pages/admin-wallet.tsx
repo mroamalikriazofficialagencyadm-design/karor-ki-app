@@ -951,11 +951,13 @@ function Dashboard({ secret }: { secret: string }) {
     return () => clearInterval(t);
   }, [loadAll]);
 
+  const [confirmDeletePayoutId, setConfirmDeletePayoutId] = useState<number | null>(null);
+
   async function deletePayoutMethod(id: number) {
-    if (!confirm("Remove this payout method?")) return;
     await fetch(api(`/admin/wallet/payout/${id}`), {
       method: "DELETE", headers: headers(),
     });
+    setConfirmDeletePayoutId(null);
     loadAll();
   }
 
@@ -1274,10 +1276,23 @@ function Dashboard({ secret }: { secret: string }) {
                           </p>
                         )}
                       </div>
-                      <button onClick={() => deletePayoutMethod(m.id)}
-                        className="w-8 h-8 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400 hover:bg-red-500/20 transition-colors">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {confirmDeletePayoutId === m.id ? (
+                        <div className="flex items-center gap-1.5">
+                          <button onClick={() => deletePayoutMethod(m.id)}
+                            className="px-2 py-1 rounded-lg bg-red-500/20 border border-red-500/30 text-red-300 text-[10px] font-bold transition-colors">
+                            Confirm
+                          </button>
+                          <button onClick={() => setConfirmDeletePayoutId(null)}
+                            className="px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-white/40 text-[10px] transition-colors">
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button onClick={() => setConfirmDeletePayoutId(m.id)}
+                          className="w-8 h-8 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400 hover:bg-red-500/20 transition-colors">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

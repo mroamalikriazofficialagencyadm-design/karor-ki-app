@@ -7,7 +7,7 @@ import { Link, useLocation } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Radio, Users, Coins, StopCircle, ArrowLeft,
-  Camera, Settings, Gift,
+  Camera, Settings, Gift, AlertTriangle, X,
 } from "lucide-react";
 import { Shell } from "@/components/layout/Shell";
 import { GiftPanel, FloatingGiftOverlay, GIFT_CATALOG, type GiftType } from "@/components/ugc/GiftPanel";
@@ -42,6 +42,9 @@ export default function GoLive() {
   // Moderation
   const [modStatus, setModStatus]   = useState<ModerationStatus>("idle");
   const [modNote, setModNote]       = useState("");
+
+  // Stream start error (replaces native alert())
+  const [startError, setStartError] = useState<string | null>(null);
 
   // Live stats
   const [viewerCount,  setViewerCount]  = useState(0);
@@ -94,8 +97,8 @@ export default function GoLive() {
       body: JSON.stringify({ userId: "demo_broadcaster", title, category, regionCode: "US" }),
     });
     if (!res.ok) {
-      const { error } = await res.json();
-      alert(error);
+      const { error } = await res.json() as { error: string };
+      setStartError(error ?? "Failed to start stream. Please try again.");
       return;
     }
     const { sessionId: sid } = await res.json();
@@ -344,8 +347,19 @@ export default function GoLive() {
             ))}
           </div>
 
+          {/* Start error banner — replaces native alert() */}
+          {startError && (
+            <div className="flex items-start gap-3 p-3 rounded-xl bg-red-950/50 border border-red-500/25 text-red-300 text-sm">
+              <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-red-400" />
+              <span>{startError}</span>
+              <button onClick={() => setStartError(null)} className="ml-auto text-red-400/60 hover:text-red-300 transition-colors">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           <button
-            onClick={startLive}
+            onClick={() => { setStartError(null); startLive(); }}
             disabled={!title.trim() || modStatus === "rejected" || modStatus === "banned" || modStatus === "scanning"}
             className={cn(
               "w-full py-4 rounded-2xl font-bold text-base flex items-center justify-center gap-2 transition-all duration-300",

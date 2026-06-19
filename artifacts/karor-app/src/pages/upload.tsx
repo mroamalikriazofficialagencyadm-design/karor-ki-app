@@ -49,15 +49,17 @@ export default function UploadPage() {
   // Submit
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted]   = useState(false);
+  const [fileError, setFileError]   = useState<string | null>(null);
 
   // ── File drop / pick ────────────────────────────────────────────────────
   const handleFile = (f: File) => {
+    setFileError(null);
     if (!ACCEPTED.includes(f.type)) {
-      alert("Only video files are supported (mp4, webm, mov, avi).");
+      setFileError("Only video files are supported: mp4, webm, mov, avi.");
       return;
     }
     if (f.size > 500 * 1024 * 1024) {
-      alert("File too large. Maximum 500 MB.");
+      setFileError("File too large — maximum 500 MB allowed.");
       return;
     }
     setFile(f);
@@ -195,6 +197,14 @@ export default function UploadPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left: upload + form */}
           <div className="lg:col-span-2 space-y-5">
+
+            {/* File type / size error banner */}
+            {fileError && (
+              <div className="flex items-start gap-3 p-3 rounded-xl bg-red-950/50 border border-red-500/25 text-red-300 text-sm">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-red-400" />
+                <span>{fileError}</span>
+              </div>
+            )}
 
             {/* Drop zone */}
             <div

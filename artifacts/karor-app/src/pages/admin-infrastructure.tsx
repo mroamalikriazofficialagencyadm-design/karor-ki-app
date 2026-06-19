@@ -236,8 +236,9 @@ function ServerCard({
   const [editing,  setEditing]    = useState(false);
   const [probing,  setProbing]    = useState(false);
   const [probeRes, setProbeRes]   = useState<{ status: string; responseTimeMs: number; error?: string } | null>(null);
-  const [deleting, setDeleting]   = useState(false);
-  const [activating, setActivating] = useState(false);
+  const [deleting, setDeleting]       = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [activating, setActivating]   = useState(false);
 
   const sCfg   = STATUS_CONFIG[server.health_status as keyof typeof STATUS_CONFIG] ?? STATUS_CONFIG.unknown;
   const roleCfg = ROLE_CONFIG[server.role as keyof typeof ROLE_CONFIG] ?? ROLE_CONFIG.monitor;
@@ -261,12 +262,11 @@ function ServerCard({
   }
 
   async function deleteServer() {
-    if (!confirm(`Remove "${server.name}"? This cannot be undone.`)) return;
     setDeleting(true);
     try {
       await adminFetch(`/admin/infrastructure/servers/${server.id}`, secret, { method: "DELETE" });
       onRefresh();
-    } finally { setDeleting(false); }
+    } finally { setDeleting(false); setConfirmDelete(false); }
   }
 
   async function saveEdit(data: { name: string; url: string; role: string; notes: string }) {
@@ -419,12 +419,25 @@ function ServerCard({
                   <Edit3 className="w-3 h-3" /> Edit
                 </button>
 
-                <button onClick={deleteServer} disabled={deleting || server.is_active}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/8 hover:bg-red-500/15 border border-red-500/15 text-red-400 text-xs font-medium disabled:opacity-30 transition-all ml-auto"
-                  title={server.is_active ? "Cannot delete the active server" : "Delete server"}>
-                  {deleting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-                  Remove
-                </button>
+                {confirmDelete ? (
+                  <div className="flex items-center gap-2 ml-auto">
+                    <span className="text-[11px] text-red-300">Remove &quot;{server.name}&quot;?</span>
+                    <button onClick={deleteServer} disabled={deleting}
+                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-red-500/20 border border-red-500/30 text-red-300 text-xs font-semibold transition-all disabled:opacity-40">
+                      {deleting ? <Loader2 className="w-3 h-3 animate-spin" /> : "Yes, remove"}
+                    </button>
+                    <button onClick={() => setConfirmDelete(false)}
+                      className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-white/40 text-xs transition-all">
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button onClick={() => setConfirmDelete(true)} disabled={deleting || server.is_active}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/8 hover:bg-red-500/15 border border-red-500/15 text-red-400 text-xs font-medium disabled:opacity-30 transition-all ml-auto"
+                    title={server.is_active ? "Cannot delete the active server" : "Delete server"}>
+                    <Trash2 className="w-3 h-3" /> Remove
+                  </button>
+                )}
               </div>
             </div>
           </motion.div>
