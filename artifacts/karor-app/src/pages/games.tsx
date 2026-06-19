@@ -1,18 +1,20 @@
 /**
  * games.tsx — Instant-play HTML5 Game Hub
- * 8 games: Ludo, Candy Match-3, Tic Tac Toe, Memory Match,
- * Number Hunt, Word Scramble, Math Sprint, Simon Says.
- * No iframes · no external deps · works on mobile touch.
+ * 10 games: Ludo, Candy Match-3, 2048, Snake, Tic Tac Toe,
+ * Memory Match, Number Hunt, Word Scramble, Math Sprint, Simon Says.
+ * No iframes · no external deps · instant load.
  */
 
 import { lazy, Suspense, useState, useEffect } from "react";
 import { ArrowLeft, Gamepad2, Loader2, Play, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-const LudoGame  = lazy(() => import("./games/ludo").then(m  => ({ default: m.Ludo  })));
-const CandyGame = lazy(() => import("./games/match3").then(m => ({ default: m.Match3 })));
+const LudoGame   = lazy(() => import("./games/ludo").then(m   => ({ default: m.Ludo      })));
+const CandyGame  = lazy(() => import("./games/match3").then(m => ({ default: m.Match3    })));
+const G2048Game  = lazy(() => import("./games/g2048").then(m  => ({ default: m.Game2048  })));
+const SnakeGame  = lazy(() => import("./games/snake").then(m  => ({ default: m.Snake     })));
 
-type GameId = "ludo" | "candy" | "tictactoe" | "memory" | "numguess" | "scramble" | "math" | "simon";
+type GameId = "ludo" | "candy" | "g2048" | "snake" | "tictactoe" | "memory" | "numguess" | "scramble" | "math" | "simon";
 
 interface GameDef {
   id: GameId; title: string; desc: string; icon: string;
@@ -21,15 +23,17 @@ interface GameDef {
 
 const GAME_LIST: GameDef[] = [
   // ── Featured ──────────────────────────────────────────────────────────────
-  { id: "ludo",      title: "Ludo",           desc: "Classic board game — roll the dice, race all 4 tokens home before the computer does!",  icon: "🎲", genre: "Board",    gradient: "from-amber-500/20 to-orange-600/20",  border: "border-amber-500/25",  featured: true },
-  { id: "candy",     title: "Candy Match",    desc: "Candy Crush-style match-3 — swap gems to make rows of 3 or more and rack up points!",   icon: "💎", genre: "Puzzle",   gradient: "from-pink-500/20 to-fuchsia-600/20",  border: "border-pink-500/25",   featured: true },
+  { id: "ludo",      title: "Ludo",           desc: "Classic board game — tokens move step-by-step, race all 4 home before the computer!",   icon: "🎲", genre: "Board",    gradient: "from-amber-500/20 to-orange-600/20",  border: "border-amber-500/25",  featured: true },
+  { id: "candy",     title: "Candy Match",    desc: "Candy Crush-style match-3 — swap gems to make rows of 3+ and cascade for big points!",  icon: "💎", genre: "Puzzle",   gradient: "from-pink-500/20 to-fuchsia-600/20",  border: "border-pink-500/25",   featured: true },
+  { id: "g2048",     title: "2048",           desc: "Slide tiles to merge numbers — reach the legendary 2048 tile to win!",                  icon: "🔢", genre: "Brain",    gradient: "from-yellow-500/20 to-orange-500/20", border: "border-yellow-500/25", featured: true },
+  { id: "snake",     title: "Snake",          desc: "Classic snake arcade — eat apples to grow, don't hit the walls or yourself!",            icon: "🐍", genre: "Arcade",   gradient: "from-green-500/20 to-emerald-600/20", border: "border-green-500/25",  featured: true },
   // ── Casual ────────────────────────────────────────────────────────────────
-  { id: "tictactoe", title: "Tic Tac Toe",   desc: "Beat the computer — 3 in a row wins",                icon: "⭕", genre: "Strategy", gradient: "from-blue-500/15 to-indigo-600/15",  border: "border-blue-500/20"   },
-  { id: "memory",    title: "Memory Match",   desc: "Find all 8 matching pairs",                          icon: "🃏", genre: "Memory",   gradient: "from-purple-500/15 to-pink-600/15",  border: "border-purple-500/20" },
-  { id: "numguess",  title: "Number Hunt",    desc: "Guess 1–100 in 7 tries",                            icon: "🎯", genre: "Puzzle",   gradient: "from-green-500/15 to-emerald-600/15", border: "border-green-500/20"  },
-  { id: "scramble",  title: "Word Scramble",  desc: "Unscramble Bollywood & drama words",                 icon: "🔤", genre: "Word",     gradient: "from-orange-500/15 to-amber-600/15",  border: "border-orange-500/20" },
-  { id: "math",      title: "Math Sprint",    desc: "10 questions — race against the clock",              icon: "🧮", genre: "Brain",    gradient: "from-red-500/15 to-rose-600/15",      border: "border-red-500/20"    },
-  { id: "simon",     title: "Simon Says",     desc: "Repeat the color pattern — beat your best",          icon: "🌈", genre: "Reaction", gradient: "from-cyan-500/15 to-sky-600/15",      border: "border-cyan-500/20"   },
+  { id: "tictactoe", title: "Tic Tac Toe",   desc: "Beat the computer — 3 in a row wins",            icon: "⭕", genre: "Strategy", gradient: "from-blue-500/15 to-indigo-600/15",  border: "border-blue-500/20"   },
+  { id: "memory",    title: "Memory Match",   desc: "Find all 8 matching pairs",                      icon: "🃏", genre: "Memory",   gradient: "from-purple-500/15 to-pink-600/15",  border: "border-purple-500/20" },
+  { id: "numguess",  title: "Number Hunt",    desc: "Guess 1–100 in 7 tries",                        icon: "🎯", genre: "Puzzle",   gradient: "from-green-500/15 to-emerald-600/15", border: "border-green-500/20"  },
+  { id: "scramble",  title: "Word Scramble",  desc: "Unscramble Bollywood & drama words",             icon: "🔤", genre: "Word",     gradient: "from-orange-500/15 to-amber-600/15",  border: "border-orange-500/20" },
+  { id: "math",      title: "Math Sprint",    desc: "10 questions — race against the clock",          icon: "🧮", genre: "Brain",    gradient: "from-red-500/15 to-rose-600/15",      border: "border-red-500/20"    },
+  { id: "simon",     title: "Simon Says",     desc: "Repeat the color pattern — beat your best",      icon: "🌈", genre: "Reaction", gradient: "from-cyan-500/15 to-sky-600/15",      border: "border-cyan-500/20"   },
 ];
 
 // ── Tic Tac Toe ───────────────────────────────────────────────────────────────
@@ -496,6 +500,8 @@ function GameRenderer({ id }: { id: GameId }) {
   switch (id) {
     case "ludo":      return <Suspense fallback={<GameSpinner />}><LudoGame /></Suspense>;
     case "candy":     return <Suspense fallback={<GameSpinner />}><CandyGame /></Suspense>;
+    case "g2048":     return <Suspense fallback={<GameSpinner />}><G2048Game /></Suspense>;
+    case "snake":     return <Suspense fallback={<GameSpinner />}><SnakeGame /></Suspense>;
     case "tictactoe": return <TicTacToe />;
     case "memory":    return <MemoryMatch />;
     case "numguess":  return <NumberGuess />;
@@ -552,7 +558,7 @@ export default function Games() {
           <Gamepad2 className="w-6 h-6 text-primary" />
           <h1 className="text-xl font-bold tracking-tight">Game Hub</h1>
         </div>
-        <p className="text-white/35 text-sm">8 instant games — play now, no download needed</p>
+        <p className="text-white/35 text-sm">10 instant games — play now, no download needed</p>
       </div>
 
       {/* Featured row (Ludo + Candy) */}
