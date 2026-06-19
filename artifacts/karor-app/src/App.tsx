@@ -38,6 +38,7 @@ const Shopping     = lazy(() => import("@/pages/shopping"));
 const Education    = lazy(() => import("@/pages/education"));
 const Trading      = lazy(() => import("@/pages/trading"));
 const Malik        = lazy(() => import("@/pages/malik"));
+const Games        = lazy(() => import("@/pages/games"));
 const VIP          = lazy(() => import("@/pages/vip"));
 const Auth         = lazy(() => import("@/pages/auth"));
 const Login        = lazy(() => import("@/pages/login"));
@@ -112,6 +113,7 @@ function Router() {
         <Route path="/education"             component={Education} />
         <Route path="/trading"               component={Trading} />
         <Route path="/malik"                 component={Malik} />
+        <Route path="/games"                 component={Games} />
         <Route path="/vip"                   component={VIP} />
         <Route path="/auth"                  component={Auth} />
         <Route path="/login"                 component={Login} />
