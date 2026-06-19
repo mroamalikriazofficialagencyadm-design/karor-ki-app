@@ -28,11 +28,15 @@ const PATH: [number, number][] = [
   [7,0],[6,0],                             // 50–51
 ];
 
-// Home lanes (steps 52–56)
-const RED_HOME:    [number,number][] = [[7,1],[7,2],[7,3],[7,4],[7,5]];
+// Home lanes (steps 52–56) — each ordered from border toward centre [7,7]
+// Red   (bottom-left yard):  col 7, rows 13→9  (enters from south, goes UP)
+// Blue  (top-right  yard):   col 7, rows 1→5   (enters from north, goes DOWN)
+// Yellow(bottom-right yard): row 7, cols 13→9  (enters from east,  goes LEFT)
+// Green (top-left   yard):   row 7, cols 1→5   (enters from west,  goes RIGHT)
+const RED_HOME:    [number,number][] = [[13,7],[12,7],[11,7],[10,7],[9,7]];
 const BLUE_HOME:   [number,number][] = [[1,7],[2,7],[3,7],[4,7],[5,7]];
-const YELLOW_HOME: [number,number][] = [[7,9],[7,10],[7,11],[7,12],[7,13]];
-const GREEN_HOME:  [number,number][] = [[9,7],[10,7],[11,7],[12,7],[13,7]];
+const YELLOW_HOME: [number,number][] = [[7,13],[7,12],[7,11],[7,10],[7,9]];
+const GREEN_HOME:  [number,number][] = [[7,1],[7,2],[7,3],[7,4],[7,5]];
 
 const HOMES = [RED_HOME, BLUE_HOME, YELLOW_HOME, GREEN_HOME] as const;
 
@@ -44,8 +48,12 @@ const GREEN_YARD:  [number,number][] = [[2,1],[2,3],[4,1],[4,3]];
 
 const YARDS = [RED_YARD, BLUE_YARD, YELLOW_YARD, GREEN_YARD] as const;
 
-// Each player's entry step on PATH
-const ENTRIES = [0, 13, 26, 39] as const;
+// Each player's entry step on PATH — aligned with yard positions:
+//   Red  (player 0, bottom-left) enters at PATH[39]=[13,6] (right side of Red yard)
+//   Blue (player 1, top-right)   enters at PATH[13]=[1,8]  (left side of Blue yard)
+//   Yellow (player 2, bottom-right) enters at PATH[26]=[8,13] (top of Yellow yard)
+//   Green (player 3, top-left)   enters at PATH[0]=[6,1]   (bottom of Green yard)
+const ENTRIES = [39, 13, 26, 0] as const;
 
 const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 
@@ -98,10 +106,11 @@ function buildCellMap() {
   for (let r = 9; r <= 14; r++) for (let c = 9; c <= 14; c++) m.set(`${r},${c}`, 'yard_yellow');
 
   PATH.forEach(([r,c], i) => {
-    if      (i >= 0  && i <= 4)  m.set(`${r},${c}`, 'path_red');
+    // Exclusive approach lanes match ENTRIES: Red=39-43, Blue=13-17, Yellow=26-30, Green=0-4
+    if      (i >= 0  && i <= 4)  m.set(`${r},${c}`, 'path_green');
     else if (i >= 13 && i <= 17) m.set(`${r},${c}`, 'path_blue');
     else if (i >= 26 && i <= 30) m.set(`${r},${c}`, 'path_yellow');
-    else if (i >= 39 && i <= 43) m.set(`${r},${c}`, 'path_green');
+    else if (i >= 39 && i <= 43) m.set(`${r},${c}`, 'path_red');
     else if (SAFE.has(i))        m.set(`${r},${c}`, 'safe');
     else                          m.set(`${r},${c}`, 'path');
   });
@@ -127,10 +136,14 @@ function cellBg(kind: CellKind, r: number, c: number): CSSProperties {
     case 'path_blue':   return { background: C.blue.path,   border: `0.5px solid ${C.blue.inner}40` };
     case 'path_yellow': return { background: C.yellow.path, border: `0.5px solid ${C.yellow.inner}60` };
     case 'path_green':  return { background: C.green.path,  border: `0.5px solid ${C.green.inner}40` };
-    case 'home_red':    return { background: `linear-gradient(90deg,${C.red.path},${C.red.inner})`,         border: '0.5px solid #ef9a9a' };
+    // Red home = col 7 rows 13→9 (going UP): gradient bottom→top
+    case 'home_red':    return { background: `linear-gradient(0deg,${C.red.path},${C.red.inner})`,         border: '0.5px solid #ef9a9a' };
+    // Blue home = col 7 rows 1→5 (going DOWN): gradient top→bottom
     case 'home_blue':   return { background: `linear-gradient(180deg,${C.blue.path},${C.blue.inner})`,     border: '0.5px solid #90caf9' };
+    // Yellow home = row 7 cols 13→9 (going LEFT): gradient right→left
     case 'home_yellow': return { background: `linear-gradient(270deg,${C.yellow.path},${C.yellow.inner})`, border: '0.5px solid #ffcc80' };
-    case 'home_green':  return { background: `linear-gradient(0deg,${C.green.path},${C.green.inner})`,     border: '0.5px solid #a5d6a7' };
+    // Green home = row 7 cols 1→5 (going RIGHT): gradient left→right
+    case 'home_green':  return { background: `linear-gradient(90deg,${C.green.path},${C.green.inner})`,    border: '0.5px solid #a5d6a7' };
     case 'center':      return centerCellBg(r, c);
     default:            return {};
   }
@@ -138,21 +151,29 @@ function cellBg(kind: CellKind, r: number, c: number): CSSProperties {
 
 function centerCellBg(r: number, c: number): CSSProperties {
   if (r===7 && c===7) return {
-    background: `conic-gradient(from 315deg, ${C.blue.inner} 0deg 90deg, ${C.yellow.inner} 90deg 180deg, ${C.green.inner} 180deg 270deg, ${C.red.inner} 270deg 360deg)`,
+    // Arms: Blue=top, Yellow=right, Red=bottom, Green=left (matching updated ENTRIES/HOME)
+    background: `conic-gradient(from 0deg, ${C.blue.inner} 0deg 90deg, ${C.yellow.inner} 90deg 180deg, ${C.red.inner} 180deg 270deg, ${C.green.inner} 270deg 360deg)`,
     border: 'none',
   };
-  if (r===7 && c===6) return { background: `linear-gradient(90deg,${C.red.path},${C.red.inner})`,         border: 'none' };
+  // [7,6] — Green home approach from left (Green home goes right cols 1→5)
+  if (r===7 && c===6) return { background: `linear-gradient(90deg,${C.green.path},${C.green.inner})`,    border: 'none' };
+  // [7,8] — Yellow home approach from right (Yellow home goes left cols 13→9)
   if (r===7 && c===8) return { background: `linear-gradient(270deg,${C.yellow.path},${C.yellow.inner})`, border: 'none' };
+  // [6,7] — Blue home approach from top (Blue home goes down rows 1→5)
   if (r===6 && c===7) return { background: `linear-gradient(180deg,${C.blue.path},${C.blue.inner})`,     border: 'none' };
-  if (r===8 && c===7) return { background: `linear-gradient(0deg,${C.green.path},${C.green.inner})`,     border: 'none' };
+  // [8,7] — Red home approach from bottom (Red home goes up rows 13→9)
+  if (r===8 && c===7) return { background: `linear-gradient(0deg,${C.red.path},${C.red.inner})`,         border: 'none' };
   return { background: '#f8f8f8', border: 'none' };
 }
 
+// Arrows show the direction tokens travel through each exclusive lane
+// Green lane (PATH 0-4) goes RIGHT, Blue lane (13-17) goes DOWN,
+// Yellow lane (26-30) goes LEFT, Red lane (39-43) goes UP
 const PATH_ARROWS: Record<number, string> = {
-  0:'↑',1:'↑',2:'↑',3:'↑',4:'↑',
-  13:'→',14:'→',15:'→',16:'→',17:'→',
-  26:'↓',27:'↓',28:'↓',29:'↓',30:'↓',
-  39:'←',40:'←',41:'←',42:'←',43:'←',
+  0:'→',1:'→',2:'→',3:'→',4:'→',
+  13:'↓',14:'↓',15:'↓',16:'↓',17:'↓',
+  26:'←',27:'←',28:'←',29:'←',30:'←',
+  39:'↑',40:'↑',41:'↑',42:'↑',43:'↑',
 };
 function pathArrow(r: number, c: number): string {
   const pi = PATH.findIndex(([pr,pc]) => pr===r && pc===c);
@@ -183,10 +204,31 @@ function absIdx(player: P4, steps: number): number {
   return (ENTRIES[player] + steps) % 52;
 }
 
+/**
+ * Returns which player "owns" the exclusive approach lane that contains
+ * absolute PATH index `ai`, or null if it's a shared cell.
+ * Each player's exclusive lane = their first 5 steps (PATH indices ENTRIES[p]..ENTRIES[p]+4).
+ */
+function exclusiveOwner(ai: number): P4 | null {
+  for (let p = 0; p < 4; p++) {
+    for (let i = 0; i < 5; i++) {
+      if ((ENTRIES[p as P4] + i) % 52 === ai) return p as P4;
+    }
+  }
+  return null;
+}
+
 function canMove(t: Token, dice: number) {
   if (t.steps >= 57) return false;
   if (t.steps === -1) return dice === 6;
-  return t.steps + dice <= 57;
+  if (t.steps + dice > 57) return false;
+  // Tokens entering the home column (steps ≥ 52) are always valid
+  if (t.steps + dice >= 52) return true;
+  // Block landing on another player's exclusive approach lane
+  const targetAi = absIdx(t.player, t.steps + dice);
+  const owner = exclusiveOwner(targetAi);
+  if (owner !== null && owner !== t.player) return false;
+  return true;
 }
 
 function applyMove(toks: Token[], gi: number, dice: number): Token[] {
