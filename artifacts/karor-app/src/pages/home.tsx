@@ -18,14 +18,14 @@ import { HeroBanner } from "@/components/home/HeroBanner";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   Film, PlayCircle, TrendingUp, Sparkles, Loader2, X, Flag, CheckCircle2, Eye,
-  Flame, Zap,
+  Flame, Zap, Crown, ArrowRight,
 } from "lucide-react";
 import {
   useInfiniteDiscover, useInfiniteCatalog, type CatalogItem,
 } from "@/hooks/useCatalog";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 import { ReportVideoModal } from "@/components/video/ReportVideoModal";
 import { LiveSportsStrip } from "@/components/sports/LiveSportsStrip";
 
@@ -517,6 +517,43 @@ export default function Home() {
           creatorLabel="Official Creator · Trending Now"
           ctaHref="/reels"
         />
+      </section>
+
+      {/* ── Premium subscription promo ────────────────────────────────────── */}
+      <section className="container mx-auto px-4 pb-4 -mt-4">
+        <Link href="/vip">
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.25, duration: 0.4 }}
+            className="relative rounded-2xl overflow-hidden p-4 cursor-pointer group"
+            style={{ background: "linear-gradient(135deg, #1a0d00 0%, #100020 50%, #001020 100%)" }}
+          >
+            <div className="absolute inset-0 opacity-20 pointer-events-none"
+              style={{ backgroundImage: "radial-gradient(ellipse at 8% 50%, #f59e0b 0%, transparent 52%), radial-gradient(ellipse at 92% 50%, #9333ea 0%, transparent 52%)" }} />
+            <div className="relative flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-yellow-500/20 border border-yellow-500/30 flex-shrink-0 flex items-center justify-center">
+                <Crown className="w-5 h-5 text-yellow-400" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-white text-sm font-black">👑 Unlock Premium</p>
+                <p className="text-white/45 text-[11px] mt-0.5">AI Hub · HD Streams · Ad-Free · VIP Badge</p>
+              </div>
+              <div className="hidden sm:flex gap-1.5 flex-shrink-0">
+                {[{v:"$10",l:"mo"},{v:"$27",l:"3mo"},{v:"$105",l:"yr"}].map(p => (
+                  <div key={p.l} className="text-center px-2.5 py-1.5 rounded-xl bg-white/6 border border-white/10">
+                    <p className="text-white text-xs font-black">{p.v}</p>
+                    <p className="text-white/35 text-[8px]">/{p.l}</p>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center gap-1 text-yellow-400 flex-shrink-0">
+                <span className="text-xs font-bold">Plans</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </div>
+            </div>
+          </motion.div>
+        </Link>
       </section>
 
       {/* ── Viral filter pill bar + content ───────────────────────────────── */}

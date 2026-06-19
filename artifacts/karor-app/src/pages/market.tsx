@@ -13,6 +13,7 @@ import {
   ChevronRight, Star, Shield, Zap,
   BarChart3, Globe2, Sparkles, GraduationCap,
   Tag, BadgeCheck, Flame, ArrowRight,
+  Brain, Crown, Check, Lock,
 } from "lucide-react";
 import { Shell } from "@/components/layout/Shell";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,7 @@ const TABS = [
   { id: "shopping", label: "Shopping",  Icon: ShoppingBag, emoji: "🛍️" },
   { id: "trading",  label: "Trading",   Icon: TrendingUp,  emoji: "📈" },
   { id: "books",    label: "Books",     Icon: BookOpen,    emoji: "📚" },
+  { id: "ai",       label: "AI Hub",    Icon: Brain,       emoji: "🤖" },
 ] as const;
 
 type TabId = typeof TABS[number]["id"];
@@ -91,6 +93,17 @@ function ShoppingPanel() {
         <div className="flex items-center justify-between p-4 rounded-xl border border-yellow-500/20 bg-yellow-500/5 cursor-pointer hover:bg-yellow-500/10 transition-colors">
           <span className="text-yellow-300 text-sm font-semibold">Open Full Store →</span>
           <ArrowRight className="w-4 h-4 text-yellow-400" />
+        </div>
+      </Link>
+
+      <Link href="/vip">
+        <div className="flex items-center gap-3 p-4 rounded-xl border border-yellow-500/25 bg-gradient-to-r from-yellow-500/8 to-amber-600/5 cursor-pointer hover:bg-yellow-500/12 transition-colors">
+          <Crown className="w-5 h-5 text-yellow-400 flex-shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-yellow-300 text-xs font-bold">Go Premium · From $10/month</p>
+            <p className="text-white/35 text-[10px] mt-0.5">AI Hub · HD Streams · Ad-Free · VIP Badge</p>
+          </div>
+          <ArrowRight className="w-4 h-4 text-yellow-400 flex-shrink-0" />
         </div>
       </Link>
     </div>
@@ -163,6 +176,17 @@ function TradingPanel() {
           <ArrowRight className="w-4 h-4 text-emerald-400" />
         </div>
       </Link>
+
+      <Link href="/vip">
+        <div className="flex items-center gap-3 p-4 rounded-xl border border-yellow-500/25 bg-gradient-to-r from-yellow-500/8 to-amber-600/5 cursor-pointer hover:bg-yellow-500/12 transition-colors">
+          <Crown className="w-5 h-5 text-yellow-400 flex-shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-yellow-300 text-xs font-bold">Go Premium · From $10/month</p>
+            <p className="text-white/35 text-[10px] mt-0.5">AI Hub · Premium Analytics · Ad-Free</p>
+          </div>
+          <ArrowRight className="w-4 h-4 text-yellow-400 flex-shrink-0" />
+        </div>
+      </Link>
     </div>
   );
 }
@@ -233,6 +257,134 @@ function BooksPanel() {
           <ArrowRight className="w-4 h-4 text-purple-400" />
         </div>
       </Link>
+
+      <Link href="/vip">
+        <div className="flex items-center gap-3 p-4 rounded-xl border border-yellow-500/25 bg-gradient-to-r from-yellow-500/8 to-amber-600/5 cursor-pointer hover:bg-yellow-500/12 transition-colors">
+          <Crown className="w-5 h-5 text-yellow-400 flex-shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-yellow-300 text-xs font-bold">Go Premium · From $10/month</p>
+            <p className="text-white/35 text-[10px] mt-0.5">AI Hub · Premium Books · Ad-Free</p>
+          </div>
+          <ArrowRight className="w-4 h-4 text-yellow-400 flex-shrink-0" />
+        </div>
+      </Link>
+    </div>
+  );
+}
+
+// ── AI Hub panel ──────────────────────────────────────────────────────────────
+
+const AI_MODELS = [
+  { name: "ChatGPT",    emoji: "🤖", by: "OpenAI",     desc: "World's most popular AI chat assistant.",        color: "text-green-400",   bg: "from-green-500/10 to-teal-600/10",    border: "border-green-500/20"   },
+  { name: "Gemini",     emoji: "✨", by: "Google",     desc: "Google's multimodal AI — text, images, code.",   color: "text-blue-400",    bg: "from-blue-500/10 to-indigo-600/10",   border: "border-blue-500/20"    },
+  { name: "Claude",     emoji: "🌊", by: "Anthropic",  desc: "Safe, helpful, honest long-context AI.",          color: "text-orange-400",  bg: "from-orange-500/10 to-red-600/10",    border: "border-orange-500/20"  },
+  { name: "Copilot",    emoji: "🪟", by: "Microsoft",  desc: "AI-powered help for productivity & browsing.",    color: "text-sky-400",     bg: "from-sky-500/10 to-blue-600/10",      border: "border-sky-500/20"     },
+  { name: "Perplexity", emoji: "🔍", by: "Perplexity", desc: "Real-time AI search with cited sources.",         color: "text-purple-400",  bg: "from-purple-500/10 to-violet-600/10", border: "border-purple-500/20"  },
+  { name: "Grok",       emoji: "⚡", by: "xAI",        desc: "Elon Musk's X platform AI — real-time data.",    color: "text-yellow-400",  bg: "from-yellow-500/10 to-amber-600/10",  border: "border-yellow-500/20"  },
+  { name: "DeepSeek",   emoji: "🐳", by: "DeepSeek",   desc: "Open-source reasoning AI, top benchmark scores.", color: "text-cyan-400",    bg: "from-cyan-500/10 to-teal-600/10",     border: "border-cyan-500/20"    },
+  { name: "Meta AI",    emoji: "🎯", by: "Meta",       desc: "Built into WhatsApp, Instagram & Facebook.",     color: "text-indigo-400",  bg: "from-indigo-500/10 to-blue-600/10",   border: "border-indigo-500/20"  },
+];
+
+function AIHubPanel() {
+  return (
+    <div className="space-y-5">
+
+      {/* Hero */}
+      <div className="relative rounded-2xl overflow-hidden p-6"
+        style={{ background: "linear-gradient(135deg, #0d0a1f 0%, #140d2e 60%, #1a0d3a 100%)" }}>
+        <div className="absolute inset-0 opacity-15 pointer-events-none"
+          style={{ backgroundImage: "radial-gradient(circle at 80% 20%, #6366f1 0%, transparent 55%)" }} />
+        <div className="relative z-10">
+          <div className="flex items-center gap-2 mb-3">
+            <Brain className="w-5 h-5 text-indigo-400" />
+            <span className="text-indigo-400 text-xs font-bold tracking-widest uppercase">Premium Feature</span>
+          </div>
+          <h2 className="text-2xl font-bold text-white mb-2">AI Hub</h2>
+          <p className="text-white/55 text-sm leading-relaxed mb-5">
+            Access the world's leading AI models — ChatGPT, Gemini, Claude and more —
+            all in one place. Premium members get direct one-tap access.
+          </p>
+          <Link href="/vip">
+            <button className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm text-white transition-all active:scale-95"
+              style={{ background: "linear-gradient(135deg, #6366f1, #4f46e5)" }}>
+              <Crown className="w-4 h-4 text-yellow-300" /> Unlock AI Hub
+            </button>
+          </Link>
+        </div>
+      </div>
+
+      {/* Model list */}
+      <div>
+        <p className="text-white/30 text-[10px] font-bold tracking-widest uppercase mb-2.5">🤖 Available Models</p>
+        <div className="flex flex-col gap-2">
+          {AI_MODELS.map(m => (
+            <Link key={m.name} href="/vip">
+              <div className={cn(
+                "flex items-center gap-3.5 p-3.5 rounded-xl border bg-gradient-to-r cursor-pointer hover:opacity-80 transition-opacity",
+                m.bg, m.border,
+              )}>
+                <span className="text-2xl flex-shrink-0">{m.emoji}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <p className="text-white text-sm font-bold">{m.name}</p>
+                    <span className={cn("text-[9px] font-semibold", m.color)}>by {m.by}</span>
+                  </div>
+                  <p className="text-white/40 text-xs truncate">{m.desc}</p>
+                </div>
+                <div className="flex items-center gap-1 flex-shrink-0">
+                  <Lock className="w-3.5 h-3.5 text-white/30" />
+                  <span className="text-[10px] text-yellow-400 font-bold">VIP</span>
+                </div>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </div>
+
+      {/* Pricing mini-strip */}
+      <div>
+        <p className="text-white/30 text-[10px] font-bold tracking-widest uppercase mb-2.5">💎 Choose Your Plan</p>
+        <div className="grid grid-cols-3 gap-2 mb-3">
+          {[
+            { label: "Monthly",  price: "$10",  period: "/mo",   badge: "",           borderCls: "border-white/15" },
+            { label: "3-Month",  price: "$27",  period: "/3mo",  badge: "POPULAR",    borderCls: "border-yellow-500/40" },
+            { label: "Annual",   price: "$105", period: "/yr",   badge: "BEST VALUE", borderCls: "border-emerald-500/40" },
+          ].map(p => (
+            <Link key={p.label} href="/vip">
+              <div className={cn("rounded-xl border p-3 text-center cursor-pointer hover:bg-white/5 transition-colors bg-white/2", p.borderCls)}>
+                {p.badge && <p className="text-[8px] font-black tracking-wider text-yellow-400 mb-1">{p.badge}</p>}
+                <p className="text-white font-black text-xl leading-none">{p.price}</p>
+                <p className="text-white/35 text-[9px] mt-0.5">{p.period}</p>
+                <p className="text-white/50 text-[10px] mt-1.5 font-medium">{p.label}</p>
+              </div>
+            </Link>
+          ))}
+        </div>
+        <Link href="/vip">
+          <div className="flex items-center justify-center gap-2 p-3.5 rounded-xl bg-gradient-to-r from-yellow-500/15 to-amber-600/10 border border-yellow-500/25 cursor-pointer hover:from-yellow-500/25 transition-colors">
+            <Crown className="w-4 h-4 text-yellow-400" />
+            <span className="text-yellow-300 text-sm font-bold">Get Premium Access →</span>
+          </div>
+        </Link>
+      </div>
+
+      {/* What's included */}
+      <div className="rounded-xl border border-white/8 bg-white/2 p-4">
+        <p className="text-white/60 text-xs font-bold mb-3">Premium includes everything:</p>
+        <div className="grid grid-cols-2 gap-y-2 gap-x-3">
+          {[
+            "🤖 All 8 AI Models", "📺 HD Streams",
+            "🚫 Ad-Free",         "👑 VIP Badge",
+            "📞 Unlimited Calls",  "🔒 Priority Support",
+          ].map(f => (
+            <div key={f} className="flex items-center gap-2 text-white/50 text-xs">
+              <Check className="w-3 h-3 text-emerald-400 flex-shrink-0" />
+              {f}
+            </div>
+          ))}
+        </div>
+      </div>
+
     </div>
   );
 }
@@ -246,6 +398,7 @@ export default function MarketPage() {
     shopping: "#f59e0b",
     trading:  "#10b981",
     books:    "#8b5cf6",
+    ai:       "#6366f1",
   };
 
   return (
@@ -254,8 +407,8 @@ export default function MarketPage() {
 
         {/* Page header */}
         <div className="mb-6">
-          <h1 className="text-2xl font-bold text-white mb-1">Market & Library</h1>
-          <p className="text-white/40 text-sm">Shopping · Trading · Books — all in one place</p>
+          <h1 className="text-2xl font-bold text-white mb-1">Market & AI Hub</h1>
+          <p className="text-white/40 text-sm">Shopping · Trading · Books · AI Models</p>
         </div>
 
         {/* Tab strip */}
@@ -293,6 +446,7 @@ export default function MarketPage() {
             {activeTab === "shopping" && <ShoppingPanel />}
             {activeTab === "trading"  && <TradingPanel />}
             {activeTab === "books"    && <BooksPanel />}
+            {activeTab === "ai"       && <AIHubPanel />}
           </motion.div>
         </AnimatePresence>
 
