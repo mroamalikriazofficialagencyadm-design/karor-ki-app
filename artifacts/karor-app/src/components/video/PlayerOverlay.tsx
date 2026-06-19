@@ -29,6 +29,7 @@ import {
   Bookmark, BookmarkCheck,
   Captions, CaptionsOff,
   Check,
+  Volume2, VolumeX,
 } from "lucide-react";
 import { QualitySelector } from "./QualitySelector";
 import { type StreamQuality } from "@/lib/bandwidth";
@@ -155,6 +156,7 @@ export function PlayerOverlay({
   const [isCCOn,        setIsCCOn]        = useState(false);
   const [savedFav,      setSavedFav]      = useState(() => videoId ? isFavorited(videoId) : false);
   const [shareCopied,   setShareCopied]   = useState(false);
+  const [isMuted,       setIsMuted]       = useState(true); // starts muted (muted autoplay)
 
   // ── Seek drag state ──────────────────────────────────────────────────────
   const [dragProgress,  setDragProgress]  = useState<number | null>(null);
@@ -166,7 +168,7 @@ export function PlayerOverlay({
   const pollRef     = useRef<ReturnType<typeof setInterval> | null>(null);
   const endedFiredRef = useRef(false);
 
-  // ── Poll progress ─────────────────────────────────────────────────────────
+  // ── Poll progress + mute state ────────────────────────────────────────────
   useEffect(() => {
     if (!isPlayerReady) return;
     pollRef.current = setInterval(() => {
@@ -181,6 +183,8 @@ export function PlayerOverlay({
           setDuration(dur);
           setBuffered(dur > 0 ? p.getVideoLoadedFraction() || 0 : 0);
         }
+        // Track mute state so the volume button reflects reality
+        setIsMuted(p.isMuted());
       } catch { /* player not ready */ }
     }, 500);
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
@@ -229,6 +233,18 @@ export function PlayerOverlay({
     }
     return () => { if (hideTimer.current) clearTimeout(hideTimer.current); };
   }, [playerState]);
+
+  // ── Mute / Unmute toggle ─────────────────────────────────────────────────
+  const handleMuteToggle = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation();
+    const p = playerRef.current;
+    if (!p) return;
+    try {
+      if (p.isMuted()) { p.unMute(); setIsMuted(false); }
+      else             { p.mute();   setIsMuted(true);  }
+    } catch { /* ignore */ }
+    showAndResetHide();
+  }, [playerRef, showAndResetHide]);
 
   // ── Play / Pause toggle ───────────────────────────────────────────────────
   const togglePlayPause = useCallback((e: React.MouseEvent | React.TouchEvent) => {
@@ -584,6 +600,24 @@ export function PlayerOverlay({
             {isPlaying
               ? <Pause className="w-4 h-4 text-white fill-white" />
               : <Play  className="w-4 h-4 text-white fill-white ml-0.5" />}
+          </button>
+
+          {/* Mute / Unmute — prominent when muted (starts muted on mobile) */}
+          <button
+            className={cn(
+              "flex-shrink-0 w-9 h-9 rounded-full border flex items-center justify-center transition-colors",
+              isMuted
+                ? "bg-primary/20 border-primary/40 hover:bg-primary/30"
+                : "bg-white/10 border-white/10 hover:bg-white/20",
+            )}
+            onClick={handleMuteToggle}
+            aria-label={isMuted ? "Unmute" : "Mute"}
+            data-testid="btn-overlay-mute"
+            style={{ pointerEvents: "auto" }}
+          >
+            {isMuted
+              ? <VolumeX className="w-4 h-4 text-primary" />
+              : <Volume2 className="w-4 h-4 text-white" />}
           </button>
 
           {/* Time */}

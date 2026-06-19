@@ -369,14 +369,16 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
           onReady: (e: { target: YTPlayerFull }) => {
             playerRef.current = e.target;
             setPlayerReady(true);
+            pendingPlayRef.current = false;
 
-            // If the user tapped the poster before the player was ready,
-            // honour that intent now — this is still inside the browser's
-            // trust chain from the original user gesture on iOS/Android.
-            if (pendingPlayRef.current) {
-              pendingPlayRef.current = false;
-              try { e.target.playVideo(); } catch { /* ok */ }
-            }
+            // ── Muted autoplay ────────────────────────────────────────────
+            // Mobile browsers (iOS Safari, Android Chrome) block playVideo()
+            // when called from async callbacks — the user-gesture trust chain
+            // has expired by the time onReady fires. Muted autoplay is
+            // universally allowed with no gesture. We start muted so the video
+            // begins immediately; the user unmutes with the volume button.
+            try { e.target.mute(); }      catch { /* ok */ }
+            try { e.target.playVideo(); } catch { /* ok */ }
 
             // Discover what quality levels the stream offers
             try {
@@ -596,11 +598,11 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
             onClick={() => {
             const p = playerRef.current;
             if (p) {
-              try { p.playVideo(); } catch { /* ok */ }
-            } else {
-              // Player not ready yet — queue the intent; onReady will fire it
-              pendingPlayRef.current = true;
+              // Video is already playing muted — just unmute it
+              try { p.unMute(); }      catch { /* ok */ }
+              try { p.playVideo(); }   catch { /* ok */ }
             }
+            // If player not ready yet, onReady will start muted autoplay automatically
           }}
             style={{
               position: "absolute", inset: 0, zIndex: 30,
