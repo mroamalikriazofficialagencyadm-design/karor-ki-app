@@ -11,7 +11,6 @@ import { useMemo } from "react";
 import { useParams, Link } from "wouter";
 import { useDetectRegion, getDetectRegionQueryKey } from "@workspace/api-client-react";
 import { Shell } from "@/components/layout/Shell";
-import { YouTubePlayer } from "@/components/video/YouTubePlayer";
 import { ChannelCard } from "@/components/live/ChannelCard";
 import { Shield, ArrowLeft, Globe, Radio, Tv } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -86,7 +85,13 @@ export default function LiveWatch() {
                   <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                   LIVE
                 </div>
-                <YouTubePlayer videoId={channel.youtubeId} adDone={true} />
+                <iframe
+                  src={`https://www.youtube.com/embed/${channel.youtubeId}?autoplay=1&rel=0&modestbranding=1`}
+                  title={channel.name}
+                  className="w-full aspect-video block"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowFullScreen
+                />
               </div>
             ) : (
               <div className="rounded-2xl overflow-hidden border border-red-500/20 bg-zinc-950 aspect-video flex flex-col items-center justify-center gap-5 text-center px-8">

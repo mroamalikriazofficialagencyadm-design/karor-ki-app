@@ -24,7 +24,6 @@ import {
   getDetectRegionQueryKey,
 } from "@workspace/api-client-react";
 import { Shell } from "@/components/layout/Shell";
-import { YouTubePlayer } from "@/components/video/YouTubePlayer";
 import { NextEpisodeOverlay, type NextVideoInfo } from "@/components/video/NextEpisodeOverlay";
 import { EpisodeQueue } from "@/components/video/EpisodeQueue";
 import { AdMobCountdown } from "@/components/video/AdMobCountdown";
@@ -255,13 +254,14 @@ export default function Watch() {
                 </div>
               )}
 
-              {/* YouTube player with auto-play ended callback */}
-              <YouTubePlayer
-                videoId={videoId}
-                adDone={preRollDone}
-                onEnded={handleVideoEnded}
-                videoTitle={video?.title}
-                thumbnailUrl={video?.thumbnails?.high?.url ?? video?.thumbnails?.medium?.url}
+              {/* YouTube iframe — native player */}
+              <iframe
+                key={videoId}
+                src={`https://www.youtube.com/embed/${videoId}?rel=0&modestbranding=1${preRollDone ? "&autoplay=1" : ""}`}
+                title={video?.title ?? ""}
+                className="w-full aspect-video block"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
               />
 
               {/* Next episode countdown overlay — shown after between-episode ad */}
