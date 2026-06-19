@@ -14,7 +14,7 @@ import { Link, useLocation } from "wouter";
 import {
   Film, PlayCircle, Radio, Trophy,
   Tv2, ShoppingBag, GraduationCap, TrendingUp, MessageSquare,
-  Clapperboard, Upload, Star, Globe, User, LogIn, LayoutGrid, Video, Gamepad2, Bot,
+  Clapperboard, Upload, Star, Globe, User, LogIn, LayoutGrid, Video, Gamepad2, Bot, Store,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
@@ -49,6 +49,7 @@ const SECTIONS = [
     id: "engage",
     label: "Engage",
     items: [
+      { href: "/market",   label: "Market",      Icon: Store,          live: false },
       { href: "/shopping", label: "Shopping",    Icon: ShoppingBag,    live: false },
       { href: "/trading",  label: "Trading",     Icon: TrendingUp,     live: false },
       { href: "/malik",    label: "Malik Chat",  Icon: MessageSquare,  live: false },
