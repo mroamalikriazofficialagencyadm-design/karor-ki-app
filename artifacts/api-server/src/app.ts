@@ -57,12 +57,11 @@ const globalLimiter = rateLimit({
 
 // Stricter limiter for search and book lookup (external API quota protection)
 const searchLimiter = rateLimit({
-  windowMs:         60_000,
-  max:              30,
-  standardHeaders:  "draft-7",
-  legacyHeaders:    false,
-  message:          { error: "Search rate limit reached — please wait 60 seconds." },
-  keyGenerator:     (req) => req.ip ?? "unknown",
+  windowMs:        60_000,
+  max:             30,
+  standardHeaders: "draft-7",
+  legacyHeaders:   false,
+  message:         { error: "Search rate limit reached — please wait 60 seconds." },
 });
 
 app.use(
