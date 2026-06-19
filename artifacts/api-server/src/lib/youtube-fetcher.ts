@@ -110,15 +110,36 @@ const SEARCH_QUERIES: Array<{ q: string; region: string }> = [
   { q: "Eros Now Full Movie Hindi",                               region: "IN" },
   { q: "T-Series Full Movie",                                     region: "IN" },
   { q: "Rajshri Movies Full Movie",                               region: "IN" },
-  // ── Pakistani Films & Dramas (Full Episodes) ─────────────────────
-  { q: "Pakistani Film Full Movie 2024",                          region: "PK" },
+  // ── Pakistani Feature Films ───────────────────────────────────────
+  { q: "Pakistani Full Movie 2024",                               region: "PK" },
+  { q: "Pakistani Full Movie 2023",                               region: "PK" },
   { q: "Lollywood Full Movie 2024",                               region: "PK" },
+  { q: "Lollywood Full Movie 2023",                               region: "PK" },
   { q: "Punjabi Movie Pakistan Full Movie",                       region: "PK" },
+  { q: "Humayun Saeed Full Movie",                                region: "PK" },
+  { q: "Mahira Khan Full Movie",                                  region: "PK" },
+  { q: "The Legend of Maula Jatt Full Movie",                     region: "PK" },
+  { q: "London Nahi Jaunga Full Movie",                           region: "PK" },
+  { q: "Jawani Phir Nahi Ani Full Movie",                         region: "PK" },
+  // ── Pakistani TV Dramas — Full Episodes ──────────────────────────
   { q: "ARY Digital Drama Full Episode 2024",                     region: "PK" },
+  { q: "ARY Digital Drama Full Episode 2023",                     region: "PK" },
   { q: "HUM TV Drama Full Episode 2024",                          region: "PK" },
+  { q: "HUM TV Drama Full Episode 2023",                          region: "PK" },
   { q: "Geo TV Drama Full Episode 2024",                          region: "PK" },
-  { q: "Express Entertainment Drama Full Episode",                region: "PK" },
-  { q: "Urdu Drama Serial Full Episode 2024",                     region: "PK" },
+  { q: "Express Entertainment Drama Full Episode 2024",           region: "PK" },
+  { q: "BOL Entertainment Drama Full Episode 2024",               region: "PK" },
+  { q: "A Plus Drama Full Episode 2024",                          region: "PK" },
+  { q: "Urdu Drama Full Episode 2024",                            region: "PK" },
+  { q: "Urdu Drama Full Episode 2023",                            region: "PK" },
+  { q: "Tere Bin Drama Full Episode",                             region: "PK" },
+  { q: "Mere Humsafar Drama Full Episode",                        region: "PK" },
+  { q: "Feroze Khan Drama Full Episode",                          region: "PK" },
+  { q: "Wahaj Ali Drama Full Episode",                            region: "PK" },
+  { q: "Bilal Abbas Drama Full Episode",                          region: "PK" },
+  { q: "Imran Ashraf Drama Full Episode",                         region: "PK" },
+  { q: "Yumna Zaidi Drama Full Episode",                          region: "PK" },
+  { q: "Pakistani Telefilm Full Movie 2024",                      region: "PK" },
   // ── Tamil & Telugu Full Movies ───────────────────────────────────
   { q: "Tamil Full Movie 2024",                                   region: "IN" },
   { q: "Telugu Full Movie 2024",                                  region: "IN" },
@@ -604,7 +625,7 @@ async function safeFetch(label: string): Promise<void> {
  * - Daily run:   02:00 UTC
  */
 export function startYouTubeFetcher(): void {
-  setTimeout(() => { void safeFetch("startup"); }, 60_000).unref();
+  setTimeout(() => { void safeFetch("startup"); }, 5_000).unref();
 
   function scheduleNext(): void {
     const now  = new Date();

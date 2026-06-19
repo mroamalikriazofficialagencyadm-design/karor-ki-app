@@ -339,11 +339,35 @@ function YouTubeTab() {
       )}
 
       {!loading && !error && videos.length === 0 && (
-        <div className="flex flex-col items-center gap-3 py-16">
-          <Film className="w-11 h-11 text-white/15" />
-          <p className="text-white/35 text-sm">
-            {search ? `No results found for "${search}"` : "No videos — run the fetcher first"}
-          </p>
+        <div className="flex flex-col items-center gap-6 py-20 px-6 text-center">
+          <div className="w-20 h-20 rounded-2xl bg-white/5 border border-white/8 flex items-center justify-center">
+            <Film className="w-9 h-9 text-primary/50" />
+          </div>
+          {search ? (
+            <>
+              <p className="text-white/60 text-base font-medium">No results for "{search}"</p>
+              <p className="text-white/30 text-sm">Try searching "Full Movie", "Hindi Dubbed", or a Pakistani drama name</p>
+            </>
+          ) : (
+            <>
+              <div className="space-y-1">
+                <p className="text-white/70 text-base font-semibold">Movies loading soon</p>
+                <p className="text-white/35 text-sm leading-relaxed max-w-xs">
+                  The daily content sweep fetches full-length movies, Pakistani dramas, and Hindi-dubbed films every night at 02:00 UTC.
+                </p>
+              </div>
+              <div className="bg-white/4 border border-white/8 rounded-xl px-5 py-4 text-left space-y-2 w-full max-w-sm">
+                <p className="text-white/50 text-xs font-semibold uppercase tracking-wider">What's coming</p>
+                <ul className="space-y-1.5 text-white/40 text-xs">
+                  <li>🎬 Bollywood &amp; South Indian full movies</li>
+                  <li>🎭 Pakistani dramas — ARY, HUM, Geo full episodes</li>
+                  <li>🎥 Hollywood Hindi dubbed feature films</li>
+                  <li>📽️ Lollywood — Maula Jatt, London Nahi Jaunga &amp; more</li>
+                </ul>
+              </div>
+              <p className="text-white/20 text-xs">All videos ≥ 60 minutes · Shorts &amp; clips filtered out</p>
+            </>
+          )}
         </div>
       )}
 
