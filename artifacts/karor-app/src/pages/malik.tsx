@@ -9,13 +9,14 @@
  *         Server stores ciphertext + IV only — cannot read any message.
  * VIP:    Free → 5 min/day audio calls. VIP → unlimited HD video calls.
  */
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useId } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   MessageSquare, Phone, Video, PhoneOff, Mic, MicOff,
   Camera, CameraOff, Send, Lock, Crown, ArrowLeft,
   UserCircle, Plus, Search, Wifi, WifiOff, AlertCircle,
-  ChevronRight, LogIn, Shield,
+  ChevronRight, LogIn, Shield, Globe, Smartphone,
+  CheckCircle, XCircle, ChevronDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSubscription } from "@/context/SubscriptionContext";
@@ -67,6 +68,34 @@ function loadContacts(): Contact[] {
 }
 function saveContacts(c: Contact[]) { localStorage.setItem(CONTACTS_KEY, JSON.stringify(c)); }
 function fmtTime(s: number) { return `${Math.floor(s/60)}:${(s%60).toString().padStart(2,"0")}`; }
+
+// ── Phone countries ────────────────────────────────────────────────────────────
+const PHONE_COUNTRIES = [
+  { code: "+92",  flag: "🇵🇰", name: "Pakistan"       },
+  { code: "+966", flag: "🇸🇦", name: "Saudi Arabia"    },
+  { code: "+971", flag: "🇦🇪", name: "UAE"             },
+  { code: "+1",   flag: "🇺🇸", name: "United States"   },
+  { code: "+44",  flag: "🇬🇧", name: "United Kingdom"  },
+  { code: "+91",  flag: "🇮🇳", name: "India"           },
+  { code: "+880", flag: "🇧🇩", name: "Bangladesh"      },
+  { code: "+20",  flag: "🇪🇬", name: "Egypt"           },
+  { code: "+90",  flag: "🇹🇷", name: "Turkey"          },
+  { code: "+62",  flag: "🇮🇩", name: "Indonesia"       },
+  { code: "+55",  flag: "🇧🇷", name: "Brazil"          },
+  { code: "+86",  flag: "🇨🇳", name: "China"           },
+];
+
+// ── Google icon ────────────────────────────────────────────────────────────────
+function GoogleIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
+      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+    </svg>
+  );
+}
 
 // ── Incoming call overlay ─────────────────────────────────────────────────────
 
@@ -173,12 +202,28 @@ function ActiveCallView({ peerName, callType, callState, callSeconds, localStrea
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function MalikPage() {
-  const { userId, displayName, setGuestName, isGuest, hasSupabase: isConfigured } = useAuth();
+  const {
+    userId, displayName, setGuestName, isGuest,
+    hasSupabase: isConfigured,
+    sendPhoneOtp, verifyPhoneOtp, signInWithGoogle,
+  } = useAuth();
+  const recaptchaId = useId().replace(/:/g, "rp");
   const { features, subStatus } = useSubscription();
   const [, navigate] = useLocation();
 
-  // ── Guest setup state ──────────────────────────────────────────────────────
-  const [setupName, setSetupName] = useState("");
+  // ── Welcome screen auth state ──────────────────────────────────────────────
+  type PhoneStep = "input" | "otp" | "name";
+  type AuthLoading = "google" | "phone" | "phone-verify" | null;
+  const [setupName,         setSetupName]         = useState("");
+  const [phoneStep,         setPhoneStep]         = useState<PhoneStep>("input");
+  const [phoneCountry,      setPhoneCountry]      = useState(PHONE_COUNTRIES[0]!);
+  const [phoneNum,          setPhoneNum]          = useState("");
+  const [phoneOtp,          setPhoneOtp]          = useState("");
+  const [phoneError,        setPhoneError]        = useState<string | null>(null);
+  const [showCountryPicker, setShowCountryPicker] = useState(false);
+  const [authLoading,       setAuthLoading]       = useState<AuthLoading>(null);
+  const [otpCountdown,      setOtpCountdown]      = useState(0);
+  const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const showSetup = !displayName;
 
   // ── Contact / room state ───────────────────────────────────────────────────
@@ -192,6 +237,55 @@ export default function MalikPage() {
   const [sharedKeys,     setSharedKeys]     = useState<Map<string, CryptoKey>>(new Map());
   const [myKeyPair,      setMyKeyPair]      = useState<CryptoKeyPair | null>(null);
   const msgEndRef = useRef<HTMLDivElement>(null);
+
+  // ── OTP countdown ─────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (otpCountdown <= 0) return;
+    const t = setTimeout(() => setOtpCountdown(c => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [otpCountdown]);
+
+  // ── Auth handlers (welcome screen) ────────────────────────────────────────
+  const handleGoogleLogin = useCallback(async () => {
+    setAuthLoading("google");
+    setPhoneError(null);
+    const { error } = await signInWithGoogle();
+    if (error) { setPhoneError(error.message); setAuthLoading(null); }
+    // On success Supabase OAuth redirects — page reloads automatically
+  }, [signInWithGoogle]);
+
+  const handleSendPhoneOtp = useCallback(async () => {
+    const digits = phoneNum.replace(/\D/g, "");
+    if (digits.length < 7) return;
+    setPhoneError(null);
+    setAuthLoading("phone");
+    const full = `${phoneCountry.code}${digits}`;
+    const { error } = await sendPhoneOtp(full, `rcv-${recaptchaId}`);
+    setAuthLoading(null);
+    if (error) { setPhoneError(error.message); return; }
+    setPhoneStep("otp");
+    setOtpCountdown(60);
+  }, [phoneNum, phoneCountry, sendPhoneOtp, recaptchaId]);
+
+  const handleVerifyPhoneOtp = useCallback(async () => {
+    if (phoneOtp.length < 6) return;
+    setPhoneError(null);
+    setAuthLoading("phone-verify");
+    const { error } = await verifyPhoneOtp(phoneOtp);
+    setAuthLoading(null);
+    if (error) { setPhoneError("Incorrect code — please try again"); setPhoneOtp(""); return; }
+    setPhoneStep("name");
+  }, [phoneOtp, verifyPhoneOtp]);
+
+  const handleResendOtp = useCallback(async () => {
+    if (otpCountdown > 0) return;
+    setPhoneOtp(""); setPhoneError(null);
+    setAuthLoading("phone");
+    const { error } = await sendPhoneOtp(`${phoneCountry.code}${phoneNum}`, `rcv-${recaptchaId}`);
+    setAuthLoading(null);
+    if (error) { setPhoneError(error.message); return; }
+    setOtpCountdown(60);
+  }, [otpCountdown, sendPhoneOtp, phoneCountry, phoneNum, recaptchaId]);
 
   // ── Generate / restore E2EE key pair ──────────────────────────────────────
   useEffect(() => {
@@ -352,43 +446,267 @@ export default function MalikPage() {
     void rtc.startCall(activeContact.id, activeContact.displayName, type);
   };
 
-  // ── Guest setup ────────────────────────────────────────────────────────────
+  // ── Welcome screen ─────────────────────────────────────────────────────────
   if (showSetup) {
+    const FEATURE_ROWS = [
+      { feature: "Instant Messaging",      guest: true,     free: true,  vip: true  },
+      { feature: "E2EE (AES-GCM-256)",     guest: true,     free: true,  vip: true  },
+      { feature: "Audio calls (internet)", guest: "5 min",  free: true,  vip: true  },
+      { feature: "International calling",  guest: false,    free: true,  vip: true  },
+      { feature: "Chat history",           guest: false,    free: true,  vip: true  },
+      { feature: "HD Video calls",         guest: false,    free: false, vip: true  },
+    ];
+
     return (
       <div className="min-h-screen pb-20 bg-[#07070f] flex flex-col">
         <Header />
-        <div className="flex-1 flex items-center justify-center px-4">
-          <motion.div initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }} className="w-full max-w-sm">
-            <div className="text-center mb-8">
+        <div className="flex-1 overflow-y-auto px-4 py-5">
+          <motion.div initial={{ opacity:0, y:20 }} animate={{ opacity:1, y:0 }}
+            className="max-w-sm mx-auto space-y-5">
+
+            {/* Logo + title */}
+            <div className="text-center pt-2">
               <div className="w-20 h-20 rounded-full bg-purple-500/15 border border-purple-500/20 flex items-center justify-center mx-auto mb-4">
                 <MessageSquare className="w-10 h-10 text-purple-400"/>
               </div>
               <h1 className="text-2xl font-black text-white">Welcome to Malik</h1>
-              <p className="text-white/40 text-sm mt-2">E2EE messaging & calling. No account required.</p>
-              <div className="inline-flex items-center gap-1.5 text-white/20 text-xs mt-3">
+              <p className="text-white/40 text-sm mt-1.5">E2EE messaging & calling. No account required.</p>
+              <div className="inline-flex items-center gap-1.5 text-white/20 text-xs mt-2.5 bg-white/4 px-3 py-1.5 rounded-full border border-white/8">
                 <Lock className="w-3 h-3"/> End-to-End Encrypted
               </div>
             </div>
 
-            {isConfigured && (
-              <button onClick={() => navigate("/auth")}
-                className="w-full mb-3 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-500 text-white font-bold text-sm flex items-center justify-center gap-2">
-                <LogIn className="w-4 h-4"/> Sign In / Create Account
-              </button>
-            )}
-
-            <div className="space-y-3">
-              <input value={setupName} onChange={e => setSetupName(e.target.value)}
-                onKeyDown={e => e.key === "Enter" && setupName.trim() && setGuestName(setupName)}
-                placeholder={isConfigured ? "Or continue as guest…" : "Display name…"}
-                className="w-full px-4 py-3.5 rounded-xl bg-white/6 border border-white/10 text-white placeholder:text-white/25 focus:outline-none focus:border-purple-500/50 text-sm"
-                maxLength={32} autoFocus={!isConfigured} />
-              <button onClick={() => setupName.trim() && setGuestName(setupName)} disabled={!setupName.trim()}
-                className="w-full py-3 rounded-xl bg-white/8 border border-white/10 text-white/60 font-bold text-sm disabled:opacity-30">
-                Continue as Guest
-              </button>
+            {/* Feature chips */}
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { icon: <Globe className="w-3.5 h-3.5"/>,         label: "International Calls", color: "text-emerald-400" },
+                { icon: <Video className="w-3.5 h-3.5"/>,         label: "HD Video Calls",      color: "text-blue-400"    },
+                { icon: <MessageSquare className="w-3.5 h-3.5"/>, label: "Instant Messaging",   color: "text-purple-400"  },
+                { icon: <Shield className="w-3.5 h-3.5"/>,        label: "DTLS-SRTP E2EE",      color: "text-yellow-400"  },
+              ].map(f => (
+                <div key={f.label} className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-white/4 border border-white/6">
+                  <span className={f.color}>{f.icon}</span>
+                  <span className="text-white/55 text-[10px] font-medium leading-tight">{f.label}</span>
+                </div>
+              ))}
             </div>
-            <p className="text-white/15 text-[10px] text-center mt-4">Your ID: {userId.slice(0,12)}… — share with contacts</p>
+
+            {/* ── Auth section ─────────────────────────────────────────── */}
+            <AnimatePresence mode="wait">
+
+              {/* Step: phone number + google + guest */}
+              {phoneStep === "input" && (
+                <motion.div key="auth-main" initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }}
+                  className="space-y-3">
+
+                  {/* Google */}
+                  {isConfigured && (
+                    <button onClick={() => void handleGoogleLogin()} disabled={authLoading === "google"}
+                      className="w-full flex items-center justify-center gap-3 py-3.5 rounded-xl bg-white text-gray-900 font-bold text-sm hover:bg-white/90 active:scale-[.98] transition-all disabled:opacity-50">
+                      <GoogleIcon/>
+                      {authLoading === "google" ? "Signing in…" : "Continue with Google"}
+                    </button>
+                  )}
+
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1 h-px bg-white/8"/>
+                    <span className="text-white/25 text-[11px]">or sign in with phone</span>
+                    <div className="flex-1 h-px bg-white/8"/>
+                  </div>
+
+                  {/* Phone row */}
+                  <div className="flex gap-2">
+                    <button onClick={() => setShowCountryPicker(v => !v)}
+                      className="flex items-center gap-1 px-3 py-3 rounded-xl bg-white/6 border border-white/10 text-white text-sm font-medium whitespace-nowrap shrink-0">
+                      {phoneCountry.flag} {phoneCountry.code}
+                      <ChevronDown className="w-3 h-3 text-white/30 ml-0.5"/>
+                    </button>
+                    <input value={phoneNum} onChange={e => setPhoneNum(e.target.value.replace(/\D/g, ""))}
+                      onKeyDown={e => e.key === "Enter" && void handleSendPhoneOtp()}
+                      type="tel" inputMode="numeric" placeholder="Phone number"
+                      className="flex-1 px-4 py-3 rounded-xl bg-white/6 border border-white/10 text-white placeholder:text-white/25 focus:outline-none focus:border-purple-500/50 text-sm"/>
+                  </div>
+
+                  {/* Country dropdown */}
+                  <AnimatePresence>
+                    {showCountryPicker && (
+                      <motion.div initial={{ opacity:0, y:-6 }} animate={{ opacity:1, y:0 }} exit={{ opacity:0 }}
+                        className="rounded-xl border border-white/10 bg-[#111] overflow-auto max-h-48">
+                        {PHONE_COUNTRIES.map(c => (
+                          <button key={c.code} onClick={() => { setPhoneCountry(c); setShowCountryPicker(false); }}
+                            className="w-full flex items-center gap-3 px-4 py-2.5 hover:bg-white/6 text-left text-sm transition-colors">
+                            <span>{c.flag}</span>
+                            <span className="text-white/70 flex-1">{c.name}</span>
+                            <span className="text-white/30 text-xs font-mono">{c.code}</span>
+                          </button>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  <button onClick={() => void handleSendPhoneOtp()}
+                    disabled={phoneNum.replace(/\D/g,"").length < 7 || authLoading === "phone"}
+                    className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-sm transition-all disabled:opacity-40">
+                    <Smartphone className="w-4 h-4"/>
+                    {authLoading === "phone" ? "Sending code…" : "Send OTP via SMS"}
+                  </button>
+
+                  {/* Firebase recaptcha (invisible) */}
+                  <div id={`rcv-${recaptchaId}`}/>
+
+                  {phoneError && (
+                    <p className="text-red-400 text-xs flex items-center gap-1.5 px-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0"/> {phoneError}
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-3">
+                    <div className="flex-1 h-px bg-white/8"/>
+                    <span className="text-white/25 text-[11px]">or</span>
+                    <div className="flex-1 h-px bg-white/8"/>
+                  </div>
+
+                  {/* Guest */}
+                  <div className="space-y-2">
+                    <input value={setupName} onChange={e => setSetupName(e.target.value)}
+                      onKeyDown={e => e.key === "Enter" && setupName.trim() && setGuestName(setupName)}
+                      placeholder="Display name to continue as guest…"
+                      maxLength={32}
+                      className="w-full px-4 py-3 rounded-xl bg-white/6 border border-white/10 text-white placeholder:text-white/25 focus:outline-none focus:border-white/25 text-sm"/>
+                    <button onClick={() => setupName.trim() && setGuestName(setupName)} disabled={!setupName.trim()}
+                      className="w-full py-3 rounded-xl bg-white/8 border border-white/10 text-white/55 font-bold text-sm disabled:opacity-30 hover:bg-white/12 transition-colors">
+                      Continue as Guest
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+
+              {/* Step: OTP verification */}
+              {phoneStep === "otp" && (
+                <motion.div key="phone-otp" initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }}
+                  className="space-y-4">
+                  <div className="text-center">
+                    <div className="w-12 h-12 rounded-full bg-purple-500/15 border border-purple-500/20 flex items-center justify-center mx-auto mb-3">
+                      <Smartphone className="w-6 h-6 text-purple-400"/>
+                    </div>
+                    <p className="text-white font-bold">Enter verification code</p>
+                    <p className="text-white/40 text-sm mt-1">
+                      Sent to {phoneCountry.flag} {phoneCountry.code} {phoneNum}
+                    </p>
+                  </div>
+
+                  {/* 6-digit OTP boxes */}
+                  <div className="flex gap-2 justify-center">
+                    {Array.from({ length: 6 }).map((_, i) => (
+                      <input key={i}
+                        ref={el => { otpInputRefs.current[i] = el; }}
+                        type="text" inputMode="numeric" maxLength={1}
+                        value={phoneOtp[i] ?? ""}
+                        onChange={e => {
+                          const d = e.target.value.replace(/\D/g, "").slice(-1);
+                          const arr = phoneOtp.split(""); arr[i] = d;
+                          const next = arr.join("").slice(0, 6);
+                          setPhoneOtp(next);
+                          if (d && i < 5) otpInputRefs.current[i + 1]?.focus();
+                        }}
+                        onKeyDown={e => { if (e.key === "Backspace" && !phoneOtp[i] && i > 0) otpInputRefs.current[i - 1]?.focus(); }}
+                        onPaste={i === 0 ? e => {
+                          const p = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
+                          if (p) { setPhoneOtp(p); otpInputRefs.current[Math.min(p.length, 5)]?.focus(); }
+                          e.preventDefault();
+                        } : undefined}
+                        className="w-11 h-14 text-center text-xl font-bold rounded-xl border-2 bg-white/5 text-white focus:outline-none transition-all"
+                        style={{ borderColor: phoneOtp[i] ? "#a855f7" : "rgba(255,255,255,0.1)", boxShadow: phoneOtp[i] ? "0 0 12px rgba(168,85,247,0.25)" : "none" }}/>
+                    ))}
+                  </div>
+
+                  <button onClick={() => void handleVerifyPhoneOtp()}
+                    disabled={phoneOtp.length < 6 || authLoading === "phone-verify"}
+                    className="w-full py-3.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-sm disabled:opacity-40 transition-all">
+                    {authLoading === "phone-verify" ? "Verifying…" : "Verify Code"}
+                  </button>
+
+                  {phoneError && (
+                    <p className="text-red-400 text-xs text-center flex items-center justify-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5"/> {phoneError}
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-between">
+                    <button onClick={() => { setPhoneStep("input"); setPhoneOtp(""); setPhoneError(null); }}
+                      className="text-white/30 text-xs flex items-center gap-1 hover:text-white/50 transition-colors">
+                      <ArrowLeft className="w-3 h-3"/> Change number
+                    </button>
+                    <button onClick={() => void handleResendOtp()} disabled={otpCountdown > 0}
+                      className="text-purple-400/70 text-xs disabled:opacity-40 hover:text-purple-300 transition-colors">
+                      {otpCountdown > 0 ? `Resend in ${otpCountdown}s` : "Resend code"}
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+
+              {/* Step: pick a display name (after phone verify) */}
+              {phoneStep === "name" && (
+                <motion.div key="phone-name" initial={{ opacity:0 }} animate={{ opacity:1 }} exit={{ opacity:0 }}
+                  className="space-y-4">
+                  <div className="text-center">
+                    <CheckCircle className="w-12 h-12 text-emerald-400 mx-auto mb-3"/>
+                    <p className="text-white font-bold text-lg">Phone verified! 🎉</p>
+                    <p className="text-white/40 text-sm mt-1">Now choose a display name</p>
+                  </div>
+                  <input value={setupName} onChange={e => setSetupName(e.target.value)}
+                    onKeyDown={e => e.key === "Enter" && setupName.trim() && setGuestName(setupName)}
+                    placeholder="Your display name"
+                    autoFocus maxLength={32}
+                    className="w-full px-4 py-3.5 rounded-xl bg-white/6 border border-white/10 text-white placeholder:text-white/25 focus:outline-none focus:border-emerald-500/50 text-sm"/>
+                  <button onClick={() => setupName.trim() && setGuestName(setupName)} disabled={!setupName.trim()}
+                    className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-sm disabled:opacity-30 transition-all">
+                    Start Messaging →
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Feature comparison table */}
+            <div className="rounded-2xl border border-white/8 bg-white/2 overflow-hidden">
+              <div className="px-4 pt-3 pb-1.5">
+                <p className="text-white/25 text-[10px] font-bold tracking-widest uppercase">What you unlock</p>
+              </div>
+              <div className="px-3 pb-2">
+                {/* Header */}
+                <div className="flex items-center gap-2 px-1 pb-2">
+                  <div className="flex-1"/>
+                  {(["Guest", "Free", "VIP"] as const).map(t => (
+                    <div key={t} className={cn("w-10 text-center text-[9px] font-bold uppercase",
+                      t === "VIP" ? "text-yellow-400/70" : t === "Free" ? "text-purple-400/70" : "text-white/30")}>
+                      {t}
+                    </div>
+                  ))}
+                </div>
+                {FEATURE_ROWS.map((row, i) => (
+                  <div key={row.feature} className={cn("flex items-center gap-2 py-2 px-1", i > 0 && "border-t border-white/5")}>
+                    <p className="flex-1 text-white/50 text-[11px]">{row.feature}</p>
+                    {(["guest","free","vip"] as const).map(tier => {
+                      const val = row[tier as keyof typeof row];
+                      return (
+                        <div key={tier} className="w-10 flex justify-center">
+                          {typeof val === "string"
+                            ? <span className="text-yellow-400/60 text-[9px] font-medium">{val}</span>
+                            : val
+                              ? <CheckCircle className="w-3.5 h-3.5 text-emerald-400"/>
+                              : <XCircle    className="w-3.5 h-3.5 text-white/15"/>
+                          }
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-white/12 text-[10px] text-center pb-2">
+              Your ID: {userId.slice(0, 16)}… — share with contacts to connect
+            </p>
           </motion.div>
         </div>
         <BottomNav />
