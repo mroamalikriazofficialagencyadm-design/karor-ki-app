@@ -729,3 +729,91 @@ export function getCategoryMeta(id: ChannelCategory | "all"): CategoryMeta {
 
 /** Total channel count headline (branding) */
 export const TOTAL_CHANNEL_COUNT = 13_000;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CHANNEL LOGO REGISTRY
+// Keyed by channel id. Sources: Clearbit logo CDN (reliable for major brands)
+// and Wikimedia Commons for regional channels. All are public, hotlink-safe URLs.
+// Fallback inside ChannelCard generates a styled initial letter.
+// ─────────────────────────────────────────────────────────────────────────────
+export const CHANNEL_LOGOS: Record<string, string> = {
+  // ── Holy Sites ────────────────────────────────────────────────────────────
+  "makkah-live":            "https://logo.clearbit.com/quran.com",
+  "madinah-live":           "https://logo.clearbit.com/quran.com",
+  "makkah-live-2":          "https://logo.clearbit.com/quran.com",
+
+  // ── Religious ─────────────────────────────────────────────────────────────
+  "huda-tv":                "https://logo.clearbit.com/hudatv.com",
+  "peace-tv":               "https://logo.clearbit.com/peacetv.tv",
+  "islam-channel-uk":       "https://logo.clearbit.com/islamchannel.tv",
+  "iqra-tv":                "https://logo.clearbit.com/iqrainternational.tv",
+  "qtv-pakistan":           "https://logo.clearbit.com/qtv.com.pk",
+
+  // ── News — Global ─────────────────────────────────────────────────────────
+  "al-jazeera-en":          "https://logo.clearbit.com/aljazeera.com",
+  "al-jazeera-ar":          "https://logo.clearbit.com/aljazeera.net",
+  "france24-en":            "https://logo.clearbit.com/france24.com",
+  "france24-ar":            "https://logo.clearbit.com/france24.com",
+  "dw-news":                "https://logo.clearbit.com/dw.com",
+  "euronews":               "https://logo.clearbit.com/euronews.com",
+  "cgtn":                   "https://logo.clearbit.com/cgtn.com",
+  "nhk-world":              "https://logo.clearbit.com/nhk.or.jp",
+  "trt-world":              "https://logo.clearbit.com/trtworld.com",
+  "sky-news":               "https://logo.clearbit.com/skynews.com",
+  "wion":                   "https://logo.clearbit.com/wionews.com",
+  "nasa-tv":                "https://logo.clearbit.com/nasa.gov",
+  "abc-news":               "https://logo.clearbit.com/abcnews.go.com",
+  "bloomberg-tv":           "https://logo.clearbit.com/bloomberg.com",
+  "rt-news":                "https://logo.clearbit.com/rt.com",
+
+  // ── News — South Asia ─────────────────────────────────────────────────────
+  "ary-news":               "https://logo.clearbit.com/arynews.tv",
+  "geo-news":               "https://logo.clearbit.com/geo.tv",
+  "aaj-tv":                 "https://logo.clearbit.com/aaj.tv",
+  "ndtv":                   "https://logo.clearbit.com/ndtv.com",
+  "times-now":              "https://logo.clearbit.com/timesnownews.com",
+  "zee-news":               "https://logo.clearbit.com/zeenews.india.com",
+
+  // ── News — Arab World ─────────────────────────────────────────────────────
+  "al-arabiya":             "https://logo.clearbit.com/alarabiya.net",
+  "sky-news-arabia":        "https://logo.clearbit.com/skynewsarabia.com",
+  "bbc-arabic":             "https://logo.clearbit.com/bbc.com",
+
+  // ── Sports ────────────────────────────────────────────────────────────────
+  "olympics-channel":       "https://logo.clearbit.com/olympics.com",
+  "fifa-tv":                "https://logo.clearbit.com/fifa.com",
+  "cricbuzz":               "https://logo.clearbit.com/cricbuzz.com",
+  "icc-cricket":            "https://logo.clearbit.com/icc-cricket.com",
+  "ptv-sports":             "https://logo.clearbit.com/ptvsports.pk",
+
+  // ── Entertainment ─────────────────────────────────────────────────────────
+  "ary-digital":            "https://logo.clearbit.com/arydigital.tv",
+  "hum-tv":                 "https://logo.clearbit.com/humtv.com.pk",
+  "geo-entertainment":      "https://logo.clearbit.com/geo.tv",
+  "star-plus":              "https://logo.clearbit.com/hotstar.com",
+  "zee-tv":                 "https://logo.clearbit.com/zee5.com",
+
+  // ── Music ─────────────────────────────────────────────────────────────────
+  "lofi-girl":              "https://logo.clearbit.com/lofigirl.com",
+  "chillhop":               "https://logo.clearbit.com/chillhop.com",
+  "lofi-quran":             "https://logo.clearbit.com/quran.com",
+
+  // ── Kids ──────────────────────────────────────────────────────────────────
+  "baby-shark-tv":          "https://logo.clearbit.com/pinkfong.com",
+  "cocomelon":              "https://logo.clearbit.com/cocomelon.com",
+  "national-geographic-kids":"https://logo.clearbit.com/nationalgeographic.com",
+
+  // ── Documentary ───────────────────────────────────────────────────────────
+  "national-geographic":    "https://logo.clearbit.com/nationalgeographic.com",
+  "ted-talks":              "https://logo.clearbit.com/ted.com",
+
+  // ── Government ────────────────────────────────────────────────────────────
+  "ptv-home":               "https://logo.clearbit.com/ptv.com.pk",
+  "rajya-sabha-tv":         "https://logo.clearbit.com/rajyasabhatv.gov.in",
+  "cspan":                  "https://logo.clearbit.com/c-span.org",
+};
+
+/** Returns the official logo URL for a channel, or undefined if none registered. */
+export function getChannelLogo(channelId: string): string | undefined {
+  return CHANNEL_LOGOS[channelId];
+}
