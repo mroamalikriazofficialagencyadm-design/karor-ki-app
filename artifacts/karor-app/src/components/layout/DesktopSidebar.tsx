@@ -14,7 +14,7 @@ import { Link, useLocation } from "wouter";
 import {
   Film, PlayCircle, Radio, Trophy,
   Tv2, ShoppingBag, GraduationCap, TrendingUp, MessageSquare,
-  Clapperboard, Upload, Star, Globe, User, LogIn, LayoutGrid, Video, Gamepad2,
+  Clapperboard, Upload, Star, Globe, User, LogIn, LayoutGrid, Video, Gamepad2, Bot,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
@@ -58,9 +58,10 @@ const SECTIONS = [
     id: "create",
     label: "Create",
     items: [
-      { href: "/studio",  label: "Studio",      Icon: Clapperboard,   live: false },
-      { href: "/upload",  label: "Upload",      Icon: Upload,         live: false },
-      { href: "/vip",     label: "VIP",         Icon: Star,           live: false },
+      { href: "/studio",        label: "Studio",        Icon: Clapperboard,   live: false },
+      { href: "/upload",        label: "Upload",        Icon: Upload,         live: false },
+      { href: "/vip",           label: "VIP",           Icon: Star,           live: false },
+      { href: "/self-healing",  label: "Malik AI",      Icon: Bot,            live: false },
     ],
   },
 ] as const;
