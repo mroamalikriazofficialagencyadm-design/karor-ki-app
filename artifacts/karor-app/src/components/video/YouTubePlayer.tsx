@@ -570,6 +570,64 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
           data-testid="overlay-clickguard"
         />
 
+        {/* ─── z-30: Custom pre-play poster ─────────────────────────────────
+            Completely covers the iframe (and YouTube's red play button)
+            until the video actually starts playing. The iframe's unstarted
+            state (YouTube thumbnail + red play button) is cross-origin and
+            cannot be hidden via CSS — so we physically occlude it with our
+            own poster. When PLAYING fires, hasStartedPlaying becomes true
+            and the poster fades out. */}
+        {adDone && (
+          <div
+            onClick={() => { try { playerRef.current?.playVideo(); } catch { /* ok */ } }}
+            style={{
+              position: "absolute", inset: 0, zIndex: 30,
+              cursor: "pointer",
+              background: thumbnailUrl
+                ? `linear-gradient(to bottom, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.55) 100%), url(${thumbnailUrl}) center/cover no-repeat`
+                : "#000",
+              display: "flex", flexDirection: "column",
+              alignItems: "center", justifyContent: "center",
+              transition: "opacity 0.25s ease",
+              opacity: hasStartedPlaying ? 0 : 1,
+              pointerEvents: hasStartedPlaying ? "none" : "auto",
+            }}
+            aria-label="Play video"
+            data-testid="custom-poster"
+          >
+            {/* Custom play button — dark themed, no YouTube branding */}
+            <div style={{
+              width: 72, height: 72, borderRadius: "50%",
+              background: "rgba(0,0,0,0.75)",
+              border: "2px solid rgba(255,255,255,0.25)",
+              backdropFilter: "blur(8px)",
+              display: "flex", alignItems: "center", justifyContent: "center",
+              boxShadow: "0 4px 32px rgba(0,0,0,0.6)",
+            }}>
+              {/* Triangle play icon — inline SVG so no import needed */}
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="white" style={{ marginLeft: 4 }}>
+                <polygon points="5,3 19,12 5,21" />
+              </svg>
+            </div>
+
+            {/* Video title */}
+            {videoTitle && (
+              <p style={{
+                position: "absolute", bottom: 0, left: 0, right: 0,
+                padding: "24px 14px 12px",
+                background: "linear-gradient(to top, rgba(0,0,0,0.85) 60%, transparent 100%)",
+                color: "rgba(255,255,255,0.92)",
+                fontSize: 13, fontWeight: 500, lineHeight: 1.35,
+                display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical",
+                overflow: "hidden",
+                margin: 0,
+              }}>
+                {videoTitle}
+              </p>
+            )}
+          </div>
+        )}
+
         {/* ─── z-20: Custom overlay controls ───────────────────────────── */}
         {adDone && (
           <PlayerOverlay

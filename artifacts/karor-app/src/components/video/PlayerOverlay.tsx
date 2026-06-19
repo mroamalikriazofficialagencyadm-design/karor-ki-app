@@ -418,18 +418,6 @@ export function PlayerOverlay({
         data-testid="overlay-tap-zone"
       />
 
-      {/* ── "Tap to play" hint ─────────────────────────────────────────────── */}
-      {tapThroughMode && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div className="flex flex-col items-center gap-2">
-            <div className="w-16 h-16 rounded-full bg-black/60 backdrop-blur-sm border border-white/20 flex items-center justify-center">
-              <Play className="w-7 h-7 text-white fill-white ml-1" />
-            </div>
-            <span className="text-white/70 text-xs font-medium bg-black/40 px-2 py-0.5 rounded">Tap to play</span>
-          </div>
-        </div>
-      )}
-
       {/* ── Buffer spinner ─────────────────────────────────────────────────── */}
       {isBuffering && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
