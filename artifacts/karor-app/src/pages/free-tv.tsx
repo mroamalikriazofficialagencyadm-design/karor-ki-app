@@ -13,6 +13,7 @@ import {
   AlertCircle, Play, Clock, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AdBanner } from "@/components/ads/AdBanner";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -922,6 +923,14 @@ export default function FreeTvPage() {
             </div>
           ))}
         </div>
+      </div>
+
+      {/*
+       * Banner Ad — LiveTV_Mamtaz_Bhai (ca-app-pub-4196491510867567/6024225122)
+       * Placed below all channel grids. Not near any play button or stream control.
+       */}
+      <div className="mt-6 px-1">
+        <AdBanner slot="livetv" />
       </div>
 
       {/* ── TV Player modal ───────────────────────────────────────────────────── */}

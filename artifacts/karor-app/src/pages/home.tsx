@@ -27,7 +27,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { useLocation, Link } from "wouter";
 import { ReportVideoModal } from "@/components/video/ReportVideoModal";
-import { LiveSportsStrip } from "@/components/sports/LiveSportsStrip";
+import { LiveSportsStrip }  from "@/components/sports/LiveSportsStrip";
+import { AdBanner }         from "@/components/ads/AdBanner";
 
 // ── URL helpers ───────────────────────────────────────────────────────────────
 function youtubeId(url: string): string | null {
@@ -622,6 +623,15 @@ export default function Home() {
           </TabsContent>
         </Tabs>
       </section>
+
+      {/*
+       * Banner Ad — YouTube_Shahbaz_Bhai (ca-app-pub-4196491510867567/3126599040)
+       * Placed between the content tabs and the For You section.
+       * Not near any play button or video thumbnail action area.
+       */}
+      <div className="px-1 my-4">
+        <AdBanner slot="youtube" />
+      </div>
 
       {/* ── For You (personalised, language-weighted) ─────────────────────── */}
       <ForYouSection language={region?.language} onPlay={handlePlay} />

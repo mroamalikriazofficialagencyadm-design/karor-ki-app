@@ -1,7 +1,7 @@
 /**
  * Creator Studio — dashboard for managing uploads, live history, earnings.
  */
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
 import {
@@ -10,7 +10,8 @@ import {
   AlertTriangle, XCircle, Plus,
 } from "lucide-react";
 import { Shell } from "@/components/layout/Shell";
-import { PatrolRobot } from "@/components/ugc/PatrolRobot";
+import { PatrolRobot }  from "@/components/ugc/PatrolRobot";
+import { RewardedAd }  from "@/components/ads/RewardedAd";
 import { cn } from "@/lib/utils";
 
 type TabId = "videos" | "live" | "earnings" | "safety";
@@ -39,6 +40,18 @@ export default function Studio() {
   const [activeTab, setTab] = useState<TabId>("videos");
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [loadingUploads, setLoadingUploads] = useState(false);
+
+  // ── Rewarded ad (Coins tab) ────────────────────────────────────────────────
+  const [showRewardedAd, setShowRewardedAd] = useState(false);
+  const [coinsBalance,   setCoinsBalance]   = useState(0);
+  const [rewardedMsg,    setRewardedMsg]     = useState<string | null>(null);
+
+  const handleRewardGranted = useCallback(() => {
+    setShowRewardedAd(false);
+    setCoinsBalance(prev => prev + 50);
+    setRewardedMsg("🎉 +50 Coins earned! Watch another ad to earn more.");
+    setTimeout(() => setRewardedMsg(null), 5_000);
+  }, []);
 
   useEffect(() => {
     if (activeTab !== "videos") return;
@@ -217,10 +230,17 @@ export default function Studio() {
         {/* Earnings tab */}
         {activeTab === "earnings" && (
           <div className="space-y-4">
+            {/* Success toast */}
+            {rewardedMsg && (
+              <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-500/25 text-amber-300 text-sm font-medium text-center">
+                {rewardedMsg}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {[
-                { label: "Total Coins", value: "0", sub: "From gifts & views", icon: "🪙" },
-                { label: "Withdrawable", value: "$0.00", sub: "Min. $10 to withdraw", icon: "💵" },
+                { label: "Total Coins", value: String(coinsBalance), sub: "From ads, gifts & views", icon: "🪙" },
+                { label: "Withdrawable", value: `$${(coinsBalance * 0.001).toFixed(2)}`, sub: "Min. $10 to withdraw", icon: "💵" },
                 { label: "Lifetime Earned", value: "$0.00", sub: "All-time total", icon: "📈" },
               ].map(({ label, value, sub, icon }) => (
                 <div key={label} className="p-5 rounded-2xl bg-zinc-900/60 border border-white/5 text-center">
@@ -231,8 +251,37 @@ export default function Studio() {
                 </div>
               ))}
             </div>
+
+            {/*
+             * Rewarded Interstitial CTA — Coins_Musarrat_Bibi
+             * (ca-app-pub-4196491510867567/2579762572)
+             * User explicitly opts in BEFORE the ad plays (policy requirement).
+             * Reward amount is shown upfront. No forced ad viewing.
+             */}
+            <div className="p-5 rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-950/30 to-zinc-900 flex flex-col sm:flex-row items-center gap-4">
+              <div className="flex-shrink-0 w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center">
+                <Coins className="w-7 h-7 text-amber-400" />
+              </div>
+              <div className="flex-1 text-center sm:text-left">
+                <p className="font-bold text-white text-base">Earn Coins by Watching Ads</p>
+                <p className="text-white/50 text-sm mt-0.5">
+                  Watch a short rewarded ad and earn <strong className="text-amber-300">+50 Coins</strong> instantly.
+                  Max 2 ads every 5 minutes.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowRewardedAd(true)}
+                className="flex-shrink-0 flex items-center gap-2 px-5 py-3 rounded-xl font-bold text-black text-sm whitespace-nowrap"
+                style={{ background: "linear-gradient(135deg, #f59e0b, #fbbf24)" }}
+                data-testid="btn-watch-rewarded-ad"
+              >
+                <Coins className="w-4 h-4" />
+                Watch Ad &amp; Earn
+              </button>
+            </div>
+
             <div className="p-4 rounded-2xl bg-zinc-900/60 border border-white/5 text-center text-sm text-white/30">
-              Upload videos and go live to start earning coins from your audience.
+              Upload videos and go live to earn more coins from your audience.
             </div>
           </div>
         )}
@@ -273,6 +322,16 @@ export default function Studio() {
           </div>
         )}
       </div>
+
+      {/* Rewarded Interstitial overlay — Coins/Musarrat_Bibi unit */}
+      {showRewardedAd && (
+        <RewardedAd
+          rewardCoins={50}
+          rewardLabel="Karor Coins"
+          onRewardGranted={handleRewardGranted}
+          onDismiss={() => setShowRewardedAd(false)}
+        />
+      )}
     </Shell>
   );
 }

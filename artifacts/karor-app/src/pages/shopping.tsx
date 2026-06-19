@@ -13,7 +13,7 @@
  *   • Attribution window: 24 hours after the affiliate link click
  *   • Tracked via platform-side cookies — no user PII collected by this app
  */
-import { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ShoppingBag, Star, Tag, Zap, Shield,
@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWebView } from "@/context/WebViewContext";
+import { NativeAd }   from "@/components/ads/NativeAd";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -500,8 +501,20 @@ export default function ShoppingPage() {
                 <p className="text-white/30 text-xs mb-4">
                   {filtered.length} products · Click any card to shop on {activeCategory === "all" ? "partner sites" : categories.find(c => c.id === activeCategory)?.label}
                 </p>
+                {/*
+                 * Native Advanced ad — Shopping_Ataullah_Bhai
+                 * (ca-app-pub-4196491510867567/9411634933)
+                 * Injected as a native card inside the product grid after every 8
+                 * products so it blends naturally. The NativeAd component has a
+                 * "Sponsored" badge — never disguised as an organic product card.
+                 * Policy: not near any checkout button or purchase flow.
+                 */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-                  {filtered.map((p) => <ProductCard key={p.id} product={p} />)}
+                  {filtered.flatMap((p, i) => {
+                    const nodes: React.ReactNode[] = [<ProductCard key={p.id} product={p} />];
+                    if ((i + 1) % 8 === 0) nodes.push(<NativeAd key={`native-${i}`} index={Math.floor(i / 8)} />);
+                    return nodes;
+                  })}
                 </div>
               </>
             )}

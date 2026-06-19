@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWebView } from "@/context/WebViewContext";
+import { AdBanner }   from "@/components/ads/AdBanner";
 import { Header } from "@/components/layout/Header";
 import { BottomNav } from "@/components/layout/BottomNav";
 
@@ -761,6 +762,15 @@ export default function TradingPage() {
           <p>The trading platforms linked in this section are independent third-party services. We do not operate, control, or take responsibility for their services, terms, fees, or regulatory status. Always verify a platform's regulatory status in your jurisdiction before depositing funds.</p>
           <p>We are not liable for any financial losses incurred through the use of platforms accessed via this app. This content does not constitute financial advice under any applicable law or regulation.</p>
         </section>
+      </div>
+
+      {/*
+       * Banner Ad — Trading_Ijaz_Bhai (ca-app-pub-4196491510867567/4902715140)
+       * Placed above BottomNav with pb-20 buffer so it never overlaps nav buttons.
+       * Policy: not near any price display, trade button, or financial data.
+       */}
+      <div className="px-2 pb-2">
+        <AdBanner slot="trading" />
       </div>
 
       <BottomNav />
