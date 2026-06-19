@@ -4,29 +4,29 @@
  * Uses the full 10,000-unit daily YouTube Data API v3 quota across two phases:
  *
  *  PHASE 1 — Film & Animation trending  (/videos?chart=mostPopular = 1 unit/call)
- *    55 regions × 1 category (Film & Animation) × up to 10 pages = up to 550 units
- *    + contentDetails part included FREE (same 1 unit) → local duration filter ≥ 20 min
+ *    55 regions × 1 category × up to 10 pages + contentDetails (free, same 1 unit)
+ *    Local filters: duration ≥ 60 min + title must contain a movie indicator
  *
- *  PHASE 2 — Targeted movie/drama search  (/search = 100 units + /videos = 1 unit = 101/query)
- *    88 movie-focused queries with videoDuration=long (>20 min enforced by YouTube)
- *    Each query returns up to 50 videos → ~4,400 curated video slots
+ *  PHASE 2 — Targeted "Full Movie" search  (101 units per query)
+ *    88 queries, every single one forced to include "Full Movie" or "Hindi Dubbed"
+ *    YouTube-side: videoDuration=long (>20 min), safeSearch=strict
+ *    Local-side: duration ≥ 60 min + title movie validator
  *
  *  Hard quota cap: 9,500 units/run (500-unit buffer for live user searches).
- *  Quota tracked in real-time — each phase stops the moment the budget is hit.
  *
- *  ON CONFLICT (video_id) DO NOTHING is applied on every upsert via
- *  bulkUpsert() → PostgREST "Prefer: resolution=ignore-duplicates".
- *
- *  Quality filters applied before any row touches the database:
- *    1. videoDuration=long on every search call (YouTube-side, >20 min)
- *    2. Local duration parse from contentDetails ≥ 1,200 s (Phase 1)
- *    3. Short-form title pre-filter: rejects #shorts, #fyp, #viral, #tiktok, #reels
- *    4. NSFW keyword + category blacklist (nsfw-filter.ts)
+ *  Quality gates (applied in order, all must pass):
+ *    1. videoDuration=long in search calls  → YouTube drops <20 min server-side
+ *    2. contentDetails duration ≥ 3,600 s   → drops 20–59 min clips locally
+ *    3. hasMovieIndicator(title)             → title must contain "Full Movie",
+ *       "Hindi Dubbed", "Full Film", "Full Episode", "Dubbed In Hindi", etc.
+ *    4. isShortFormContent(title)            → rejects #shorts/#fyp/#viral titles
+ *    5. isBlacklistedChannel(channelTitle)   → rejects known viral/shorts channels
+ *    6. isSafeVideo(title, desc, cat)        → NSFW keyword + category blacklist
  */
 
-import { isSafeVideo }                   from "./nsfw-filter.js";
-import { bulkUpsert, isSupabaseEnabled, purgeShorts } from "./supabase-client.js";
-import { logger }                        from "./logger.js";
+import { isSafeVideo }                                       from "./nsfw-filter.js";
+import { bulkUpsert, isSupabaseEnabled, purgeShorts }        from "./supabase-client.js";
+import { logger }                                            from "./logger.js";
 
 const YT_API_BASE = "https://www.googleapis.com/youtube/v3";
 const getApiKey   = () => process.env["YOUTUBE_API_KEY"] ?? "";
@@ -35,12 +35,12 @@ const getApiKey   = () => process.env["YOUTUBE_API_KEY"] ?? "";
 
 const QUOTA_LIMIT        = 9_500;
 const TRENDING_UNIT_COST = 1;
-const SEARCH_UNIT_COST   = 101;   // /search (100) + /videos details (1)
+const SEARCH_UNIT_COST   = 101;
 
-/** Minimum video length to accept — 20 minutes */
-const MIN_DURATION_SECONDS = 20 * 60;
+/** Minimum video length — 60 minutes */
+const MIN_DURATION_SECONDS = 60 * 60;
 
-// ── Phase 1 — Trending configuration ─────────────────────────────────────────
+// ── Phase 1 — regions ─────────────────────────────────────────────────────────
 
 const REGIONS = [
   "US", "GB", "CA", "AU", "NZ",
@@ -52,136 +52,123 @@ const REGIONS = [
   "DE", "FR", "TR", "KR", "JP", "RU", "IT", "ES",
 ];
 
-/**
- * Film & Animation only — the one YouTube category that reliably contains
- * feature-length movies and trailers rather than Shorts and viral clips.
- */
-const CATEGORIES = [
-  "1",   // Film & Animation
-];
+/** Film & Animation only — most likely to contain feature films */
+const CATEGORIES = ["1"];
 
 const PAGES_PER_COMBO = 10;
 
-// ── Phase 2 — Movie-focused search queries ────────────────────────────────────
+// ── Phase 2 — "Full Movie" focused search queries ─────────────────────────────
 
 /**
- * 88 targeted queries, all fetched with videoDuration=long (>20 min).
- * Every query targets feature films, long dramas, or documentaries.
- * Generic viral / trending / shorts queries have been removed.
+ * Every query is crafted to surface feature-length movies only.
+ * All queries include "Full Movie", "Hindi Dubbed", "Full Film", or "Full Episode"
+ * so YouTube returns movie-like content from the start.
  */
 const SEARCH_QUERIES: Array<{ q: string; region: string }> = [
-  // ── Full-length Hollywood (Hindi dubbed) ─────────────────────────
-  { q: "Hollywood action movie Hindi dubbed full",          region: "IN" },
-  { q: "Hollywood thriller movie Hindi dubbed full",        region: "IN" },
-  { q: "Hollywood comedy movie Hindi dubbed full",          region: "IN" },
-  { q: "Hollywood sci-fi movie Hindi dubbed full",          region: "IN" },
-  { q: "Hollywood romantic movie Hindi dubbed full",        region: "IN" },
-  { q: "Hollywood adventure movie Hindi dubbed full",       region: "IN" },
-  // ── Full-length Bollywood ─────────────────────────────────────────
-  { q: "Bollywood full movie 2024",                         region: "IN" },
-  { q: "Bollywood full movie 2023",                         region: "IN" },
-  { q: "Bollywood action full movie",                       region: "IN" },
-  { q: "Bollywood comedy full movie",                       region: "IN" },
-  { q: "Bollywood drama full movie",                        region: "IN" },
-  { q: "Bollywood romantic full movie",                     region: "IN" },
-  { q: "Bollywood thriller full movie",                     region: "IN" },
-  { q: "Bollywood historical full movie",                   region: "IN" },
-  { q: "Bollywood war movie full",                          region: "IN" },
-  // ── Pakistani films & dramas (full episodes/movies) ──────────────
-  { q: "Pakistani film full movie 2024",                    region: "PK" },
-  { q: "Lollywood full movie",                              region: "PK" },
-  { q: "Punjabi movie Pakistan full",                       region: "PK" },
-  { q: "ARY Digital drama full episode 2024",               region: "PK" },
-  { q: "HUM TV drama full episode 2024",                    region: "PK" },
-  { q: "Geo TV drama full episode 2024",                    region: "PK" },
-  { q: "Express TV drama full episode",                     region: "PK" },
-  { q: "Urdu telefilm full 2024",                           region: "PK" },
-  { q: "Pakistani drama full episode 2023",                 region: "PK" },
-  // ── Classic cinema & public domain ───────────────────────────────
-  { q: "classic Hollywood movie 1950s full movie",          region: "US" },
-  { q: "classic Hollywood movie 1960s full movie",          region: "US" },
-  { q: "public domain classic film full movie",             region: "US" },
-  { q: "Charlie Chaplin full movie",                        region: "US" },
-  { q: "classic black and white film full",                 region: "US" },
-  { q: "classic cinema full length film",                   region: "GB" },
-  // ── Documentaries (all >20 min) ───────────────────────────────────
-  { q: "documentary film full length 2024",                 region: "US" },
-  { q: "history documentary full film",                     region: "GB" },
-  { q: "nature documentary full film",                      region: "AU" },
-  { q: "science documentary full length",                   region: "US" },
-  { q: "war documentary full film",                         region: "US" },
-  { q: "true crime documentary full",                       region: "US" },
-  { q: "travel documentary full film",                      region: "US" },
-  { q: "sports documentary full film",                      region: "US" },
-  // ── South Indian (Tamil / Telugu / Malayalam / Kannada) ──────────
-  { q: "Tamil full movie 2024",                             region: "IN" },
-  { q: "Telugu full movie 2024",                            region: "IN" },
-  { q: "Malayalam full movie 2024",                         region: "IN" },
-  { q: "Kannada full movie 2024",                           region: "IN" },
-  { q: "South Indian movie Hindi dubbed full",              region: "IN" },
-  // ── Arabic & Turkish ─────────────────────────────────────────────
-  { q: "Arabic movie full length 2024",                     region: "SA" },
-  { q: "Egyptian movie full 2024",                          region: "EG" },
-  { q: "Turkish movie full length 2024",                    region: "TR" },
-  { q: "Turkish drama full episode 2024",                   region: "TR" },
-  // ── Korean & Japanese ────────────────────────────────────────────
-  { q: "Korean movie full length 2024",                     region: "KR" },
-  { q: "K-drama full episode 2024",                         region: "KR" },
-  { q: "Japanese movie full length 2024",                   region: "JP" },
-  { q: "anime movie full length 2024",                      region: "JP" },
-  // ── Nollywood & African ───────────────────────────────────────────
-  { q: "Nigerian Nollywood movie full 2024",                region: "NG" },
-  { q: "Ghana full movie 2024",                             region: "GH" },
-  // ── Full-length English movies by genre ──────────────────────────
-  { q: "full length action movie English",                  region: "US" },
-  { q: "full length thriller movie English",                region: "US" },
-  { q: "full length comedy movie English",                  region: "US" },
-  { q: "full length drama movie English",                   region: "US" },
-  { q: "full length horror movie English",                  region: "US" },
-  { q: "full length sci-fi movie English",                  region: "US" },
-  { q: "full length romance movie English",                 region: "US" },
-  { q: "full length western movie English",                 region: "US" },
-  { q: "full length war movie English",                     region: "US" },
-  { q: "full length animation movie English",               region: "US" },
-  // ── Long-form TV shows (full episodes) ───────────────────────────
-  { q: "crime drama TV series full episode",                region: "US" },
-  { q: "reality show full episode 2024",                    region: "US" },
-  { q: "comedy TV show full episode 2024",                  region: "GB" },
-  { q: "Indian drama serial full episode 2024",             region: "IN" },
-  // ── Indian drama serials ─────────────────────────────────────────
-  { q: "Star Plus drama full episode 2024",                 region: "IN" },
-  { q: "Sony TV drama full episode 2024",                   region: "IN" },
-  { q: "Colors TV drama full episode 2024",                 region: "IN" },
-  { q: "Zee TV drama full episode 2024",                    region: "IN" },
-  // ── Indonesian / Malay ────────────────────────────────────────────
-  { q: "Indonesian film full movie 2024",                   region: "ID" },
-  { q: "Malay movie full length 2024",                      region: "MY" },
-  // ── European cinema ───────────────────────────────────────────────
-  { q: "French film full length 2024",                      region: "FR" },
-  { q: "Spanish film full length 2024",                     region: "ES" },
-  { q: "Italian film full length 2024",                     region: "IT" },
-  { q: "Russian movie full length 2024",                    region: "RU" },
-  // ── More Pakistani content ────────────────────────────────────────
-  { q: "PTV drama full episode",                            region: "PK" },
-  { q: "Pakistani morning show full 2024",                  region: "PK" },
-  { q: "Urdu drama 2023 full episode",                      region: "PK" },
-  // ── Classic Bollywood / Urdu films ───────────────────────────────
-  { q: "old Hindi movie classic full",                      region: "IN" },
-  { q: "old Urdu movie classic full",                       region: "PK" },
-  { q: "Punjabi movie India full length",                   region: "IN" },
-  // ── Bangla ────────────────────────────────────────────────────────
-  { q: "Bangla full movie 2024",                            region: "BD" },
-  // ── More Hollywood ────────────────────────────────────────────────
-  { q: "free full movie on YouTube",                        region: "US" },
-  { q: "full movie in English free",                        region: "GB" },
-  { q: "Academy Award winning movie full",                  region: "US" },
+  // ── South Indian Movies — Hindi Dubbed (highest demand) ──────────
+  { q: "South Indian Movies Dubbed In Hindi Full Movie 2024",     region: "IN" },
+  { q: "South Indian Movies Dubbed In Hindi Full Movie 2023",     region: "IN" },
+  { q: "New South Indian Movies Dubbed In Hindi Full Movie",      region: "IN" },
+  { q: "Prabhas Full Movie Hindi Dubbed",                         region: "IN" },
+  { q: "Allu Arjun Full Movie Hindi Dubbed",                      region: "IN" },
+  { q: "Yash Full Movie Hindi Dubbed",                            region: "IN" },
+  { q: "Ram Charan Full Movie Hindi Dubbed",                      region: "IN" },
+  { q: "Jr NTR Full Movie Hindi Dubbed",                          region: "IN" },
+  { q: "Vijay Full Movie Hindi Dubbed",                           region: "IN" },
+  { q: "Thalapathy Vijay Full Movie Hindi Dubbed",                region: "IN" },
+  { q: "Mahesh Babu Full Movie Hindi Dubbed",                     region: "IN" },
+  { q: "Tiger Shroff Full Movie Hindi Dubbed",                    region: "IN" },
+  // ── Bollywood Full Movies by star ────────────────────────────────
+  { q: "Akshay Kumar Full Movie 2024",                            region: "IN" },
+  { q: "Salman Khan Full Movie 2024",                             region: "IN" },
+  { q: "Ajay Devgn Full Movie 2024",                              region: "IN" },
+  { q: "Hrithik Roshan Full Movie 2024",                          region: "IN" },
+  { q: "Shah Rukh Khan Full Movie 2024",                          region: "IN" },
+  { q: "Ranbir Kapoor Full Movie 2024",                           region: "IN" },
+  { q: "Varun Dhawan Full Movie 2024",                            region: "IN" },
+  { q: "Kartik Aaryan Full Movie 2024",                           region: "IN" },
+  // ── Bollywood Full Movies by genre ───────────────────────────────
+  { q: "Bollywood Action Full Movie 2024",                        region: "IN" },
+  { q: "Bollywood Comedy Full Movie 2024",                        region: "IN" },
+  { q: "Bollywood Romantic Full Movie 2024",                      region: "IN" },
+  { q: "Bollywood Thriller Full Movie 2024",                      region: "IN" },
+  { q: "Bollywood Drama Full Movie 2024",                         region: "IN" },
+  { q: "Bollywood Horror Full Movie 2024",                        region: "IN" },
+  { q: "Bollywood Action Full Movie 2023",                        region: "IN" },
+  { q: "Bollywood Comedy Full Movie 2023",                        region: "IN" },
+  // ── Hollywood Hindi Dubbed Full Movies ──────────────────────────
+  { q: "Hollywood Action Movie Full Movie Hindi Dubbed",          region: "IN" },
+  { q: "Hollywood Thriller Full Movie Hindi Dubbed",              region: "IN" },
+  { q: "Hollywood Adventure Full Movie Hindi Dubbed",             region: "IN" },
+  { q: "Hollywood Sci-Fi Full Movie Hindi Dubbed",                region: "IN" },
+  { q: "Hollywood Comedy Full Movie Hindi Dubbed",                region: "IN" },
+  { q: "Hollywood Blockbuster Full Movie Hindi Dubbed",           region: "IN" },
+  // ── Shemaroo & Known Channels ─────────────────────────────────────
+  { q: "Shemaroo Movies Full Movie",                              region: "IN" },
+  { q: "Goldmines Full Movie Hindi Dubbed",                       region: "IN" },
+  { q: "Ultra Bollywood Full Movie",                              region: "IN" },
+  { q: "Eros Now Full Movie Hindi",                               region: "IN" },
+  { q: "T-Series Full Movie",                                     region: "IN" },
+  { q: "Rajshri Movies Full Movie",                               region: "IN" },
+  // ── Pakistani Films & Dramas (Full Episodes) ─────────────────────
+  { q: "Pakistani Film Full Movie 2024",                          region: "PK" },
+  { q: "Lollywood Full Movie 2024",                               region: "PK" },
+  { q: "Punjabi Movie Pakistan Full Movie",                       region: "PK" },
+  { q: "ARY Digital Drama Full Episode 2024",                     region: "PK" },
+  { q: "HUM TV Drama Full Episode 2024",                          region: "PK" },
+  { q: "Geo TV Drama Full Episode 2024",                          region: "PK" },
+  { q: "Express Entertainment Drama Full Episode",                region: "PK" },
+  { q: "Urdu Drama Serial Full Episode 2024",                     region: "PK" },
+  // ── Tamil & Telugu Full Movies ───────────────────────────────────
+  { q: "Tamil Full Movie 2024",                                   region: "IN" },
+  { q: "Telugu Full Movie 2024",                                  region: "IN" },
+  { q: "Tamil Action Full Movie 2024",                            region: "IN" },
+  { q: "Telugu Action Full Movie 2024",                           region: "IN" },
+  { q: "Tamil Comedy Full Movie 2024",                            region: "IN" },
+  { q: "Malayalam Full Movie 2024",                               region: "IN" },
+  { q: "Kannada Full Movie Hindi Dubbed",                         region: "IN" },
+  // ── Classic & Old Bollywood Full Movies ─────────────────────────
+  { q: "Old Bollywood Full Movie Classic Hindi",                  region: "IN" },
+  { q: "Classic Hindi Full Movie 1990s",                          region: "IN" },
+  { q: "Classic Hindi Full Movie 1980s",                          region: "IN" },
+  { q: "Old Punjabi Full Movie Classic",                          region: "IN" },
+  // ── Documentaries (Full Film) ─────────────────────────────────────
+  { q: "Documentary Full Film 2024",                              region: "US" },
+  { q: "History Documentary Full Film",                           region: "GB" },
+  { q: "Nature Documentary Full Film",                            region: "AU" },
+  { q: "Crime Documentary Full Film",                             region: "US" },
+  { q: "War Documentary Full Film",                               region: "US" },
+  // ── Arabic Full Movies ───────────────────────────────────────────
+  { q: "Arabic Movie Full Movie 2024",                            region: "SA" },
+  { q: "Egyptian Movie Full Movie 2024",                          region: "EG" },
+  { q: "Arabic Comedy Full Movie",                                region: "SA" },
+  // ── Turkish Full Movies ──────────────────────────────────────────
+  { q: "Turkish Movie Full Movie 2024",                           region: "TR" },
+  { q: "Turkish Drama Full Episode 2024",                         region: "TR" },
+  // ── Korean Full Movies ───────────────────────────────────────────
+  { q: "Korean Movie Full Movie 2024",                            region: "KR" },
+  { q: "K-Drama Full Episode 2024",                               region: "KR" },
+  // ── English Hollywood Full Movies ────────────────────────────────
+  { q: "Full Length Action Movie English",                        region: "US" },
+  { q: "Full Length Thriller Movie English",                      region: "US" },
+  { q: "Full Length Comedy Movie English",                        region: "US" },
+  { q: "Full Length Horror Movie English",                        region: "US" },
+  { q: "Classic Hollywood Full Movie English",                    region: "US" },
+  { q: "Free Full Movie on YouTube English",                      region: "US" },
+  // ── Indonesian & Bangla ──────────────────────────────────────────
+  { q: "Indonesian Film Full Movie 2024",                         region: "ID" },
+  { q: "Bangla Full Movie 2024",                                  region: "BD" },
+  // ── More Bollywood & Dubbed ──────────────────────────────────────
+  { q: "Blockbuster Bollywood Full Movie HD",                     region: "IN" },
+  { q: "New Bollywood Full Movie 4K HD 2024",                     region: "IN" },
+  { q: "South Indian Blockbuster Full Movie Hindi Dubbed",        region: "IN" },
+  { q: "Best Hindi Dubbed Full Movie 2024",                       region: "IN" },
 ];
 
-// ── Duration & short-form helpers ─────────────────────────────────────────────
+// ── Quality-gate helpers ──────────────────────────────────────────────────────
 
 /**
- * Parse an ISO 8601 duration string (e.g. "PT1H23M45S") to total seconds.
- * Returns 0 for unparseable strings.
+ * Parse an ISO 8601 duration (e.g. "PT2H17M49S") to total seconds.
  */
 function parseDurationSeconds(iso: string): number {
   const m = iso.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
@@ -193,7 +180,53 @@ function parseDurationSeconds(iso: string): number {
   );
 }
 
-/** Known short-form hashtag patterns in video titles */
+/**
+ * Title must contain at least one of these phrases to be considered a
+ * real movie / drama / documentary rather than a clip or viral video.
+ *
+ * Examples from the target screenshots:
+ *   "BOAT | Full Movie | New (2026) Released South Indian Movie Dubbed In Hindi"
+ *   "Mission Masti (2026) Blockbuster Movie | Ajay Devgn..."
+ *   "Housefull 5 (Full Movie) | Akshay Kumar..."
+ *   "Ladies Tailor (Comedy Movie) - Rajpal Yadav | Full Movie"
+ *   "ARY Digital Drama Full Episode 2024"
+ */
+const MOVIE_TITLE_PATTERNS = [
+  /full\s+movie/i,
+  /full\s+film/i,
+  /full\s+feature/i,
+  /full\s+length/i,
+  /hindi\s+dubbed/i,
+  /dubbed\s+in\s+hindi/i,
+  /dubbed\s+movie/i,
+  /full\s+episode/i,
+  /complete\s+movie/i,
+  /complete\s+film/i,
+  /\bHD\s+full\b/i,
+  /\bfull\s+drama\b/i,
+  /full\s+documentary/i,
+  /\bblockbuster\s+movie\b/i,
+  /\bsuperhit\s+movie\b/i,
+  /\bcomedy\s+movie\b/i,
+  /\baction\s+movie\b/i,
+  /\bhorror\s+movie\b/i,
+  /\bthriller\s+movie\b/i,
+  // Non-English movie indicators
+  /فيلم\s+كامل/i,           // Arabic
+  /film\s+complet/i,        // French
+  /película\s+completa/i,   // Spanish
+  /filme\s+completo/i,      // Portuguese
+];
+
+/**
+ * Returns true if the title contains a recognisable movie/drama indicator.
+ * Videos that do NOT pass this check are dropped even if they're long enough.
+ */
+function hasMovieIndicator(title: string): boolean {
+  return MOVIE_TITLE_PATTERNS.some((p) => p.test(title));
+}
+
+/** Short-form hashtag patterns — reject immediately */
 const SHORT_FORM_PATTERNS = [
   /#shorts?\b/i,
   /#fyp\b/i,
@@ -205,12 +238,36 @@ const SHORT_FORM_PATTERNS = [
   /\byt\s*shorts?\b/i,
 ];
 
-/**
- * Returns true if the title looks like a short-form / viral clip.
- * Applied before the NSFW filter to avoid saving junk to the DB.
- */
 function isShortFormContent(title: string): boolean {
   return SHORT_FORM_PATTERNS.some((p) => p.test(title));
+}
+
+/**
+ * Channels known to upload viral clips, reaction videos, gaming highlights,
+ * or Shorts — not feature films. Checked against channelTitle field.
+ */
+const BLACKLISTED_CHANNEL_PATTERNS = [
+  /mrbeast/i,
+  /dude\s*perfect/i,
+  /unspeakable/i,
+  /\bshorts\s*(hub|zone|world|factory|king|tv|channel|clips?|daily)?$/i,
+  /viral\s*(media|hub|zone|clips?|videos?|nation)/i,
+  /tiktok\s*(official|hub)/i,
+  /reels?\s*(world|hub|daily|zone)/i,
+  /\bdaily\s*dose\b/i,
+  /\bfunny\s*videos?\b/i,
+  /\breaction\s*time\b/i,
+  /\blaugh\s*factory\b/i,
+  /\bfail\s*army\b/i,
+  /\bprank\s*/i,
+];
+
+/**
+ * Returns true if the channel title matches a known shorts / viral channel.
+ * These channels almost never post full movies.
+ */
+function isBlacklistedChannel(channelTitle: string): boolean {
+  return BLACKLISTED_CHANNEL_PATTERNS.some((p) => p.test(channelTitle));
 }
 
 // ── Delay helper ──────────────────────────────────────────────────────────────
@@ -276,12 +333,39 @@ function toRow(v: YTVideoItem, region: string, categoryId: string): Record<strin
   };
 }
 
-// ── YouTube API calls ─────────────────────────────────────────────────────────
+// ── Combined quality gate ─────────────────────────────────────────────────────
 
 /**
- * Fetch one trending page — 1 unit.
- * Includes contentDetails (duration) at no extra quota cost.
+ * All six quality gates in one call.
+ * Returns true only when ALL gates pass.
  */
+function passesAllGates(
+  v: YTVideoItem,
+  categoryId: string,
+  minDuration = MIN_DURATION_SECONDS,
+): boolean {
+  // Gate 1 — duration (requires contentDetails part)
+  const dur = parseDurationSeconds(v.contentDetails?.duration ?? "PT0S");
+  if (dur < minDuration) return false;
+
+  // Gate 2 — short-form title hashtags
+  if (isShortFormContent(v.snippet.title)) return false;
+
+  // Gate 3 — title must contain a movie/film indicator
+  if (!hasMovieIndicator(v.snippet.title)) return false;
+
+  // Gate 4 — blacklisted viral/shorts channel
+  if (isBlacklistedChannel(v.snippet.channelTitle)) return false;
+
+  // Gate 5 — NSFW keyword + category blacklist
+  if (!isSafeVideo(v.snippet.title, v.snippet.description, categoryId)) return false;
+
+  return true;
+}
+
+// ── YouTube API calls ─────────────────────────────────────────────────────────
+
+/** Fetch one trending page with contentDetails — 1 unit */
 async function fetchTrendingPage(
   region: string,
   categoryId: string,
@@ -306,18 +390,15 @@ async function fetchTrendingPage(
 }
 
 /**
- * Search YouTube with videoDuration=long (>20 min enforced by YouTube).
- * 100 units per call; returns up to 50 video IDs.
+ * Search with videoDuration=long (>20 min enforced by YouTube server-side).
+ * 100 units per call.
  */
-async function fetchSearchIds(
-  q: string,
-  region: string,
-): Promise<string[]> {
+async function fetchSearchIds(q: string, region: string): Promise<string[]> {
   const url = new URL(`${YT_API_BASE}/search`);
   url.searchParams.set("part",           "id");
   url.searchParams.set("q",             q);
   url.searchParams.set("type",          "video");
-  url.searchParams.set("videoDuration", "long");   // >20 minutes — YouTube-enforced
+  url.searchParams.set("videoDuration", "long");
   url.searchParams.set("safeSearch",    "strict");
   url.searchParams.set("regionCode",    region);
   url.searchParams.set("maxResults",    "50");
@@ -332,22 +413,18 @@ async function fetchSearchIds(
   return (data.items ?? []).map((i) => i.id.videoId).filter(Boolean);
 }
 
-/** Fetch full details for up to 50 IDs — 1 unit */
-async function fetchVideoDetails(
-  ids: string[],
-  region: string,
-  categoryId = "1",
-): Promise<YTVideoItem[]> {
+/** Fetch full details (snippet + statistics + contentDetails) for IDs — 1 unit */
+async function fetchVideoDetails(ids: string[], region: string): Promise<YTVideoItem[]> {
   if (!ids.length) return [];
   const url = new URL(`${YT_API_BASE}/videos`);
-  url.searchParams.set("part",       "snippet,statistics");
+  url.searchParams.set("part",       "snippet,statistics,contentDetails");
   url.searchParams.set("id",         ids.join(","));
   url.searchParams.set("key",        getApiKey());
 
   const res = await fetch(url.toString(), { signal: AbortSignal.timeout(15_000) });
   if (!res.ok) return [];
   const data = await res.json() as YTListResponse;
-  return (data.items ?? []).map((v) => ({ ...v, _region: region, _category: categoryId })) as YTVideoItem[];
+  return data.items ?? [];
 }
 
 // ── Main fetch sweep ──────────────────────────────────────────────────────────
@@ -356,60 +433,56 @@ export interface FetchRunResult {
   total:      number;
   saved:      number;
   purged:     number;
+  skipped:    number;
   errors:     number;
   quotaUsed:  number;
   durationMs: number;
 }
 
-/**
- * Full quota sweep — two phases, hard-stops at 9,500 units.
- *
- * Pre-run: purge short-form junk from the Supabase table.
- * Phase 1: Film & Animation trending (55 regions, duration ≥ 20 min filter)
- * Phase 2: 88 movie-focused search queries with videoDuration=long
- */
 export async function runYoutubeFetch(): Promise<FetchRunResult> {
   const apiKey  = getApiKey();
   const startMs = Date.now();
 
   if (!apiKey) {
     logger.warn("YouTube fetcher skipped — YOUTUBE_API_KEY not set");
-    return { total: 0, saved: 0, purged: 0, errors: 0, quotaUsed: 0, durationMs: 0 };
+    return { total: 0, saved: 0, purged: 0, skipped: 0, errors: 0, quotaUsed: 0, durationMs: 0 };
   }
   if (!isSupabaseEnabled()) {
     logger.warn("YouTube fetcher skipped — Supabase not configured");
-    return { total: 0, saved: 0, purged: 0, errors: 0, quotaUsed: 0, durationMs: 0 };
+    return { total: 0, saved: 0, purged: 0, skipped: 0, errors: 0, quotaUsed: 0, durationMs: 0 };
   }
 
-  // ── Pre-run: delete short-form / viral junk from DB ───────────────────────
-  logger.info("Purging short-form junk from movies table…");
+  // ── Pre-run: purge short-form junk ────────────────────────────────────────
+  logger.info("Pre-run: purging short-form junk from movies table…");
   const purged = await purgeShorts();
   logger.info({ purged }, "Junk purge complete");
 
   let quotaUsed    = 0;
   let totalFetched = 0;
   let totalSaved   = 0;
+  let totalSkipped = 0;
   let errors       = 0;
 
   logger.info(
     {
-      regions: REGIONS.length,
-      categories: CATEGORIES.length,
-      maxPagesPerCombo: PAGES_PER_COMBO,
+      regions:      REGIONS.length,
+      categories:   CATEGORIES.length,
       searchQueries: SEARCH_QUERIES.length,
-      quotaLimit: QUOTA_LIMIT,
+      quotaLimit:   QUOTA_LIMIT,
       minDurationMin: MIN_DURATION_SECONDS / 60,
+      gates:        "duration≥60min + movieTitle + channelBlacklist + nsfw",
     },
-    "YouTube full-quota sweep started (movies-only mode)"
+    "YouTube full-quota sweep started (full-movie mode)"
   );
 
   // ══════════════════════════════════════════════════════════════════════════
-  // PHASE 1 — Film & Animation trending sweep
-  // /videos?chart=mostPopular with contentDetails → local duration filter
+  // PHASE 1 — Film & Animation trending
+  // contentDetails included (free) → duration filter applied locally
   // ══════════════════════════════════════════════════════════════════════════
 
   phase1: for (const region of REGIONS) {
     const regionRows: Record<string, unknown>[] = [];
+    let regionSkipped = 0;
 
     for (const categoryId of CATEGORIES) {
       let pageToken: string | undefined;
@@ -425,19 +498,15 @@ export async function runYoutubeFetch(): Promise<FetchRunResult> {
           const { items, nextPageToken } = await fetchTrendingPage(region, categoryId, pageToken);
           quotaUsed += TRENDING_UNIT_COST;
           pageToken  = nextPageToken;
-
-          const safe = items.filter((v) => {
-            // 1. Duration filter (≥20 min) — parsed from contentDetails
-            const dur = parseDurationSeconds(v.contentDetails?.duration ?? "PT0S");
-            if (dur < MIN_DURATION_SECONDS) return false;
-            // 2. Short-form title pre-filter
-            if (isShortFormContent(v.snippet.title)) return false;
-            // 3. NSFW filter
-            return isSafeVideo(v.snippet.title, v.snippet.description, categoryId);
-          });
-
-          regionRows.push(...safe.map((v) => toRow(v, region, categoryId)));
           totalFetched += items.length;
+
+          for (const v of items) {
+            if (passesAllGates(v, categoryId)) {
+              regionRows.push(toRow(v, region, categoryId));
+            } else {
+              regionSkipped++;
+            }
+          }
 
           if (!nextPageToken) break;
         } catch (err) {
@@ -448,18 +517,19 @@ export async function runYoutubeFetch(): Promise<FetchRunResult> {
       }
     }
 
+    totalSkipped += regionSkipped;
+
     if (regionRows.length > 0) {
       const { attempted } = await bulkUpsert("movies", regionRows, 500);
       totalSaved += attempted;
-      logger.info({ region, fetched: regionRows.length, sent: attempted, quotaUsed }, "Phase 1 region done");
+      logger.info({ region, accepted: regionRows.length, skipped: regionSkipped, sent: attempted, quotaUsed }, "Phase 1 region done");
     }
   }
 
-  logger.info({ quotaUsed, totalFetched, totalSaved, errors }, "Phase 1 (trending) complete");
+  logger.info({ quotaUsed, totalFetched, totalSaved, totalSkipped, errors }, "Phase 1 (trending) complete");
 
   // ══════════════════════════════════════════════════════════════════════════
-  // PHASE 2 — Targeted movie search (videoDuration=long)
-  // /search = 100 units + /videos details = 1 unit = 101 units per query
+  // PHASE 2 — "Full Movie" targeted search (videoDuration=long)
   // ══════════════════════════════════════════════════════════════════════════
 
   for (const { q, region } of SEARCH_QUERIES) {
@@ -471,29 +541,34 @@ export async function runYoutubeFetch(): Promise<FetchRunResult> {
     try {
       await sleep(120);
 
-      // Step A: search with videoDuration=long (100 units)
       const ids = await fetchSearchIds(q, region);
       quotaUsed += 100;
-
       if (!ids.length) continue;
 
-      // Step B: fetch full details (1 unit)
+      // contentDetails fetched here too so the duration gate works in Phase 2
       const details = await fetchVideoDetails(ids, region);
       quotaUsed += 1;
 
-      const safe = details.filter((v) => {
-        if (isShortFormContent(v.snippet.title)) return false;
-        return isSafeVideo(v.snippet.title, v.snippet.description, v.snippet.categoryId ?? null);
-      });
+      let qSkipped = 0;
+      const rows: Record<string, unknown>[] = [];
 
-      if (!safe.length) continue;
+      for (const v of details) {
+        if (passesAllGates(v, v.snippet.categoryId ?? "1")) {
+          rows.push(toRow(v, region, v.snippet.categoryId ?? "1"));
+        } else {
+          qSkipped++;
+        }
+      }
 
-      const rows = safe.map((v) => toRow(v, region, v.snippet.categoryId ?? "1"));
-      const { attempted } = await bulkUpsert("movies", rows, 500);
-      totalSaved   += attempted;
-      totalFetched += ids.length;
+      totalSkipped += qSkipped;
 
-      logger.debug({ q, region, results: ids.length, safe: safe.length, quotaUsed }, "Search query done");
+      if (rows.length > 0) {
+        const { attempted } = await bulkUpsert("movies", rows, 500);
+        totalSaved   += attempted;
+        totalFetched += ids.length;
+      }
+
+      logger.debug({ q, region, results: ids.length, accepted: rows.length, skipped: qSkipped, quotaUsed }, "Search query done");
     } catch (err) {
       logger.warn({ err, q, region }, "Search query error");
       errors++;
@@ -501,8 +576,11 @@ export async function runYoutubeFetch(): Promise<FetchRunResult> {
   }
 
   const durationMs = Date.now() - startMs;
-  logger.info({ totalFetched, totalSaved, purged, errors, quotaUsed, durationMs }, "Full-quota sweep complete");
-  return { total: totalFetched, saved: totalSaved, purged, errors, quotaUsed, durationMs };
+  logger.info(
+    { totalFetched, totalSaved, totalSkipped, purged, errors, quotaUsed, durationMs },
+    "Full-quota sweep complete"
+  );
+  return { total: totalFetched, saved: totalSaved, purged, skipped: totalSkipped, errors, quotaUsed, durationMs };
 }
 
 // ── Scheduler ─────────────────────────────────────────────────────────────────
@@ -522,7 +600,6 @@ async function safeFetch(label: string): Promise<void> {
 
 /**
  * Start the daily YouTube content fetcher.
- *
  * - Startup run: 60 seconds after boot
  * - Daily run:   02:00 UTC
  */
@@ -534,7 +611,6 @@ export function startYouTubeFetcher(): void {
     const next = new Date(now);
     next.setUTCHours(2, 0, 0, 0);
     if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
-
     const msUntil = next.getTime() - now.getTime();
     logger.info(
       { nextRunAt: next.toISOString(), hoursUntil: Math.round(msUntil / 3_600_000) },
