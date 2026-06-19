@@ -19,7 +19,7 @@ const TABS: Array<{
 }> = [
   { href: "/",        label: "Home",    Icon: Film,          live: false },
   { href: "/reels",   label: "Reels",   Icon: PlayCircle,    live: false },
-  { href: "/movies",  label: "Movies",  Icon: Video,         live: false },
+  { href: "/free-movies", label: "Movies", Icon: Video,        live: false },
   { href: "/free-tv", label: "Free TV", Icon: Tv2,           live: true  },
   { href: "/rewards", label: "Rewards", Icon: Gift,          live: false, accent: true },
   { href: "/malik",   label: "Malik",   Icon: MessageSquare, live: false },

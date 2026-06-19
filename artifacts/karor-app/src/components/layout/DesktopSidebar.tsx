@@ -39,7 +39,7 @@ const SECTIONS = [
     items: [
       { href: "/catalog",      label: "Catalog",       Icon: LayoutGrid,      live: false },
       { href: "/stream",       label: "Global Stream", Icon: Globe,           live: false },
-      { href: "/movies",       label: "Movies",        Icon: Video,           live: false },
+      { href: "/free-movies",  label: "Movies",        Icon: Video,           live: false },
       { href: "/free-tv",      label: "Free TV",       Icon: Tv2,             live: false },
       { href: "/education",    label: "Education",     Icon: GraduationCap,   live: false },
     ],
