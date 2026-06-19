@@ -57,6 +57,20 @@ const ENTRIES = [39, 13, 26, 0] as const;
 
 const SAFE = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
 
+// ── Fixed clockwise turn sequences ──────────────────────────────────────────────
+// 4P:  Red → Green → Blue → Yellow → Red …   (player indices 0→3→1→2→0)
+// 2P:  Red → Blue → Red …                     (player indices 0→1→0)
+const TURN_SEQ: Record<2|4, readonly P4[]> = {
+  2: [0, 1],
+  4: [0, 3, 1, 2],
+} as const;
+
+function nextPlayer(cur: P4, count: 2|4): P4 {
+  const seq = TURN_SEQ[count];
+  const i   = seq.indexOf(cur);
+  return seq[(i + 1) % seq.length] as P4;
+}
+
 // ── Color palette — matching Ludo Star reference ────────────────────────────────
 
 const C = {
@@ -813,8 +827,8 @@ export function Ludo() {
       setPhase(cur === 0 ? 'roll' : 'ai');
       if (cur !== 0) setAiKey(k=>k+1);
     } else {
-      // 2P → cycle 0↔1, 4P → cycle 0→1→2→3→0
-      const np = ((cur + 1) % playerCount) as P4;
+      // Fixed clockwise sequence: Red→Green→Blue→Yellow (4P) / Red→Blue (2P)
+      const np = nextPlayer(cur, playerCount);
       setPlayer(np);
       setPhase(np === 0 ? 'roll' : 'ai');
       setMsg(np === 0 ? 'Your turn! Roll the dice 🎲' : `${PLAYER_META[np].name} is thinking…`);
@@ -870,8 +884,8 @@ export function Ludo() {
       const idxs = tokens.map((t,i)=>({t,i})).filter(({t})=>t.player===0&&canMove(t,val)).map(({i})=>i);
       if (idxs.length === 0) {
         setMsg(`Rolled ${val} — no moves!`);
-        const np: P4 = 1;  // always player 1 after player 0
-        const t = setTimeout(()=>{ setPlayer(np); setPhase('ai'); setMsg(`${PLAYER_META[np].name} is thinking…`); setAiKey(k=>k+1); }, 1100);
+        const np = nextPlayer(0, playerCount);
+        const t = setTimeout(()=>{ setPlayer(np); setPhase(np===0?'roll':'ai'); setMsg(np===0?'Your turn! Roll the dice 🎲':`${PLAYER_META[np].name} is thinking…`); if (np!==0) setAiKey(k=>k+1); }, 1100);
         timers.current.push(t);
       } else if (idxs.length === 1) {
         setMsg(`Rolled ${val}!`);
@@ -901,7 +915,7 @@ export function Ludo() {
       const aiIdxs = snap.map((t,i)=>({t,i})).filter(({t})=>t.player===cur&&canMove(t,val)).map(({i})=>i);
       if (aiIdxs.length === 0) {
         setMsg(`${PLAYER_META[cur].name} rolled ${val} — no moves`);
-        const np = ((cur + 1) % playerCount) as P4;
+        const np = nextPlayer(cur, playerCount);
         const t2 = setTimeout(()=>{
           setPlayer(np); setPhase(np===0?'roll':'ai');
           setMsg(np===0?'Your turn! Roll the dice 🎲':`${PLAYER_META[np].name} is thinking…`);
@@ -1018,15 +1032,37 @@ export function Ludo() {
       <SparklesBg />
       <TopHUD coins={coins} gems={gems} onReset={reset}/>
 
-      {/* Status bar */}
+      {/* Status bar — shows whose turn it is with a colour badge */}
       <div style={{
-        textAlign: 'center', padding: '5px 12px',
-        fontSize: 12, fontWeight: 700, letterSpacing: 0.3,
-        color: winner !== null ? '#ffd700' : phase === 'pick' ? '#ffab40' : 'rgba(255,255,255,0.75)',
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        gap: 6, padding: '5px 12px',
         background: 'rgba(0,0,0,0.18)',
         borderBottom: '1px solid rgba(255,255,255,0.05)',
-        minHeight: 26,
-      }}>{msg}</div>
+        minHeight: 28,
+      }}>
+        {winner === null && (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 4,
+            background: `${CP_ARR[player].ring}22`,
+            border: `1.5px solid ${CP_ARR[player].ring}88`,
+            borderRadius: 20, padding: '1px 7px 1px 4px',
+            flexShrink: 0,
+          }}>
+            <div style={{
+              width: 9, height: 9, borderRadius: '50%',
+              background: CP_ARR[player].ring,
+              boxShadow: `0 0 5px ${CP_ARR[player].ring}`,
+            }}/>
+            <span style={{ fontSize: 10, fontWeight: 800, color: CP_ARR[player].ring, letterSpacing: 0.4 }}>
+              {player === 0 ? 'YOU' : PLAYER_META[player].name.toUpperCase()}
+            </span>
+          </div>
+        )}
+        <span style={{
+          fontSize: 12, fontWeight: 700, letterSpacing: 0.3,
+          color: winner !== null ? '#ffd700' : phase === 'pick' ? '#ffab40' : 'rgba(255,255,255,0.82)',
+        }}>{msg}</span>
+      </div>
 
       {/* Top row: Sara (2P=hidden) | Alex */}
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-end', padding:'8px 14px 4px' }}>
