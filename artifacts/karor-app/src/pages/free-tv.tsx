@@ -328,42 +328,140 @@ function TvPlayer({ channel, onClose }: { channel: Channel; onClose: () => void 
   );
 }
 
+// ── Category gradient map for the logo tile ───────────────────────────────────
+
+const CAT_GRADIENT: Record<string, string> = {
+  news:          "from-blue-950 via-blue-900/70 to-indigo-950",
+  sports:        "from-orange-950 via-orange-900/70 to-red-950",
+  entertainment: "from-pink-950 via-rose-900/70 to-fuchsia-950",
+  kids:          "from-purple-950 via-purple-900/70 to-violet-950",
+  music:         "from-cyan-950 via-cyan-900/70 to-sky-950",
+  documentary:   "from-amber-950 via-amber-900/60 to-yellow-950",
+  religious:     "from-emerald-950 via-emerald-900/70 to-teal-950",
+  travel:        "from-teal-950 via-teal-900/70 to-green-950",
+  education:     "from-indigo-950 via-indigo-900/70 to-blue-950",
+  business:      "from-slate-900 via-slate-800/80 to-zinc-950",
+  government:    "from-slate-900 via-slate-800/80 to-zinc-950",
+  science:       "from-sky-950 via-sky-900/70 to-blue-950",
+  nature:        "from-green-950 via-green-900/70 to-emerald-950",
+  health:        "from-rose-950 via-rose-900/60 to-pink-950",
+  cooking:       "from-orange-950 via-amber-900/60 to-yellow-950",
+  lifestyle:     "from-pink-950 via-pink-900/60 to-rose-950",
+  movies:        "from-violet-950 via-violet-900/70 to-purple-950",
+  comedy:        "from-yellow-950 via-yellow-900/60 to-amber-950",
+  tech:          "from-cyan-950 via-slate-900/80 to-blue-950",
+  general:       "from-zinc-900 via-zinc-800/70 to-zinc-950",
+};
+
+// ── Accent colour for initial letter fallback ─────────────────────────────────
+
+const CAT_ACCENT: Record<string, string> = {
+  news:          "text-blue-400",
+  sports:        "text-orange-400",
+  entertainment: "text-pink-400",
+  kids:          "text-purple-400",
+  music:         "text-cyan-400",
+  documentary:   "text-amber-400",
+  religious:     "text-emerald-400",
+  travel:        "text-teal-400",
+  education:     "text-indigo-400",
+  business:      "text-slate-300",
+  science:       "text-sky-400",
+  nature:        "text-green-400",
+  health:        "text-rose-400",
+  cooking:       "text-orange-300",
+  lifestyle:     "text-pink-300",
+  movies:        "text-violet-400",
+  comedy:        "text-yellow-400",
+  general:       "text-zinc-300",
+};
+
+// ── Channel logo with initial-letter fallback ─────────────────────────────────
+
+function FreeTvLogo({ logo, name, accent }: { logo: string | null; name: string; accent: string }) {
+  const [failed, setFailed] = useState(false);
+  const initial = name.trim().charAt(0).toUpperCase();
+
+  if (logo && !failed) {
+    return (
+      <div className="w-[60px] h-[60px] rounded-xl overflow-hidden bg-white shadow-[0_6px_24px_rgba(0,0,0,0.5)] ring-1 ring-white/20 flex-shrink-0">
+        <img
+          src={logo}
+          alt={name}
+          className="w-full h-full object-contain p-1"
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className={cn(
+      "w-[60px] h-[60px] rounded-xl flex items-center justify-center flex-shrink-0",
+      "bg-black/40 ring-1 ring-white/10 shadow-[0_6px_24px_rgba(0,0,0,0.5)]",
+      "text-[28px] font-black select-none", accent,
+    )}>
+      {initial}
+    </div>
+  );
+}
+
 // ── Channel Card ──────────────────────────────────────────────────────────────
 
 function ChannelCard({ channel, onClick }: { channel: Channel; onClick: () => void }) {
-  const meta = catMeta(channel.category);
+  const meta     = catMeta(channel.category);
+  const gradient = CAT_GRADIENT[channel.category] ?? CAT_GRADIENT.general;
+  const accent   = CAT_ACCENT[channel.category] ?? "text-zinc-300";
   const isRecent = channel.lastHealthy
     && (Date.now() - new Date(channel.lastHealthy).getTime()) < 60 * 60_000;
+  const flag = channel.country ? isoFlag(channel.country.toUpperCase()) : null;
 
   return (
     <motion.button
-      whileHover={{ scale: 1.03 }}
+      whileHover={{ y: -2 }}
       whileTap={{ scale: 0.97 }}
       onClick={onClick}
-      className="relative flex flex-col items-center gap-2.5 p-3.5 rounded-2xl border border-white/8 bg-white/4 hover:bg-white/8 hover:border-primary/30 transition-all text-center group"
+      className="relative flex flex-col rounded-2xl border border-white/8 hover:border-white/22 overflow-hidden text-left group transition-all duration-300 bg-zinc-900/80 hover:shadow-[0_4px_20px_rgba(0,0,0,0.4)]"
     >
-      <div className="w-14 h-14 rounded-xl overflow-hidden bg-white/8 flex items-center justify-center flex-shrink-0">
-        {channel.logo
-          ? <img src={channel.logo} alt={channel.name} className="w-full h-full object-contain p-1" onError={(e) => { (e.target as HTMLImageElement).style.display = "none"; }} />
-          : <span className="text-2xl">{meta.emoji}</span>
-        }
-      </div>
+      {/* ── Logo tile ──────────────────────────────────────────────────────── */}
+      <div className={cn(
+        "relative flex flex-col items-center justify-center py-5 px-2 gap-2",
+        "bg-gradient-to-b", gradient,
+      )}>
+        {/* Subtle radial glow */}
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_60%_60%_at_50%_50%,rgba(255,255,255,0.03),transparent)] pointer-events-none" />
 
-      <p className="text-white/85 text-xs font-medium leading-tight line-clamp-2">{channel.name}</p>
+        {/* LIVE badge + status dot */}
+        <div className="absolute top-2 left-2 right-2 flex items-center justify-between">
+          <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-600/85 text-white text-[8px] font-bold uppercase tracking-wider">
+            <span className={cn("w-1 h-1 rounded-full bg-white", isRecent && "animate-pulse")} />
+            Live
+          </span>
+          {flag && <span className="text-sm leading-none">{flag}</span>}
+        </div>
 
-      <span className="text-[10px] text-white/35 bg-white/6 px-2 py-0.5 rounded-full">{meta.emoji} {meta.label}</span>
+        <FreeTvLogo logo={channel.logo} name={channel.name} accent={accent} />
 
-      <div className="absolute inset-0 rounded-2xl flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity">
-        <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center shadow-lg">
-          <Play className="w-5 h-5 text-black fill-black ml-0.5" />
+        {/* Category badge inside tile */}
+        <span className="text-[9px] text-white/40 font-medium">{meta.emoji} {meta.label}</span>
+
+        {/* Play overlay */}
+        <div className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center shadow-lg">
+            <Play className="w-5 h-5 text-black fill-black ml-0.5" />
+          </div>
         </div>
       </div>
 
-      <div className="absolute top-2 right-2 flex items-center gap-1">
-        <span className={cn(
-          "w-2 h-2 rounded-full",
-          isRecent ? "bg-green-400 animate-pulse" : "bg-yellow-500/60",
-        )} />
+      {/* ── Name strip ─────────────────────────────────────────────────────── */}
+      <div className="px-2.5 py-2 bg-zinc-900">
+        <p className="text-white/85 text-[11px] font-semibold leading-tight line-clamp-2 group-hover:text-white transition-colors">
+          {channel.name}
+        </p>
+        {channel.latencyMs && (
+          <p className="text-white/25 text-[9px] mt-0.5">{channel.latencyMs}ms</p>
+        )}
       </div>
     </motion.button>
   );
