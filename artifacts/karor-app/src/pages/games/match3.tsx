@@ -17,54 +17,73 @@ const MAX_MOVES = 30;
 // ── Candy visual definitions ───────────────────────────────────────────────────
 
 interface CandyDef {
-  gradient: string;
-  border: string;
-  shadow: string;
+  gradient:    string;
+  border:      string;
+  shadow:      string;
   borderRadius: string;
+  clipPath?:   string;       // when set, box-shadow → filter:drop-shadow
+  dropShadow?: string;       // used with clipPath shapes
+  symbol?:     string;       // icon shown inside the candy
 }
 
+// Star polygon (5-point)
+const STAR_PATH = 'polygon(50% 0%,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)';
+// Hexagon
+const HEX_PATH  = 'polygon(25% 6%,75% 6%,100% 50%,75% 94%,25% 94%,0% 50%)';
+// Diamond
+const DIAM_PATH = 'polygon(50% 0%,100% 50%,50% 100%,0% 50%)';
+
 const CANDIES: CandyDef[] = [
-  // 0 – Red round
+  // 0 – Red circle (cherry jelly ball)  ●
   {
-    gradient: 'radial-gradient(ellipse at 38% 30%, #ff9999 0%, #ff2020 48%, #8b0000 100%)',
-    border: '#ff4444',
-    shadow: '0 4px 14px rgba(220,0,0,0.65)',
+    gradient:     'radial-gradient(ellipse at 36% 26%, #ff9999, #ff2020 52%, #8b0000)',
+    border:       '#ff5555',
+    shadow:       '0 4px 14px rgba(220,0,0,0.65)',
     borderRadius: '50%',
+    symbol:       '❤',
   },
-  // 1 – Orange teardrop
+  // 1 – Orange squircle (caramel chew)  ■
   {
-    gradient: 'radial-gradient(ellipse at 38% 28%, #ffe066 0%, #ff8800 48%, #b85000 100%)',
-    border: '#ff9900',
-    shadow: '0 4px 14px rgba(255,130,0,0.65)',
-    borderRadius: '50% 50% 50% 50% / 60% 60% 40% 40%',
+    gradient:     'radial-gradient(ellipse at 36% 26%, #ffd480, #ff8800 52%, #b85000)',
+    border:       '#ff9900',
+    shadow:       '0 4px 14px rgba(255,130,0,0.65)',
+    borderRadius: '22%',
+    symbol:       '★',
   },
-  // 2 – Yellow oval
+  // 2 – Yellow star (lemon drop)  ★
   {
-    gradient: 'radial-gradient(ellipse at 38% 28%, #ffff99 0%, #ffe000 48%, #b88800 100%)',
-    border: '#ffcc00',
-    shadow: '0 4px 14px rgba(255,200,0,0.65)',
-    borderRadius: '50% 50% 50% 50% / 45% 45% 55% 55%',
+    gradient:     'radial-gradient(ellipse at 42% 30%, #ffff99, #ffe000 52%, #b88800)',
+    border:       '#ffcc00',
+    shadow:       '0 4px 14px rgba(255,200,0,0.65)',
+    borderRadius: '0',
+    clipPath:     STAR_PATH,
+    dropShadow:   'drop-shadow(0 4px 8px rgba(200,160,0,0.7))',
   },
-  // 3 – Green round
+  // 3 – Green oval (mint drop)  ◆
   {
-    gradient: 'radial-gradient(ellipse at 38% 30%, #99ff99 0%, #00cc00 48%, #005500 100%)',
-    border: '#22dd22',
-    shadow: '0 4px 14px rgba(0,180,0,0.65)',
-    borderRadius: '50%',
+    gradient:     'radial-gradient(ellipse at 36% 26%, #99ff99, #00cc00 52%, #005500)',
+    border:       '#22dd22',
+    shadow:       '0 4px 14px rgba(0,180,0,0.65)',
+    borderRadius: '50% 50% 50% 50% / 40% 40% 60% 60%',
+    symbol:       '◆',
   },
-  // 4 – Blue round
+  // 4 – Blue diamond (sapphire)  ◇
   {
-    gradient: 'radial-gradient(ellipse at 38% 30%, #aaccff 0%, #3366ff 48%, #001199 100%)',
-    border: '#4477ff',
-    shadow: '0 4px 14px rgba(50,100,255,0.65)',
-    borderRadius: '50%',
+    gradient:     'radial-gradient(ellipse at 40% 26%, #aaddff, #2266ff 52%, #001188)',
+    border:       '#4488ff',
+    shadow:       '0 4px 14px rgba(50,100,255,0.65)',
+    borderRadius: '0',
+    clipPath:     DIAM_PATH,
+    dropShadow:   'drop-shadow(0 4px 8px rgba(30,80,255,0.7))',
   },
-  // 5 – Purple teardrop
+  // 5 – Purple hexagon (grape gem)  ⬡
   {
-    gradient: 'radial-gradient(ellipse at 38% 28%, #ee99ff 0%, #aa22dd 48%, #440088 100%)',
-    border: '#cc44ff',
-    shadow: '0 4px 14px rgba(160,30,220,0.65)',
-    borderRadius: '50% 50% 50% 50% / 60% 60% 40% 40%',
+    gradient:     'radial-gradient(ellipse at 40% 28%, #ee99ff, #aa22dd 52%, #440088)',
+    border:       '#cc44ff',
+    shadow:       '0 4px 14px rgba(160,30,220,0.65)',
+    borderRadius: '0',
+    clipPath:     HEX_PATH,
+    dropShadow:   'drop-shadow(0 4px 8px rgba(160,30,220,0.7))',
   },
 ];
 
@@ -271,18 +290,24 @@ export function Match3() {
             const isPop  = popping.has(key);
             const def    = CANDIES[candy] ?? CANDIES[0];
 
+            const hasClip = !!def.clipPath;
             const cellStyle: CSSProperties = {
-              background: def.gradient,
-              border: `2px solid ${def.border}`,
-              boxShadow: isSel
-                ? `0 0 0 3px white, ${def.shadow}`
-                : isPop ? 'none' : def.shadow,
+              background:   def.gradient,
+              border:       hasClip ? 'none' : `2.5px solid ${def.border}`,
+              boxShadow:    hasClip ? 'none'
+                            : isSel ? `0 0 0 3px white, 0 0 0 5px ${def.border}, ${def.shadow}`
+                            : isPop ? 'none' : def.shadow,
+              filter:       hasClip
+                            ? (isSel ? `drop-shadow(0 0 5px white) drop-shadow(0 0 8px ${def.border}) ${def.dropShadow ?? ''}`
+                               : isPop ? 'none' : def.dropShadow)
+                            : undefined,
               borderRadius: def.borderRadius,
+              clipPath:     def.clipPath,
               width: 40, height: 40,
               position: 'relative',
               cursor: 'pointer',
-              transition: isPop ? 'none' : 'transform 0.12s, box-shadow 0.12s',
-              transform: isSel ? 'scale(1.15)' : isPop ? 'scale(1.5)' : 'scale(1)',
+              transition: isPop ? 'none' : 'transform 0.12s, box-shadow 0.12s, filter 0.12s',
+              transform: isSel ? 'scale(1.18)' : isPop ? 'scale(1.5)' : 'scale(1)',
               opacity: isPop ? 0 : 1,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               flexShrink: 0,
@@ -291,22 +316,28 @@ export function Match3() {
 
             return (
               <div key={key} style={cellStyle} onClick={() => handleCell(r, c)}>
-                {/* Gloss highlight */}
+                {/* Top gloss highlight */}
                 <div style={{
-                  position: 'absolute', top: 4, left: 6,
-                  width: 10, height: 6,
-                  background: 'rgba(255,255,255,0.55)',
+                  position: 'absolute', top: hasClip ? 6 : 4, left: hasClip ? 9 : 6,
+                  width: hasClip ? 9 : 11, height: hasClip ? 5 : 6,
+                  background: 'rgba(255,255,255,0.58)',
                   borderRadius: '50%',
                   pointerEvents: 'none',
                 }} />
-                {/* Bottom gloss */}
-                <div style={{
-                  position: 'absolute', bottom: 5, right: 5,
-                  width: 6, height: 4,
-                  background: 'rgba(255,255,255,0.2)',
-                  borderRadius: '50%',
-                  pointerEvents: 'none',
-                }} />
+                {/* Symbol (for circle/squircle/oval types) */}
+                {def.symbol && (
+                  <span style={{
+                    fontSize: 13,
+                    lineHeight: 1,
+                    color: 'rgba(255,255,255,0.88)',
+                    textShadow: '0 1px 4px rgba(0,0,0,0.55)',
+                    userSelect: 'none',
+                    pointerEvents: 'none',
+                    fontWeight: 'bold',
+                    position: 'relative',
+                    zIndex: 2,
+                  }}>{def.symbol}</span>
+                )}
               </div>
             );
           }))}
