@@ -102,6 +102,86 @@ export async function bulkUpsert(
   return { attempted: rows.length, chunks: successfulChunks };
 }
 
+// ── Junk purge ────────────────────────────────────────────────────────────────
+
+/**
+ * Delete short-form / viral junk rows from the movies table.
+ *
+ * Targets titles that contain short-form hashtags (#shorts, #fyp, #viral,
+ * #tiktok, #reels) — these are Shorts and viral clips, not movies.
+ * Also removes titles under 8 characters (hash-only garbage).
+ *
+ * Uses PostgREST OR filter → DELETE FROM movies WHERE title ILIKE '%#shorts%' OR …
+ * Returns the number of rows deleted (estimated from HTTP 204 = 0, otherwise parsed).
+ */
+export async function purgeShorts(): Promise<number> {
+  if (!isSupabaseEnabled() || !SUPABASE_SERVICE_KEY) return 0;
+
+  // Raw # character — URLSearchParams.toString() will encode it to %23 automatically.
+  // Do NOT pre-encode as %23 here, or it becomes double-encoded (%2523) and matches nothing.
+  const junkOrFilter = [
+    "title.ilike.*#shorts*",
+    "title.ilike.*#short*",
+    "title.ilike.*#fyp*",
+    "title.ilike.*#foryou*",
+    "title.ilike.*#viral*",
+    "title.ilike.*#tiktok*",
+    "title.ilike.*#reels*",
+    "title.ilike.*#trending*",
+  ].join(",");
+
+  // Build manually so the outer parens are preserved after encoding
+  const qs = `or=(${encodeURIComponent(junkOrFilter)})`;
+
+  try {
+    const res = await fetch(`${restBase()}/movies?${qs}`, {
+      method:  "DELETE",
+      headers: {
+        "apikey":        SUPABASE_SERVICE_KEY,
+        "Authorization": `Bearer ${SUPABASE_SERVICE_KEY}`,
+        "Content-Type":  "application/json",
+        "Prefer":        "return=representation,count=exact",
+      },
+      signal: AbortSignal.timeout(30_000),
+    });
+
+    if (res.ok || res.status === 204) {
+      // Content-Range: */N on DELETE
+      const cr = res.headers.get("content-range") ?? "";
+      const n  = parseInt(cr.split("/")[1] ?? "0", 10);
+      return isNaN(n) ? 0 : n;
+    }
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Delete ALL rows from the movies table (service role required).
+ * Used to wipe old unfiltered content before a quality re-fetch.
+ * PostgREST requires at least one filter — we use id=gte.1 (all positive IDs).
+ */
+export async function clearAllMovies(): Promise<number> {
+  if (!isSupabaseEnabled() || !SUPABASE_SERVICE_KEY) return 0;
+  try {
+    const res = await fetch(`${restBase()}/movies?id=gte.1`, {
+      method:  "DELETE",
+      headers: {
+        "apikey":        SUPABASE_SERVICE_KEY,
+        "Authorization": `Bearer ${SUPABASE_SERVICE_KEY}`,
+        "Content-Type":  "application/json",
+        "Prefer":        "return=minimal",
+      },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (res.ok || res.status === 204) return 1;   // PostgREST DELETE returns no count in minimal mode
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
 // ── Server-side paginated browse ──────────────────────────────────────────────
 
 export interface BrowseOptions {

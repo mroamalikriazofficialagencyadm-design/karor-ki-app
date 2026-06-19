@@ -27,6 +27,8 @@ import {
   isSupabaseEnabled,
   bulkUpsert,
   browseMovies,
+  purgeShorts,
+  clearAllMovies,
 } from "../lib/supabase-client.js";
 import { runYoutubeFetch } from "../lib/youtube-fetcher.js";
 import type { VideoItem } from "../lib/youtube.js";
@@ -222,8 +224,30 @@ router.get("/movies", async (req, res) => {
  */
 router.post("/movies/fetch", (_req, res) => {
   res.status(202).json({ status: "accepted", message: "YouTube fetch sweep started in background" });
-  // Run asynchronously — do not await
   runYoutubeFetch().catch(() => {});
+});
+
+/**
+ * POST /api/movies/purge-shorts
+ *
+ * Deletes rows with short-form hashtag patterns in their titles.
+ */
+router.post("/movies/purge-shorts", async (_req, res) => {
+  const deleted = await purgeShorts();
+  res.json({ status: "ok", deleted, message: `Purged ${deleted} short-form rows from movies table` });
+});
+
+/**
+ * POST /api/movies/clear-all
+ *
+ * Wipes the entire movies table and immediately kicks off a fresh
+ * quality-filtered fetch sweep. Use this to replace old unfiltered
+ * content with proper long-form movies.
+ */
+router.post("/movies/clear-all", async (_req, res) => {
+  const ok = await clearAllMovies();
+  res.json({ status: ok ? "ok" : "error", message: ok ? "All movies cleared — fresh fetch sweep started" : "Clear failed" });
+  if (ok) runYoutubeFetch().catch(() => {});
 });
 
 /**
