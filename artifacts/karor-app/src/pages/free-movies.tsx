@@ -14,7 +14,6 @@ import {
   Search, Loader2, AlertCircle, ExternalLink, Eye, X,
   Youtube, RefreshCw,
 } from "lucide-react";
-import { YouTubePlayer } from "@/components/video/YouTubePlayer";
 import { cn } from "@/lib/utils";
 import { useWebView } from "@/context/WebViewContext";
 import { supabase } from "@/lib/supabase";
@@ -129,23 +128,28 @@ function YtPlayer({ video, onClose }: { video: YtVideo; onClose: () => void }) {
       <motion.div
         initial={{ scale: 0.92 }} animate={{ scale: 1 }} exit={{ scale: 0.92 }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl rounded-2xl overflow-hidden border border-white/10 bg-[#0a0a0a]"
+        className="w-full max-w-3xl rounded-2xl overflow-hidden border border-yellow-500/40 bg-[#0a0800]"
       >
-        <div className="flex items-center gap-3 px-4 py-3 border-b border-white/8 bg-white/4">
+        <div className="flex items-center gap-3 px-4 py-3 border-b border-yellow-500/20 bg-yellow-500/8">
           <span className="text-base">🎬</span>
           <div className="flex-1 min-w-0">
-            <p className="text-white font-semibold text-sm truncate">{video.title}</p>
-            <p className="text-white/35 text-xs truncate">{video.channel_title}</p>
+            <p className="text-yellow-100 font-semibold text-sm truncate">{video.title}</p>
+            <p className="text-yellow-200/40 text-xs truncate">{video.channel_title}</p>
           </div>
-          <button onClick={onClose} className="text-white/30 hover:text-white transition-colors">
+          <button onClick={onClose} className="text-yellow-200/40 hover:text-yellow-200 transition-colors">
             <X className="w-4 h-4" />
           </button>
         </div>
-        {/* Full YouTubePlayer — custom controls, click-guard, anti-branding masks */}
-        <YouTubePlayer
-          videoId={video.video_id}
-          videoTitle={video.title}
-        />
+        {/* YouTube iframe — native player with YouTube controls */}
+        <div className="relative w-full" style={{ aspectRatio: "16/9" }}>
+          <iframe
+            src={`https://www.youtube.com/embed/${video.video_id}?rel=0&modestbranding=1`}
+            title={video.title}
+            className="absolute inset-0 w-full h-full"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
+          />
+        </div>
       </motion.div>
     </motion.div>
   );
