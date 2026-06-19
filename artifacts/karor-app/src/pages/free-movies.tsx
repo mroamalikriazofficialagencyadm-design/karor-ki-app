@@ -132,7 +132,7 @@ function YtPlayer({ video, onClose }: { video: YtVideo; onClose: () => void }) {
         className="w-full max-w-3xl rounded-2xl overflow-hidden border border-white/10 bg-[#0a0a0a]"
       >
         <div className="flex items-center gap-3 px-4 py-3 border-b border-white/8 bg-white/4">
-          <Youtube className="w-4 h-4 text-red-500" />
+          <span className="text-base">🎬</span>
           <div className="flex-1 min-w-0">
             <p className="text-white font-semibold text-sm truncate">{video.title}</p>
             <p className="text-white/35 text-xs truncate">{video.channel_title}</p>

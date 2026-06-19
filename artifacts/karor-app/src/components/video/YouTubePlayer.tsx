@@ -188,6 +188,9 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   const reAssertTimerRef      = useRef<ReturnType<typeof setTimeout> | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const connChangeHandlerRef  = useRef<(() => void) | null>(null);
+  // Set to true when user taps the poster before onReady fires — causes
+  // playVideo() to be called immediately inside onReady.
+  const pendingPlayRef        = useRef(false);
 
   // ── Helpers: resolve the best quality for current conditions ──────────────
 
@@ -330,8 +333,11 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adDone, videoId]);
 
-  // Reset "has started" whenever the video changes
-  useEffect(() => { setHasStartedPlaying(false); }, [videoId]);
+  // Reset per-video state whenever the video changes
+  useEffect(() => {
+    setHasStartedPlaying(false);
+    pendingPlayRef.current = false;
+  }, [videoId]);
 
   // ── Create / destroy YT.Player ────────────────────────────────────────────
   useEffect(() => {
@@ -363,6 +369,14 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
           onReady: (e: { target: YTPlayerFull }) => {
             playerRef.current = e.target;
             setPlayerReady(true);
+
+            // If the user tapped the poster before the player was ready,
+            // honour that intent now — this is still inside the browser's
+            // trust chain from the original user gesture on iOS/Android.
+            if (pendingPlayRef.current) {
+              pendingPlayRef.current = false;
+              try { e.target.playVideo(); } catch { /* ok */ }
+            }
 
             // Discover what quality levels the stream offers
             try {
@@ -579,7 +593,15 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
             and the poster fades out. */}
         {adDone && (
           <div
-            onClick={() => { try { playerRef.current?.playVideo(); } catch { /* ok */ } }}
+            onClick={() => {
+            const p = playerRef.current;
+            if (p) {
+              try { p.playVideo(); } catch { /* ok */ }
+            } else {
+              // Player not ready yet — queue the intent; onReady will fire it
+              pendingPlayRef.current = true;
+            }
+          }}
             style={{
               position: "absolute", inset: 0, zIndex: 30,
               cursor: "pointer",
