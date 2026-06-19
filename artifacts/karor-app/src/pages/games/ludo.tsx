@@ -1010,7 +1010,7 @@ export function Ludo() {
 
   return (
     <div
-      className="select-none relative overflow-hidden"
+      className="select-none relative"
       style={{
         fontFamily: "'Segoe UI', system-ui, sans-serif",
         background: 'radial-gradient(ellipse at 50% 35%, #5a1090 0%, #2a0058 50%, #100020 100%)',
@@ -1064,18 +1064,36 @@ export function Ludo() {
         }}>{msg}</span>
       </div>
 
-      {/* Top row: Sara (2P=hidden) | Alex */}
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-end', padding:'8px 14px 4px' }}>
-        {/* Sara (Green, top-left) — shown in 4P, dimmed slot in 2P */}
-        {inactiveYards
-          ? <div style={{ width:72, height:90, display:'flex', alignItems:'center', justifyContent:'center', opacity:0.22 }}>
-              <div style={{ fontSize:22 }}>🔒</div>
-            </div>
-          : <PlayerPanel pIdx={2} wins={homeCount[2]} isActive={player===2 && winner===null}
-              chatEmoji={chatEmoji?.p===2 ? chatEmoji.emoji : null}/>
-        }
-        <PlayerPanel pIdx={1} wins={homeCount[1]} isActive={player===1 && winner===null}
-          chatEmoji={chatEmoji?.p===1 ? chatEmoji.emoji : null}/>
+      {/* Top row: Green/Raza (top-left) | Blue/Alex (top-right) */}
+      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-end', padding:'8px 10px 5px', gap: 4 }}>
+        {/* Top-left corner = Green yard (player 3, Raza) */}
+        <div style={{
+          background: inactiveYards ? 'rgba(0,0,0,0.18)' : `${C.green.inner}14`,
+          border: `1.5px solid ${inactiveYards ? 'rgba(255,255,255,0.08)' : C.green.inner+'40'}`,
+          borderRadius: 12, padding: '6px 8px', minWidth: 76, flexShrink: 0,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          overflow: 'visible',
+        }}>
+          {inactiveYards
+            ? <div style={{ width:60, height:76, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:4, opacity:0.3 }}>
+                <div style={{ fontSize:22 }}>🔒</div>
+                <div style={{ fontSize:9, color:'white', fontWeight:700 }}>LOCKED</div>
+              </div>
+            : <PlayerPanel pIdx={3} wins={homeCount[3]} isActive={player===3 && winner===null}
+                chatEmoji={chatEmoji?.p===3 ? chatEmoji.emoji : null}/>
+          }
+        </div>
+        {/* Top-right corner = Blue yard (player 1, Alex) */}
+        <div style={{
+          background: `${C.blue.inner}14`,
+          border: `1.5px solid ${C.blue.inner}40`,
+          borderRadius: 12, padding: '6px 8px', minWidth: 76, flexShrink: 0,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          overflow: 'visible',
+        }}>
+          <PlayerPanel pIdx={1} wins={homeCount[1]} isActive={player===1 && winner===null}
+            chatEmoji={chatEmoji?.p===1 ? chatEmoji.emoji : null}/>
+        </div>
       </div>
 
       {/* Board */}
@@ -1189,17 +1207,36 @@ export function Ludo() {
         </div>
       </div>
 
-      {/* Bottom row: You (Red, bottom-left) | Raza (2P=hidden, bottom-right) */}
-      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', padding:'4px 14px 0' }}>
-        <PlayerPanel pIdx={0} wins={homeCount[0]} isActive={player===0 && winner===null}
-          chatEmoji={chatEmoji?.p===0 ? chatEmoji.emoji : null}/>
-        {inactiveYards
-          ? <div style={{ width:72, height:90, display:'flex', alignItems:'center', justifyContent:'center', opacity:0.22 }}>
-              <div style={{ fontSize:22 }}>🔒</div>
-            </div>
-          : <PlayerPanel pIdx={3} wins={homeCount[3]} isActive={player===3 && winner===null}
-              chatEmoji={chatEmoji?.p===3 ? chatEmoji.emoji : null}/>
-        }
+      {/* Bottom row: Red/You (bottom-left) | Yellow/Sara (bottom-right) */}
+      <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', padding:'5px 10px 8px', gap: 4 }}>
+        {/* Bottom-left corner = Red yard (player 0, You) */}
+        <div style={{
+          background: `${C.red.inner}14`,
+          border: `1.5px solid ${C.red.inner}40`,
+          borderRadius: 12, padding: '6px 8px', minWidth: 76, flexShrink: 0,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          overflow: 'visible',
+        }}>
+          <PlayerPanel pIdx={0} wins={homeCount[0]} isActive={player===0 && winner===null}
+            chatEmoji={chatEmoji?.p===0 ? chatEmoji.emoji : null}/>
+        </div>
+        {/* Bottom-right corner = Yellow yard (player 2, Sara) */}
+        <div style={{
+          background: inactiveYards ? 'rgba(0,0,0,0.18)' : `${C.yellow.inner}14`,
+          border: `1.5px solid ${inactiveYards ? 'rgba(255,255,255,0.08)' : C.yellow.inner+'40'}`,
+          borderRadius: 12, padding: '6px 8px', minWidth: 76, flexShrink: 0,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          overflow: 'visible',
+        }}>
+          {inactiveYards
+            ? <div style={{ width:60, height:76, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:4, opacity:0.3 }}>
+                <div style={{ fontSize:22 }}>🔒</div>
+                <div style={{ fontSize:9, color:'white', fontWeight:700 }}>LOCKED</div>
+              </div>
+            : <PlayerPanel pIdx={2} wins={homeCount[2]} isActive={player===2 && winner===null}
+                chatEmoji={chatEmoji?.p===2 ? chatEmoji.emoji : null}/>
+          }
+        </div>
       </div>
 
       {/* Winner overlay */}
