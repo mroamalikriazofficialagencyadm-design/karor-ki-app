@@ -28,7 +28,12 @@ const PATH: [number, number][] = [
   [7,0],[6,0],                             // 50–51
 ];
 
-// Home lanes (steps 52–56) — each ordered from border toward centre [7,7]
+// Home lanes (steps 51–55) — each ordered from border toward centre [7,7]
+// Transition cell (step 50 for every player) is on the shared PATH, adjacent to HOME[0]:
+//   Red   step 50 = PATH[37]=[14,7]  → HOME[0]=[13,7] (one step UP   into col 7)
+//   Blue  step 50 = PATH[11]=[0,7]   → HOME[0]=[1,7]  (one step DOWN into col 7)
+//   Yellow step 50= PATH[24]=[7,14]  → HOME[0]=[7,13] (one step LEFT into row 7)
+//   Green step 50 = PATH[50]=[7,0]   → HOME[0]=[7,1]  (one step RIGHT into row 7)
 // Red   (bottom-left yard):  col 7, rows 13→9  (enters from south, goes UP)
 // Blue  (top-right  yard):   col 7, rows 1→5   (enters from north, goes DOWN)
 // Yellow(bottom-right yard): row 7, cols 13→9  (enters from east,  goes LEFT)
@@ -222,9 +227,9 @@ function makeTokens(): Token[] { return makeTokensFor(4); }
 
 function getPos(player: P4, idx: number, steps: number): [number,number] | null {
   if (steps < 0)   return YARDS[player][idx];
-  if (steps >= 57) return null;
-  if (steps >= 52) return HOMES[player][steps - 52];
-  return PATH[(ENTRIES[player] + steps) % 52];
+  if (steps >= 56) return null;                        // step 56+ = centre (done)
+  if (steps >= 51) return HOMES[player][steps - 51];  // steps 51-55 = home column
+  return PATH[(ENTRIES[player] + steps) % 52];        // steps 0-50 = shared circuit
 }
 
 function absIdx(player: P4, steps: number): number {
@@ -247,22 +252,22 @@ function exclusiveOwner(ai: number): P4 | null {
 }
 
 function canMove(t: Token, dice: number) {
-  if (t.steps >= 57) return false;
+  if (t.steps >= 56) return false;
   if (t.steps === -1) return dice === 6;
-  // Home-column exclusivity is enforced by HOMES arrays; the 52-cell main
-  // path is fully shared — no further zone check needed.
-  return t.steps + dice <= 57;
+  // Home-column exclusivity is enforced by HOMES arrays; shared path is fully open.
+  return t.steps + dice <= 56;
 }
 
 function applyMove(toks: Token[], gi: number, dice: number): Token[] {
   const next = toks.map(t => ({ ...t }));
   const t = next[gi];
   t.steps = t.steps === -1 ? 0 : t.steps + dice;
-  if (t.steps >= 0 && t.steps < 52) {
+  // Capture only applies on the shared path (steps 0–50); home column is exclusive
+  if (t.steps >= 0 && t.steps < 51) {
     const ai = absIdx(t.player, t.steps);
     if (!SAFE.has(ai)) {
       next.forEach((ot, oi) => {
-        if (oi !== gi && ot.player !== t.player && ot.steps >= 0 && ot.steps < 52 && absIdx(ot.player, ot.steps) === ai)
+        if (oi !== gi && ot.player !== t.player && ot.steps >= 0 && ot.steps < 51 && absIdx(ot.player, ot.steps) === ai)
           next[oi] = { ...ot, steps: -1 };
       });
     }
@@ -271,7 +276,7 @@ function applyMove(toks: Token[], gi: number, dice: number): Token[] {
 }
 
 function allDone(toks: Token[], p: P4) {
-  return toks.filter(t => t.player === p).every(t => t.steps >= 57);
+  return toks.filter(t => t.player === p).every(t => t.steps >= 56);
 }
 
 // ── Visual constants ───────────────────────────────────────────────────────────
@@ -967,16 +972,16 @@ export function Ludo() {
         const tok = snap[gi];
         let score = tok.steps === -1 ? 50 : tok.steps;
         const ns = tok.steps === -1 ? 0 : tok.steps + val;
-        if (ns < 52) {
+        if (ns < 51) {
           const ai = (ENTRIES[cur] + ns) % 52;
-          if (snap.some(ot => ot.player !== cur && ot.steps >= 0 && ot.steps < 52 && absIdx(ot.player, ot.steps) === ai && !SAFE.has(ai)))
+          if (snap.some(ot => ot.player !== cur && ot.steps >= 0 && ot.steps < 51 && absIdx(ot.player, ot.steps) === ai && !SAFE.has(ai)))
             score += 200;
         }
         if (score > bestScore) { bestScore = score; best = gi; }
       });
       const ns2 = snap[best].steps === -1 ? 0 : snap[best].steps + val;
-      const captured = ns2 < 52 && snap.some(ot => {
-        if (ot.player === cur || ot.steps < 0 || ot.steps >= 52) return false;
+      const captured = ns2 < 51 && snap.some(ot => {
+        if (ot.player === cur || ot.steps < 0 || ot.steps >= 51) return false;
         const ai = (ENTRIES[cur] + ns2) % 52;
         return absIdx(ot.player, ot.steps) === ai && !SAFE.has(ai);
       });
@@ -1020,7 +1025,7 @@ export function Ludo() {
   }
 
   // Count tokens home per player (for panel dots)
-  const homeCount = ([0,1,2,3] as P4[]).map(p => tokens.filter(t=>t.player===p&&t.steps>=57).length);
+  const homeCount = ([0,1,2,3] as P4[]).map(p => tokens.filter(t=>t.player===p&&t.steps>=56).length);
 
   // Target cells (movable token positions for highlight)
   const targetCells = new Set(
@@ -1238,7 +1243,7 @@ export function Ludo() {
             if (!item) return null;
             const { pos:[r,c], gi, tok } = item;
             const pickable  = movable.includes(gi);
-            const nearFinish = tok.steps >= 48 && tok.steps < 52;
+            const nearFinish = tok.steps >= 47 && tok.steps < 51;
             const left = c * CP + PAD + CP * 0.5 - TOKEN_SZ * 0.5;
             const top  = r * CP + PAD + CP * 0.5 - TOKEN_SZ * 0.5;
             return (
