@@ -18,6 +18,7 @@ import authRouter           from "./auth.js";
 import catalogRouter        from "./catalog.js";
 import moviesRouter         from "./movies.js";
 import logoRouter           from "./logo.js";
+import adminWalletRouter    from "./admin-wallet.js";
 
 const router: IRouter = Router();
 
@@ -40,5 +41,6 @@ router.use(authRouter);
 router.use(catalogRouter);
 router.use(moviesRouter);
 router.use(logoRouter);
+router.use(adminWalletRouter);
 
 export default router;
