@@ -43,32 +43,80 @@ const CATEGORY_GRADIENT: Record<string, string> = {
   "government":    "from-slate-900 via-slate-800/80 to-zinc-950",
 };
 
-// ── Inner logo component — tries CDN URL, falls back to initial ───────────────
+// ── Logo proxy — routes all logos through our server ─────────────────────────
+// Bypasses Imgur / Clearbit hotlink blocking on mobile browsers.
+function proxyLogoUrl(url: string): string {
+  const base = (import.meta.env.BASE_URL as string).replace(/\/$/, "");
+  return `${base}/api/logo/proxy?url=${encodeURIComponent(url)}`;
+}
+
+// ── Inner logo component — 3-source fallback chain ───────────────────────────
+// 1. Curated URL via our proxy (no hotlink blocking)
+// 2. Clearbit guess via proxy
+// 3. Brand-colored initial letter
 interface LogoProps {
   logoUrl: string | undefined;
   channelName: string;
   meta: ReturnType<typeof getCategoryMeta>;
 }
 
-function ChannelLogo({ logoUrl, channelName, meta }: LogoProps) {
-  const [failed, setFailed] = useState(false);
-  const initial = channelName.trim().charAt(0).toUpperCase();
+const LIVE_DOMAIN_HINTS: Record<string, string> = {
+  "makkah":     "saudiradio.sa",
+  "madinah":    "saudiradio.sa",
+  "al jazeera": "aljazeera.net",
+  "bbc":        "bbc.com",
+  "cnn":        "cnn.com",
+  "france 24":  "france24.com",
+  "nasa":       "nasa.gov",
+  "bloomberg":  "bloomberg.com",
+  "nhk":        "nhk.or.jp",
+  "geo":        "geo.tv",
+  "ary":        "arynews.tv",
+  "hum":        "humtv.com",
+  "samaa":      "samaa.tv",
+  "dunya":      "dunyanews.tv",
+  "express":    "express.pk",
+  "aaj":        "aaj.tv",
+  "ted":        "ted.com",
+  "nat geo":    "natgeotv.com",
+  "c-span":     "c-span.org",
+};
 
-  if (logoUrl && !failed) {
+function guessClearbit(name: string): string | null {
+  const lower = name.toLowerCase();
+  for (const [key, domain] of Object.entries(LIVE_DOMAIN_HINTS)) {
+    if (lower.includes(key)) return proxyLogoUrl(`https://logo.clearbit.com/${domain}`);
+  }
+  return null;
+}
+
+function ChannelLogo({ logoUrl, channelName, meta }: LogoProps) {
+  const [source, setSource] = useState<0 | 1 | 2>(() => (logoUrl ? 0 : 2));
+  const initial  = channelName.trim().charAt(0).toUpperCase();
+  const clearbit = guessClearbit(channelName);
+  const proxied  = logoUrl ? proxyLogoUrl(logoUrl) : null;
+
+  function handleError() {
+    setSource((prev) => (prev === 0 && clearbit ? 1 : 2));
+  }
+
+  const src = source === 0 ? proxied : source === 1 ? clearbit : null;
+
+  if (src) {
     return (
       <div className="w-[72px] h-[72px] rounded-2xl overflow-hidden bg-white shadow-[0_8px_32px_rgba(0,0,0,0.5)] ring-1 ring-white/20 flex-shrink-0">
         <img
-          src={logoUrl}
+          src={src}
           alt={channelName}
           className="w-full h-full object-contain p-1.5"
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={handleError}
         />
       </div>
     );
   }
 
-  // Fallback: brand-colored initial letter
+  // Final fallback: brand-colored initial letter
   return (
     <div className={cn(
       "w-[72px] h-[72px] rounded-2xl flex items-center justify-center flex-shrink-0",

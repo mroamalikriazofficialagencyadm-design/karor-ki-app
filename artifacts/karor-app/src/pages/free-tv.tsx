@@ -376,26 +376,91 @@ const CAT_ACCENT: Record<string, string> = {
   general:       "text-zinc-300",
 };
 
-// ── Channel logo with initial-letter fallback ─────────────────────────────────
+// ── Logo proxy helper — routes all logos through our server ──────────────────
+// Bypasses Imgur / Clearbit hotlink blocking on mobile browsers.
+
+function proxyLogoUrl(url: string): string {
+  const base = (import.meta.env.BASE_URL as string).replace(/\/$/, "");
+  return `${base}/api/logo/proxy?url=${encodeURIComponent(url)}`;
+}
+
+// Clearbit domain guesses for common Pakistani / global channels
+const CHANNEL_DOMAIN_HINTS: Record<string, string> = {
+  "geo":          "geo.tv",
+  "ary":          "arynews.tv",
+  "express":      "express.pk",
+  "aaj":          "aaj.tv",
+  "bol":          "bolentertainment.com",
+  "hum":          "humtv.com",
+  "ptv":          "ptv.com.pk",
+  "samaa":        "samaa.tv",
+  "dawn":         "dawn.com",
+  "dunya":        "dunyanews.tv",
+  "capital":      "capitaltvnews.pk",
+  "92 news":      "92newshd.tv",
+  "neo":          "neotv.pk",
+  "urdu1":        "urdu1.tv",
+  "tv one":       "tvone.com.pk",
+  "bbc":          "bbc.com",
+  "cnn":          "cnn.com",
+  "aljazeera":    "aljazeera.net",
+  "france 24":    "france24.com",
+  "rt ":          "rt.com",
+  "nasa":         "nasa.gov",
+  "bloomberg":    "bloomberg.com",
+  "fox":          "foxnews.com",
+  "euronews":     "euronews.com",
+  "dw ":          "dw.com",
+  "nhk":          "nhk.or.jp",
+};
+
+function guessClearbitUrl(name: string): string | null {
+  const lower = name.toLowerCase();
+  for (const [key, domain] of Object.entries(CHANNEL_DOMAIN_HINTS)) {
+    if (lower.includes(key)) {
+      return proxyLogoUrl(`https://logo.clearbit.com/${domain}`);
+    }
+  }
+  return null;
+}
+
+// ── Channel logo with 3-source fallback chain ─────────────────────────────────
+// Source 1: DB logo URL (via proxy — no hotlink blocking)
+// Source 2: Clearbit domain guess (via proxy)
+// Source 3: Styled initial letter (always works)
 
 function FreeTvLogo({ logo, name, accent }: { logo: string | null; name: string; accent: string }) {
-  const [failed, setFailed] = useState(false);
-  const initial = name.trim().charAt(0).toUpperCase();
+  // Track which source we're on: 0=proxy, 1=clearbit, 2=initial
+  const [source, setSource] = useState<0 | 1 | 2>(() => (logo ? 0 : 2));
+  const initial  = name.trim().charAt(0).toUpperCase();
+  const clearbit = guessClearbitUrl(name);
 
-  if (logo && !failed) {
+  const proxied = logo ? proxyLogoUrl(logo) : null;
+
+  function handleError() {
+    setSource((prev) => {
+      if (prev === 0 && clearbit) return 1;
+      return 2;
+    });
+  }
+
+  const src = source === 0 ? proxied : source === 1 ? clearbit : null;
+
+  if (src) {
     return (
       <div className="w-[60px] h-[60px] rounded-xl overflow-hidden bg-white shadow-[0_6px_24px_rgba(0,0,0,0.5)] ring-1 ring-white/20 flex-shrink-0">
         <img
-          src={logo}
+          src={src}
           alt={name}
           className="w-full h-full object-contain p-1"
           loading="lazy"
-          onError={() => setFailed(true)}
+          onError={handleError}
         />
       </div>
     );
   }
 
+  // Final fallback: styled initial letter
   return (
     <div className={cn(
       "w-[60px] h-[60px] rounded-xl flex items-center justify-center flex-shrink-0",

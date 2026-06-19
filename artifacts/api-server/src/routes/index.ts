@@ -17,6 +17,7 @@ import botsRouter           from "./bots.js";
 import authRouter           from "./auth.js";
 import catalogRouter        from "./catalog.js";
 import moviesRouter         from "./movies.js";
+import logoRouter           from "./logo.js";
 
 const router: IRouter = Router();
 
@@ -38,5 +39,6 @@ router.use(botsRouter);
 router.use(authRouter);
 router.use(catalogRouter);
 router.use(moviesRouter);
+router.use(logoRouter);
 
 export default router;
