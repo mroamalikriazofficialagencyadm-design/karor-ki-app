@@ -1,15 +1,46 @@
 /**
- * YouTubePlayer — 100% in-app retention player with permanent HD Quality Engine.
+ * YouTubePlayer — 100% in-app retention player with Speed-Adaptive Quality Engine.
  *
- * Quality Enforcement System (runs entirely in the background):
- *  1. Loads user's saved quality preference from localStorage on mount.
- *  2. On player ready: sets quality + calls setPlaybackQualityRange to anchor ABR.
- *  3. onPlaybackQualityChange: if quality drops below HD floor, re-asserts within 800 ms.
- *  4. Periodic monitor (every 30 s): polls getPlaybackQuality() and re-asserts if degraded.
- *  5. On every PLAYING state: verifies quality and re-asserts if needed.
- *  6. User quality selections are saved to localStorage for the next channel open.
+ * ═══════════════════════════════════════════════════════════════════
+ *  SPEED-ADAPTIVE QUALITY ENGINE (runs 100% in the background)
+ * ═══════════════════════════════════════════════════════════════════
  *
- * z-layer architecture:
+ *  Layer 1 — Startup
+ *    Quality loaded from localStorage on mount — no "detecting" lag for
+ *    returning users. Default is "auto HD" (hd1080 floor).
+ *
+ *  Layer 2 — Player ready
+ *    Reads getAvailableQualityLevels() and picks the highest the stream offers.
+ *    Calls setPlaybackQuality() + setPlaybackQualityRange(target, 'highres')
+ *    to anchor YouTube's own ABR inside our ceiling.
+ *    Hint `vq=hd1080` in playerVars requests HD from the very first segment.
+ *
+ *  Layer 3 — Real-time connection-change listener (instant, synchronous)
+ *    navigator.connection fires 'change' when the user moves from Wi-Fi to
+ *    cellular or vice-versa. We read the new speed synchronously (no fetch)
+ *    and immediately re-apply the correct quality.
+ *
+ *  Layer 4 — Periodic speed probe (every 15 s, async)
+ *    Uses navigator.connection.downlink (instant) if available; falls back to
+ *    a timed 12 KB fetch probe. On every probe:
+ *      • Recomputes target quality from the new speed
+ *      • If different from current target → enforces new quality immediately
+ *      • If same target but current playback quality fell below HD floor → re-asserts
+ *
+ *  Layer 5 — Quality-drop reaction (onPlaybackQualityChange)
+ *    If YouTube's ABR drops quality below the HD floor (hd1080), a re-assertion
+ *    fires after 800 ms.
+ *
+ *  Layer 6 — State-change verification (PLAYING + BUFFERING events)
+ *    Every time the player resumes or enters buffering, quality is verified
+ *    and re-asserted if needed.
+ *
+ *  Layer 7 — Persistence
+ *    All user quality selections are saved to localStorage for the next session.
+ *
+ * ═══════════════════════════════════════════════════════════════════
+ *  z-layer architecture
+ * ═══════════════════════════════════════════════════════════════════
  *  z-0  → YouTube iFrame (YT.Player API, controls=0)
  *  z-10 → Click-guard (transparent div — blocks "Watch on YouTube" end-card clicks)
  *  z-20 → PlayerOverlay (custom controls: Play/Pause, seek, quality, share, etc.)
@@ -24,15 +55,17 @@
  *  fs=0                disable YouTube's own fullscreen button
  *  playsinline=1       inline play on iOS (no system player)
  *  origin=<host>       locked to our domain
- *  vq=hd1080           hint to YouTube to prefer 1080p from the first request
+ *  vq=hd1080           request HD from the first segment
  */
 import {
   useEffect, useRef, useState, useCallback, useId,
 } from "react";
 import { PlayerOverlay, type YTPlayerFull } from "./PlayerOverlay";
 import {
-  detectBandwidth, type StreamQuality, type BandwidthResult,
-  saveQualityPref, loadQualityPref, pickBestQuality, HD_FLOOR_LEVELS, AUTO_HD_FLOOR,
+  detectBandwidth, detectBandwidthFast, detectQualitySync,
+  type StreamQuality, type BandwidthResult,
+  saveQualityPref, loadQualityPref,
+  HD_FLOOR_LEVELS, AUTO_HD_FLOOR, QUALITY_RANK,
 } from "@/lib/bandwidth";
 import { cn } from "@/lib/utils";
 
@@ -73,9 +106,8 @@ declare global {
 
 /**
  * Apply quality to the YT player.
- * Calls both setPlaybackQuality (legacy) and setPlaybackQualityRange (ABR anchor).
- * setPlaybackQualityRange(min, max) keeps YouTube's ABR within the specified window —
- * the player won't drop below `min` even on network fluctuations.
+ * Calls both setPlaybackQuality (point target) and setPlaybackQualityRange
+ * (ABR anchor — keeps YouTube's own ABR within [target, highres] range).
  */
 function enforceQuality(player: YTPlayerFull, target: string): void {
   try { player.setPlaybackQuality(target); } catch { /* ok */ }
@@ -86,6 +118,28 @@ function enforceQuality(player: YTPlayerFull, target: string): void {
       p.setPlaybackQualityRange(target, "highres");
     }
   } catch { /* ok */ }
+}
+
+/**
+ * Given the available quality levels from the stream AND the maximum quality
+ * the network can sustain, return the highest quality we should request.
+ *
+ * Example: available=["hd1080","hd720"], maxQuality="hd2160"
+ *   → "hd1080" (stream only goes up to 1080p)
+ *
+ * Example: available=["hd2160","hd1080","hd720"], maxQuality="hd1080"
+ *   → "hd1080" (network cap: don't request 4K on a 10 Mbps line)
+ */
+function pickBestAmong(available: string[], maxQuality: string): string {
+  const maxIdx = QUALITY_RANK.indexOf(maxQuality);
+  if (maxIdx === -1) return maxQuality; // unknown quality string — use as-is
+  // Walk from best to worst; pick first available quality at or below the cap
+  for (const q of QUALITY_RANK) {
+    const qIdx = QUALITY_RANK.indexOf(q);
+    if (available.includes(q) && qIdx >= maxIdx) return q;
+  }
+  // Nothing found at or below cap — return the cap quality itself
+  return maxQuality;
 }
 
 function ytQualityLabel(q: string): string {
@@ -108,7 +162,8 @@ interface YouTubePlayerProps {
   thumbnailUrl?: string;
 }
 
-const QUALITY_MONITOR_MS = 30_000; // re-check every 30 s while playing
+/** How often to probe network speed while a video is playing. */
+const SPEED_PROBE_MS = 15_000;
 
 export function YouTubePlayer({ videoId, adDone = true, className, onEnded, videoTitle, thumbnailUrl }: YouTubePlayerProps) {
   const uid         = useId().replace(/:/g, "");
@@ -116,7 +171,7 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   const playerRef   = useRef<YTPlayerFull | null>(null);
   const wrapperRef  = useRef<HTMLDivElement>(null);
 
-  // ── Quality state — initialised from localStorage ─────────────────────────
+  // ── Quality state ─────────────────────────────────────────────────────────
   const [quality,            setQuality]            = useState<StreamQuality>(() => loadQualityPref());
   const [bandwidth,          setBandwidth]          = useState<BandwidthResult | null>(null);
   const [isDetecting,        setIsDetecting]        = useState(false);
@@ -125,24 +180,149 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   const [availableQualities, setAvailableQualities] = useState<string[]>([]);
   const [hasStartedPlaying,  setHasStartedPlaying]  = useState(false);
 
-  // Refs used inside event callbacks (avoid stale closure over state)
-  const targetQualityRef  = useRef<string>(AUTO_HD_FLOOR);
-  const monitorIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const reAssertTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Refs used inside closures (avoid stale capture over state)
+  const targetQualityRef      = useRef<string>(AUTO_HD_FLOOR);
+  const qualityModeRef        = useRef<"auto" | "manual">(quality === "auto" ? "auto" : "manual");
+  const availableQualitiesRef = useRef<string[]>([]);
+  const speedProbeRef         = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reAssertTimerRef      = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const connChangeHandlerRef  = useRef<(() => void) | null>(null);
+
+  // ── Helpers: resolve the best quality for current conditions ──────────────
+
+  /**
+   * Given a bandwidth recommendation, compute the actual quality target.
+   * In auto mode: pick the best available from the stream ≤ the BW ceiling.
+   * In manual mode: always use the user's chosen quality.
+   */
+  const resolveAutoTarget = useCallback((recommended: StreamQuality): string => {
+    const floor = recommended === "auto" ? AUTO_HD_FLOOR : recommended;
+    const avail = availableQualitiesRef.current;
+    if (avail.length === 0) return floor;
+    return pickBestAmong(avail, floor);
+  }, []);
+
+  // ── Speed-adaptive monitor: connection listener + periodic probe ──────────
+
+  /**
+   * Schedule the next async speed probe (recursive setTimeout — safer than
+   * setInterval for async work that should not overlap itself).
+   */
+  const scheduleSpeedProbe = useCallback((player: YTPlayerFull) => {
+    if (speedProbeRef.current) clearTimeout(speedProbeRef.current);
+    speedProbeRef.current = setTimeout(async () => {
+      // Guard: if player was destroyed, stop the probe chain
+      if (playerRef.current !== player) return;
+      try {
+        if (qualityModeRef.current === "auto") {
+          const result = await detectBandwidthFast();
+          const newTarget = resolveAutoTarget(result.recommendedQuality);
+
+          // Update the live speed display in the overlay
+          setBandwidth(result);
+
+          if (newTarget !== targetQualityRef.current) {
+            // Speed changed → upgrade or downgrade quality immediately
+            targetQualityRef.current = newTarget;
+            enforceQuality(player, newTarget);
+          } else {
+            // Same target — just verify current playback hasn't drifted below it
+            try {
+              const current = player.getPlaybackQuality();
+              if (!HD_FLOOR_LEVELS.has(current)) {
+                enforceQuality(player, newTarget);
+              }
+            } catch { /* ok */ }
+          }
+        } else {
+          // Manual mode: only re-assert if quality drifted below the locked target
+          try {
+            const current = player.getPlaybackQuality();
+            if (!HD_FLOOR_LEVELS.has(current) && targetQualityRef.current) {
+              enforceQuality(player, targetQualityRef.current);
+            }
+          } catch { /* ok */ }
+        }
+      } catch { /* ok */ }
+
+      // Schedule the next probe only if this player is still active
+      if (playerRef.current === player) {
+        scheduleSpeedProbe(player);
+      }
+    }, SPEED_PROBE_MS);
+  }, [resolveAutoTarget]);
+
+  /**
+   * Start both the real-time connection-change listener AND the periodic probe.
+   * Call after the YT player is ready.
+   */
+  const startSpeedAdaptive = useCallback((player: YTPlayerFull) => {
+    // ── Connection-change listener (fires instantly, synchronous) ──
+    const conn =
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (navigator as any).connection ??
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (navigator as any).mozConnection ??
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (navigator as any).webkitConnection;
+
+    if (conn && !connChangeHandlerRef.current) {
+      const handleConnChange = () => {
+        if (qualityModeRef.current !== "auto") return;
+        const q = detectQualitySync();
+        if (!q) return;
+        const newTarget = resolveAutoTarget(q);
+        if (newTarget !== targetQualityRef.current) {
+          targetQualityRef.current = newTarget;
+          enforceQuality(player, newTarget);
+          // Patch the live label without waiting for the next full probe
+          setBandwidth((prev) =>
+            prev
+              ? { ...prev, autoLabel: ytQualityLabel(newTarget), recommendedQuality: q }
+              : prev
+          );
+        }
+      };
+      conn.addEventListener("change", handleConnChange);
+      connChangeHandlerRef.current = handleConnChange;
+    }
+
+    // ── Periodic speed probe ──
+    scheduleSpeedProbe(player);
+  }, [resolveAutoTarget, scheduleSpeedProbe]);
+
+  /** Tear down all monitoring for the current player instance. */
+  const stopSpeedAdaptive = useCallback(() => {
+    // Connection listener
+    const conn =
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (navigator as any).connection ??
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (navigator as any).mozConnection ??
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (navigator as any).webkitConnection;
+    if (conn && connChangeHandlerRef.current) {
+      conn.removeEventListener("change", connChangeHandlerRef.current);
+      connChangeHandlerRef.current = null;
+    }
+    // Periodic probe
+    if (speedProbeRef.current) { clearTimeout(speedProbeRef.current); speedProbeRef.current = null; }
+    // Re-assert timer
+    if (reAssertTimerRef.current) { clearTimeout(reAssertTimerRef.current); reAssertTimerRef.current = null; }
+  }, []);
 
   // ── Load YouTube IFrame API ───────────────────────────────────────────────
   useEffect(() => { loadYouTubeApi(() => setApiReady(true)); }, []);
 
-  // ── Detect bandwidth ──────────────────────────────────────────────────────
+  // ── Initial bandwidth detection ───────────────────────────────────────────
   useEffect(() => {
     if (!adDone) return;
     setIsDetecting(true);
     detectBandwidth().then((r) => {
       setBandwidth(r);
-      // In "auto" mode: use the bandwidth recommendation (always hd1080+).
-      // In manual mode: keep the user's explicit choice.
-      if (quality === "auto") {
-        const autoTarget = r.recommendedQuality === "auto" ? AUTO_HD_FLOOR : r.recommendedQuality;
+      if (qualityModeRef.current === "auto") {
+        const autoTarget = resolveAutoTarget(r.recommendedQuality);
         targetQualityRef.current = autoTarget;
       }
       setIsDetecting(false);
@@ -153,37 +333,13 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   // Reset "has started" whenever the video changes
   useEffect(() => { setHasStartedPlaying(false); }, [videoId]);
 
-  // ── Quality monitor: poll + re-assert every QUALITY_MONITOR_MS ───────────
-  function startMonitor(player: YTPlayerFull) {
-    stopMonitor();
-    monitorIntervalRef.current = setInterval(() => {
-      try {
-        const current = player.getPlaybackQuality();
-        if (!HD_FLOOR_LEVELS.has(current)) {
-          enforceQuality(player, targetQualityRef.current);
-        }
-      } catch { /* ok */ }
-    }, QUALITY_MONITOR_MS);
-  }
-
-  function stopMonitor() {
-    if (monitorIntervalRef.current) {
-      clearInterval(monitorIntervalRef.current);
-      monitorIntervalRef.current = null;
-    }
-    if (reAssertTimerRef.current) {
-      clearTimeout(reAssertTimerRef.current);
-      reAssertTimerRef.current = null;
-    }
-  }
-
   // ── Create / destroy YT.Player ────────────────────────────────────────────
   useEffect(() => {
     if (!apiReady || !adDone) return;
 
     setPlayerReady(false);
     setHasStartedPlaying(false);
-    stopMonitor();
+    stopSpeedAdaptive();
     let player: YTPlayerFull | null = null;
 
     const init = () => {
@@ -200,7 +356,7 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
           fs:             0,
           playsinline:    1,
           origin:         window.location.origin,
-          // Request highest quality from the very first segment request
+          // Request HD from the very first segment served by YouTube
           vq:             "hd1080",
         },
         events: {
@@ -208,31 +364,34 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
             playerRef.current = e.target;
             setPlayerReady(true);
 
-            // Get available quality levels — pick the highest
+            // Discover what quality levels the stream offers
             try {
               const avail = e.target.getAvailableQualityLevels() ?? [];
               if (avail.length) {
+                availableQualitiesRef.current = avail;
                 setAvailableQualities(avail);
-                // In auto mode, pick the best the stream offers (≥ hd1080)
-                if (quality === "auto") {
-                  targetQualityRef.current = pickBestQuality(avail);
+                // In auto mode: pick the best the stream AND network can support
+                if (qualityModeRef.current === "auto") {
+                  targetQualityRef.current = resolveAutoTarget(
+                    (bandwidth?.recommendedQuality as StreamQuality | undefined) ?? AUTO_HD_FLOOR
+                  );
                 }
               }
             } catch { /* ok */ }
 
-            // Apply quality immediately on ready
+            // Apply quality immediately
             enforceQuality(e.target, targetQualityRef.current);
 
-            // Start the 30-second background monitor
-            startMonitor(e.target);
+            // Start real-time monitoring
+            startSpeedAdaptive(e.target);
           },
 
           onStateChange: (e: { data: number }) => {
-            const YT_PLAYING = 1;
-            const YT_BUFFERING = 3;
-            if (e.data === YT_PLAYING) {
+            const PLAYING  = 1;
+            const BUFFERING = 3;
+            if (e.data === PLAYING) {
               setHasStartedPlaying(true);
-              // Re-verify quality every time playback resumes
+              // Verify quality on every resume
               const p = playerRef.current;
               if (p) {
                 try {
@@ -243,20 +402,19 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
                 } catch { /* ok */ }
               }
             }
-            if (e.data === YT_BUFFERING) {
-              // Buffering restart is a good moment to assert quality
+            if (e.data === BUFFERING) {
+              // Buffering is the ideal moment to assert quality (new segment incoming)
               const p = playerRef.current;
               if (p) enforceQuality(p, targetQualityRef.current);
             }
           },
 
           onPlaybackQualityChange: (e: { data: string }) => {
-            // Update the "Auto HD · 1080p" label in the overlay
+            // Keep the live quality label in the overlay up-to-date
             setBandwidth((prev) =>
               prev ? { ...prev, autoLabel: ytQualityLabel(e.data) } : prev
             );
-
-            // If quality dropped below the HD floor, schedule a re-assertion
+            // React to drops: re-assert after a short delay (gives YouTube ABR a moment)
             if (!HD_FLOOR_LEVELS.has(e.data)) {
               if (reAssertTimerRef.current) clearTimeout(reAssertTimerRef.current);
               reAssertTimerRef.current = setTimeout(() => {
@@ -275,7 +433,7 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
     const t = setTimeout(init, 80);
     return () => {
       clearTimeout(t);
-      stopMonitor();
+      stopSpeedAdaptive();
       setPlayerReady(false);
       try { player?.destroy(); } catch { /* ok */ }
       playerRef.current = null;
@@ -286,25 +444,34 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   // ── User picks a quality manually ─────────────────────────────────────────
   const handleQualityChange = useCallback((q: StreamQuality) => {
     setQuality(q);
-    saveQualityPref(q); // persist for next channel open
+    saveQualityPref(q);
 
-    // Resolve the actual YT quality string to enforce
-    const resolved = q === "auto" ? (targetQualityRef.current || AUTO_HD_FLOOR) : q;
-    targetQualityRef.current = resolved;
-
-    const p = playerRef.current;
-    if (!p) return;
-    enforceQuality(p, resolved);
-    // Restart monitor with the new target
-    startMonitor(p);
+    if (q === "auto") {
+      qualityModeRef.current = "auto";
+      // Re-enter auto: pick best quality for current conditions immediately
+      const syncQ = detectQualitySync();
+      const recommended = (syncQ ?? bandwidth?.recommendedQuality ?? AUTO_HD_FLOOR) as StreamQuality;
+      const resolved = resolveAutoTarget(recommended);
+      targetQualityRef.current = resolved;
+      const p = playerRef.current;
+      if (p) {
+        enforceQuality(p, resolved);
+        startSpeedAdaptive(p); // restart monitoring with updated target
+      }
+    } else {
+      qualityModeRef.current = "manual";
+      targetQualityRef.current = q;
+      const p = playerRef.current;
+      if (p) enforceQuality(p, q);
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [bandwidth, resolveAutoTarget, startSpeedAdaptive]);
 
-  // ── Responsive device class ───────────────────────────────────────────────
+  // ── Derived display values ────────────────────────────────────────────────
   const screenW = typeof window !== "undefined" ? window.screen.width : 1280;
   const isTV = screenW >= 1920;
 
-  // Build the "Auto HD · 1080p" label shown in the overlay quality button
+  // Live quality label shown in the overlay quality button, e.g. "Auto · 1080p"
   const autoLabel = bandwidth?.autoLabel ?? "1080p";
   const bwLabel = bandwidth?.mbps != null
     ? `${bandwidth.mbps.toFixed(1)} Mbps · ${isTV ? "TV" : screenW >= 1280 ? "Desktop" : "Mobile"}`

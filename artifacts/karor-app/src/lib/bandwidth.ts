@@ -77,18 +77,28 @@ function qualityFromEffectiveType(et: EffectiveType, screenW: number): StreamQua
 }
 
 /**
- * HD-aggressive ladder — every decent connection gets Full HD or better.
- * We'd rather the stream buffers briefly at 1080p than play crisp at 480p.
+ * Maximum-clarity ladder — delivers the highest quality the network can sustain.
+ * Screen size is intentionally NOT used as a cap: a 1080p screen benefits from
+ * supersampled 4K, and the user explicitly wants maximum possible clarity.
+ *
+ * Speed thresholds:
+ *  < 0.5 Mbps  → 360p  (very constrained)
+ *  < 1.5 Mbps  → 480p  (barely playable)
+ *  < 2.5 Mbps  → 720p  (mobile minimum)
+ *  < 8 Mbps    → 1080p (stable HD)
+ *  < 25 Mbps   → 1080p (solid connection)
+ *  < 50 Mbps   → 2K    (fast — deliver 1440p if stream offers it)
+ *  < 80 Mbps   → 4K    (very fast)
+ *  >= 80 Mbps  → 8K    (ultra-fast — e.g. fiber or 5G)
  */
-function qualityFromDownlinkMbps(mbps: number, screenW: number): StreamQuality {
-  if (mbps < 0.5)  return "medium";  // genuine low bandwidth
-  if (mbps < 1.5)  return "large";   // 480p minimum while under 1.5 Mbps
-  if (mbps < 2.5)  return "hd720";   // 720p for reasonable mobile
-  // >= 2.5 Mbps → Full HD (was previously 15 Mbps — far too conservative)
-  if (mbps < 15)   return "hd1080";
-  if (mbps < 40)   return screenW >= 3840 ? "hd2160" : "hd1080";
-  if (mbps < 80)   return screenW >= 3840 ? "hd2160" : "hd1440";
-  return screenW >= 7680 ? "highres" : "hd2160";
+function qualityFromDownlinkMbps(mbps: number, _screenW: number): StreamQuality {
+  if (mbps < 0.5)  return "medium";
+  if (mbps < 1.5)  return "large";
+  if (mbps < 2.5)  return "hd720";
+  if (mbps < 25)   return "hd1080";
+  if (mbps < 50)   return "hd1440";
+  if (mbps < 80)   return "hd2160";
+  return "highres";
 }
 
 /** Measures download speed via a small timed fetch (fallback). */
@@ -104,6 +114,50 @@ async function measureDownlinkMbps(): Promise<number> {
   } catch {
     return 5; // assume reasonable speed on error → defaults to hd1080
   }
+}
+
+/**
+ * Synchronous quality read directly from navigator.connection.
+ * Returns null if the API is unavailable (iOS Safari, Firefox).
+ * Used by the real-time connection-change listener — no async fetch needed.
+ */
+export function detectQualitySync(): StreamQuality | null {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const conn = (navigator as any).connection ?? (navigator as any).mozConnection ?? (navigator as any).webkitConnection;
+  if (!conn) return null;
+  const screenW = window.screen.width * (window.devicePixelRatio || 1);
+  const downlink = conn.downlink as number | undefined;
+  if (downlink && downlink > 0) return qualityFromDownlinkMbps(downlink, screenW);
+  const et = conn.effectiveType as EffectiveType | undefined;
+  if (et) return qualityFromEffectiveType(et, screenW);
+  return null;
+}
+
+/**
+ * Fast async quality probe — tries navigator.connection first (instant),
+ * falls back to a timed fetch only if the API is absent.
+ * Designed for periodic re-checks while a video is playing.
+ */
+export async function detectBandwidthFast(): Promise<BandwidthResult> {
+  const screenW = window.screen.width * (window.devicePixelRatio || 1);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const conn = (navigator as any).connection ?? (navigator as any).mozConnection ?? (navigator as any).webkitConnection;
+  if (conn) {
+    const et = conn.effectiveType as EffectiveType | undefined;
+    const downlink = conn.downlink as number | undefined;
+    if (downlink && downlink > 0) {
+      const q = qualityFromDownlinkMbps(downlink, screenW);
+      return { mbps: downlink, effectiveType: et ?? null, recommendedQuality: q, autoLabel: QUALITY_OPTIONS.find((o) => o.value === q)?.label ?? "1080p" };
+    }
+    if (et) {
+      const q = qualityFromEffectiveType(et, screenW);
+      return { mbps: null, effectiveType: et, recommendedQuality: q, autoLabel: QUALITY_OPTIONS.find((o) => o.value === q)?.label ?? "1080p" };
+    }
+  }
+  // Fallback: timed fetch
+  const mbps = await measureDownlinkMbps();
+  const q = qualityFromDownlinkMbps(mbps, screenW);
+  return { mbps, effectiveType: null, recommendedQuality: q, autoLabel: QUALITY_OPTIONS.find((o) => o.value === q)?.label ?? "1080p" };
 }
 
 export interface BandwidthResult {
