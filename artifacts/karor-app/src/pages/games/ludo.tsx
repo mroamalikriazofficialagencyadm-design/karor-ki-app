@@ -108,6 +108,7 @@ const CP_ARR = [C.red, C.blue, C.yellow, C.green] as const;
 type CellKind =
   | 'path' | 'safe'
   | 'path_red' | 'path_blue' | 'path_yellow' | 'path_green'
+  | 'entry_red' | 'entry_blue' | 'entry_yellow' | 'entry_green'
   | 'home_red'  | 'home_blue' | 'home_yellow' | 'home_green'
   | 'yard_red'  | 'yard_blue' | 'yard_green'  | 'yard_yellow'
   | 'center';
@@ -120,11 +121,16 @@ function buildCellMap() {
   for (let r = 9; r <= 14; r++) for (let c = 9; c <= 14; c++) m.set(`${r},${c}`, 'yard_yellow');
 
   PATH.forEach(([r,c], i) => {
-    // Exclusive approach lanes match ENTRIES: Red=39-43, Blue=13-17, Yellow=26-30, Green=0-4
-    if      (i >= 0  && i <= 4)  m.set(`${r},${c}`, 'path_green');
-    else if (i >= 13 && i <= 17) m.set(`${r},${c}`, 'path_blue');
-    else if (i >= 26 && i <= 30) m.set(`${r},${c}`, 'path_yellow');
-    else if (i >= 39 && i <= 43) m.set(`${r},${c}`, 'path_red');
+    // Entry squares (first cell of each exclusive lane = where tokens leave the yard)
+    if      (i === 39) m.set(`${r},${c}`, 'entry_red');
+    else if (i === 13) m.set(`${r},${c}`, 'entry_blue');
+    else if (i === 26) m.set(`${r},${c}`, 'entry_yellow');
+    else if (i === 0)  m.set(`${r},${c}`, 'entry_green');
+    // Exclusive approach lanes (steps 1-4 of each lane, after the entry cell)
+    else if (i >= 1  && i <= 4)  m.set(`${r},${c}`, 'path_green');
+    else if (i >= 14 && i <= 17) m.set(`${r},${c}`, 'path_blue');
+    else if (i >= 27 && i <= 30) m.set(`${r},${c}`, 'path_yellow');
+    else if (i >= 40 && i <= 43) m.set(`${r},${c}`, 'path_red');
     else if (SAFE.has(i))        m.set(`${r},${c}`, 'safe');
     else                          m.set(`${r},${c}`, 'path');
   });
@@ -144,20 +150,28 @@ function cellBg(kind: CellKind, r: number, c: number): CSSProperties {
     case 'yard_blue':   return { background: (r===0||r===5||c===9||c===14)  ? C.blue.yard   : C.blue.inner,   border: 'none' };
     case 'yard_green':  return { background: (r===0||r===5||c===0||c===5)   ? C.green.yard  : C.green.inner,  border: 'none' };
     case 'yard_yellow': return { background: (r===9||r===14||c===9||c===14) ? C.yellow.yard : C.yellow.inner, border: 'none' };
-    case 'path':        return { background: '#ffffff', border: '0.5px solid #e0e0e0' };
-    case 'safe':        return { background: '#ffffff', border: '0.5px solid #e0e0e0' };
-    case 'path_red':    return { background: C.red.path,    border: `0.5px solid ${C.red.inner}40` };
-    case 'path_blue':   return { background: C.blue.path,   border: `0.5px solid ${C.blue.inner}40` };
-    case 'path_yellow': return { background: C.yellow.path, border: `0.5px solid ${C.yellow.inner}60` };
-    case 'path_green':  return { background: C.green.path,  border: `0.5px solid ${C.green.inner}40` };
+    // Premium path tiles — subtle warm gradient with depth
+    case 'path':        return { background: 'linear-gradient(145deg,#ffffff 0%,#f7f4ee 55%,#ede8df 100%)', border: '0.5px solid #d6cfc4', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.9),inset 0 -1px 0 rgba(0,0,0,0.06)' };
+    // Safe tiles — warm ivory with golden accent
+    case 'safe':        return { background: 'linear-gradient(145deg,#fffdf5 0%,#fff8e1 100%)', border: '1px solid rgba(255,215,0,0.55)', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.9),inset 0 0 6px rgba(255,215,0,0.12)' };
+    // Exclusive approach lanes
+    case 'path_red':    return { background: `linear-gradient(145deg,${C.red.path},${C.red.path}cc)`,       border: `0.5px solid ${C.red.inner}50`,    boxShadow: `inset 0 1px 0 rgba(255,255,255,0.5)` };
+    case 'path_blue':   return { background: `linear-gradient(145deg,${C.blue.path},${C.blue.path}cc)`,     border: `0.5px solid ${C.blue.inner}50`,   boxShadow: `inset 0 1px 0 rgba(255,255,255,0.5)` };
+    case 'path_yellow': return { background: `linear-gradient(145deg,${C.yellow.path},${C.yellow.path}cc)`, border: `0.5px solid ${C.yellow.inner}70`, boxShadow: `inset 0 1px 0 rgba(255,255,255,0.5)` };
+    case 'path_green':  return { background: `linear-gradient(145deg,${C.green.path},${C.green.path}cc)`,   border: `0.5px solid ${C.green.inner}50`,  boxShadow: `inset 0 1px 0 rgba(255,255,255,0.5)` };
+    // ── Premium Entry Squares — gateway tiles where tokens first leave the yard ──
+    case 'entry_red':    return { background: `radial-gradient(circle at 40% 36%,#ff9e9e 0%,${C.red.inner} 55%,${C.red.yard} 100%)`, border: '1.5px solid #ffd700', boxShadow: 'inset 0 1px 3px rgba(255,255,255,0.6),0 0 6px rgba(255,215,0,0.35)' };
+    case 'entry_blue':   return { background: `radial-gradient(circle at 40% 36%,#82caff 0%,${C.blue.inner} 55%,${C.blue.yard} 100%)`, border: '1.5px solid #ffd700', boxShadow: 'inset 0 1px 3px rgba(255,255,255,0.6),0 0 6px rgba(255,215,0,0.35)' };
+    case 'entry_yellow': return { background: `radial-gradient(circle at 40% 36%,#ffe080 0%,${C.yellow.inner} 55%,${C.yellow.yard} 100%)`, border: '1.5px solid #ffd700', boxShadow: 'inset 0 1px 3px rgba(255,255,255,0.6),0 0 6px rgba(255,215,0,0.35)' };
+    case 'entry_green':  return { background: `radial-gradient(circle at 40% 36%,#80e880 0%,${C.green.inner} 55%,${C.green.yard} 100%)`, border: '1.5px solid #ffd700', boxShadow: 'inset 0 1px 3px rgba(255,255,255,0.6),0 0 6px rgba(255,215,0,0.35)' };
     // Red home = col 7 rows 13→9 (going UP): gradient bottom→top
-    case 'home_red':    return { background: `linear-gradient(0deg,${C.red.path},${C.red.inner})`,         border: '0.5px solid #ef9a9a' };
+    case 'home_red':    return { background: `linear-gradient(0deg,${C.red.path},${C.red.inner})`,         border: '0.5px solid #ef9a9a', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.4)' };
     // Blue home = col 7 rows 1→5 (going DOWN): gradient top→bottom
-    case 'home_blue':   return { background: `linear-gradient(180deg,${C.blue.path},${C.blue.inner})`,     border: '0.5px solid #90caf9' };
+    case 'home_blue':   return { background: `linear-gradient(180deg,${C.blue.path},${C.blue.inner})`,     border: '0.5px solid #90caf9', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.4)' };
     // Yellow home = row 7 cols 13→9 (going LEFT): gradient right→left
-    case 'home_yellow': return { background: `linear-gradient(270deg,${C.yellow.path},${C.yellow.inner})`, border: '0.5px solid #ffcc80' };
+    case 'home_yellow': return { background: `linear-gradient(270deg,${C.yellow.path},${C.yellow.inner})`, border: '0.5px solid #ffcc80', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.4)' };
     // Green home = row 7 cols 1→5 (going RIGHT): gradient left→right
-    case 'home_green':  return { background: `linear-gradient(90deg,${C.green.path},${C.green.inner})`,    border: '0.5px solid #a5d6a7' };
+    case 'home_green':  return { background: `linear-gradient(90deg,${C.green.path},${C.green.inner})`,    border: '0.5px solid #a5d6a7', boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.4)' };
     case 'center':      return centerCellBg(r, c);
     default:            return {};
   }
@@ -307,7 +321,7 @@ function YardBox({ startRow, startCol, color }: { startRow: number; startCol: nu
   );
 }
 
-// ── Crown token piece (4-color) ────────────────────────────────────────────────
+// ── Premium 3D-metallic token ──────────────────────────────────────────────────
 
 function TokenPiece({ player, sz, pickable, nearFinish }: {
   player: P4; sz: number; pickable: boolean; nearFinish: boolean;
@@ -319,32 +333,62 @@ function TokenPiece({ player, sz, pickable, nearFinish }: {
       width: sz, height: sz,
       borderRadius: '50%',
       cursor: pickable ? 'pointer' : 'default',
-      background: `radial-gradient(circle at 33% 26%, ${col.token1}, ${col.token2} 52%, ${col.token3})`,
-      border: '2.5px solid white',
+      // Multi-stop radial for realistic sphere depth
+      background: [
+        `radial-gradient(circle at 32% 28%,`,
+        `  ${col.token1} 0%,`,
+        `  ${col.token2} 42%,`,
+        `  ${col.token3} 72%,`,
+        `  rgba(0,0,0,0.35) 100%)`,
+      ].join(''),
+      // Outer chrome ring
+      border: '2px solid rgba(255,255,255,0.92)',
       boxShadow: pickable
-        ? `0 0 0 3.5px ${col.ring}, 0 0 14px ${col.ring}bb, 0 4px 18px rgba(0,0,0,0.55)`
-        : `0 0 0 1.5px ${col.ring}70, 0 3px 10px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.45)`,
-      transform: pickable ? 'scale(1.25)' : 'scale(1)',
-      transition: 'transform 0.12s, box-shadow 0.12s',
+        ? `0 0 0 3px ${col.ring}, 0 0 0 5px ${col.ring}44, 0 0 20px ${col.ring}cc, 0 5px 16px rgba(0,0,0,0.65), inset 0 2px 0 rgba(255,255,255,0.5)`
+        : `0 0 0 1.5px ${col.ring}60, 0 3px 10px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,255,255,0.45)`,
+      transform: pickable ? 'scale(1.3)' : 'scale(1)',
+      transition: 'transform 0.14s, box-shadow 0.14s',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
     }}>
+      {/* Crown emblem */}
       <span style={{
-        fontSize: sz * 0.48, lineHeight: 1, color: 'rgba(255,255,255,0.96)',
-        textShadow: `0 1px 3px rgba(0,0,0,0.7), 0 0 6px ${col.ring}`,
+        fontSize: sz * 0.48, lineHeight: 1, color: 'rgba(255,255,255,0.97)',
+        textShadow: `0 1px 4px rgba(0,0,0,0.75), 0 0 8px ${col.ring}cc`,
         userSelect: 'none', pointerEvents: 'none', zIndex: 2,
+        filter: 'drop-shadow(0 1px 1px rgba(0,0,0,0.5))',
       }}>♔</span>
+      {/* Primary gloss — top-left bright ellipse */}
       <div style={{
-        position: 'absolute', top: sz * 0.08, left: sz * 0.14,
-        width: sz * 0.38, height: sz * 0.2,
-        background: 'rgba(255,255,255,0.5)', borderRadius: '50%', pointerEvents: 'none',
+        position: 'absolute', top: sz * 0.07, left: sz * 0.11,
+        width: sz * 0.44, height: sz * 0.22,
+        background: 'radial-gradient(ellipse,rgba(255,255,255,0.78) 0%,rgba(255,255,255,0) 100%)',
+        borderRadius: '50%', pointerEvents: 'none',
       }}/>
+      {/* Secondary gloss — bottom rim */}
+      <div style={{
+        position: 'absolute', bottom: sz * 0.05, left: '50%', transform: 'translateX(-50%)',
+        width: sz * 0.55, height: sz * 0.11,
+        background: 'radial-gradient(ellipse,rgba(255,255,255,0.28) 0%,rgba(255,255,255,0) 100%)',
+        borderRadius: '50%', pointerEvents: 'none',
+      }}/>
+      {/* Pickable pulse ring */}
+      {pickable && (
+        <div style={{
+          position: 'absolute', inset: -5, borderRadius: '50%',
+          border: `2.5px solid ${col.ring}`,
+          animation: 'pickGlow 0.65s ease-in-out infinite',
+          pointerEvents: 'none',
+        }}/>
+      )}
       {nearFinish && (
         <div style={{
-          position: 'absolute', top: -9, left: '50%', transform: 'translateX(-50%)',
-          fontSize: 8, lineHeight: 1, background: '#ffd700', borderRadius: 4,
-          padding: '1px 3px', color: '#7a4800', fontWeight: 900, whiteSpace: 'nowrap',
-          boxShadow: '0 1px 4px rgba(0,0,0,0.5)',
-        }}>★</div>
+          position: 'absolute', top: -10, left: '50%', transform: 'translateX(-50%)',
+          fontSize: 7.5, lineHeight: 1,
+          background: 'linear-gradient(135deg,#ffd700,#ffb300)',
+          borderRadius: 4, padding: '1px 4px', color: '#7a4800',
+          fontWeight: 900, whiteSpace: 'nowrap',
+          boxShadow: '0 1px 5px rgba(0,0,0,0.5)',
+        }}>★ NEAR</div>
       )}
     </div>
   );
@@ -887,10 +931,8 @@ export function Ludo() {
         const np = nextPlayer(0, playerCount);
         const t = setTimeout(()=>{ setPlayer(np); setPhase(np===0?'roll':'ai'); setMsg(np===0?'Your turn! Roll the dice 🎲':`${PLAYER_META[np].name} is thinking…`); if (np!==0) setAiKey(k=>k+1); }, 1100);
         timers.current.push(t);
-      } else if (idxs.length === 1) {
-        setMsg(`Rolled ${val}!`);
-        executeMove(idxs[0], 0, tokens, val);
       } else {
+        // Always wait for manual tap — never auto-move even with 1 eligible token
         setMovable(idxs); setPhase('pick');
         setMsg(`Rolled ${val} — tap your token!`);
       }
@@ -1020,13 +1062,15 @@ export function Ludo() {
       }}
     >
       <style>{`
-        @keyframes twinkle { from { opacity:0.18; transform:scale(0.7); } to { opacity:1; transform:scale(1.4); } }
-        @keyframes ping    { 75%,100% { transform:scale(1.65); opacity:0; } }
-        @keyframes spin    { to { transform:rotate(360deg); } }
-        @keyframes floatUp { 0% { opacity:0; transform:translateX(-50%) translateY(0); }
+        @keyframes twinkle  { from { opacity:0.18; transform:scale(0.7); } to { opacity:1; transform:scale(1.4); } }
+        @keyframes ping     { 75%,100% { transform:scale(1.65); opacity:0; } }
+        @keyframes spin     { to { transform:rotate(360deg); } }
+        @keyframes floatUp  { 0% { opacity:0; transform:translateX(-50%) translateY(0); }
           12% { opacity:1; } 82% { opacity:1; transform:translateX(-50%) translateY(-30px); }
           100% { opacity:0; transform:translateX(-50%) translateY(-44px); } }
         @keyframes pulseGlow { 0%,100% { box-shadow:0 0 0 3px #ffd60088; } 50% { box-shadow:0 0 0 7px #ffd60022; } }
+        @keyframes pickGlow  { 0%,100% { opacity:0.55; transform:scale(1);    } 50% { opacity:1;    transform:scale(1.22); } }
+        @keyframes entryShimmer { 0%,100% { opacity:0.7; } 50% { opacity:1; } }
       `}</style>
 
       <SparklesBg />
@@ -1129,7 +1173,7 @@ export function Ludo() {
             const kind = CELL_MAP.get(key);
             if (!kind) return null;
             const isTarget = targetCells.has(key);
-            const arrow = (kind.startsWith('path_') || kind.startsWith('home_')) ? pathArrow(r, c) : '';
+            const arrow = (kind.startsWith('path_') || kind.startsWith('home_') || kind.startsWith('entry_')) ? pathArrow(r, c) : '';
 
             return (
               <div key={key} style={{
@@ -1149,14 +1193,28 @@ export function Ludo() {
                 });
                 if (gi !== undefined) doPick(gi);
               }}>
-                {kind === 'safe' && (
+                {/* Safe mid-path tiles — golden star */}
+                {kind === 'safe' && !isTarget && (
                   <span style={{
-                    fontSize: CP*0.6, color: '#e879a0', lineHeight: 1,
+                    fontSize: CP*0.62, color: '#f5c518', lineHeight: 1,
                     userSelect: 'none', zIndex: 1,
-                    filter: 'drop-shadow(0 0 2px rgba(232,121,160,0.5))',
+                    filter: 'drop-shadow(0 1px 2px rgba(180,130,0,0.6))',
+                    textShadow: '0 0 4px rgba(255,215,0,0.5)',
                   }}>★</span>
                 )}
-                {arrow && !isTarget && (
+                {/* Entry squares — golden star + shimmer, no directional arrow */}
+                {kind.startsWith('entry_') && !isTarget && (
+                  <span style={{
+                    fontSize: CP*0.66, lineHeight: 1,
+                    color: '#ffd700',
+                    filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.55))',
+                    textShadow: '0 0 6px rgba(255,215,0,0.9)',
+                    userSelect: 'none', zIndex: 1,
+                    animation: 'entryShimmer 1.8s ease-in-out infinite',
+                  }}>★</span>
+                )}
+                {/* Directional arrows on non-entry exclusive and home lanes */}
+                {arrow && !isTarget && !kind.startsWith('entry_') && (
                   <span style={{
                     fontSize: CP*0.44, lineHeight: 1, fontWeight: 900,
                     userSelect: 'none', zIndex: 1,
@@ -1167,11 +1225,13 @@ export function Ludo() {
                          : 'rgba(0,0,0,0.22)',
                   }}>{arrow}</span>
                 )}
+                {/* Pickable cell target indicator */}
                 {isTarget && (
                   <div style={{
-                    position:'absolute', width:CP*0.55, height:CP*0.55, borderRadius:'50%',
-                    background:'rgba(255,214,0,0.28)', border:'2px dashed #ffd600',
-                    animation:'ping 0.9s ease-in-out infinite', zIndex:2,
+                    position:'absolute', width:CP*0.6, height:CP*0.6, borderRadius:'50%',
+                    background:'rgba(255,214,0,0.22)', border:'2.5px solid #ffd600',
+                    boxShadow:'0 0 8px #ffd60099',
+                    animation:'ping 0.8s ease-in-out infinite', zIndex:2,
                   }}/>
                 )}
               </div>
