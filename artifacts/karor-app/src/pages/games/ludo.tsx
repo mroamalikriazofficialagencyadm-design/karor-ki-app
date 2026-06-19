@@ -164,9 +164,12 @@ function pathArrow(r: number, c: number): string {
 type P4 = 0|1|2|3;
 interface Token { player: P4; idx: number; steps: number }
 
-function makeTokens(): Token[] {
-  return ([0,1,2,3] as P4[]).flatMap(p => [0,1,2,3].map(idx => ({ player: p, idx, steps: -1 })));
+/** 2P → 8 tokens (Red + Blue), 4P → 16 tokens (all four) */
+function makeTokensFor(count: 2|4): Token[] {
+  const players: P4[] = count === 2 ? [0, 1] : [0, 1, 2, 3];
+  return players.flatMap(p => [0,1,2,3].map(idx => ({ player: p, idx, steps: -1 })));
 }
+function makeTokens(): Token[] { return makeTokensFor(4); }
 
 function getPos(player: P4, idx: number, steps: number): [number,number] | null {
   if (steps < 0)   return YARDS[player][idx];
@@ -567,6 +570,117 @@ function BottomBar({
   );
 }
 
+// ── Setup screen ──────────────────────────────────────────────────────────────
+
+function SetupScreen({ onStart }: { onStart: (count: 2|4) => void }) {
+  return (
+    <div style={{
+      fontFamily: "'Segoe UI', system-ui, sans-serif",
+      background: 'radial-gradient(ellipse at 50% 35%, #5a1090 0%, #2a0058 50%, #100020 100%)',
+      borderRadius: 20,
+      boxShadow: '0 12px 48px rgba(0,0,0,0.75)',
+      minWidth: 390,
+      position: 'relative', overflow: 'hidden',
+    }}>
+      <style>{`
+        @keyframes twinkle { from { opacity:0.18; transform:scale(0.7); } to { opacity:1; transform:scale(1.4); } }
+        @keyframes setupPop { 0% { transform:scale(0.82) translateY(12px); opacity:0; } 100% { transform:scale(1) translateY(0); opacity:1; } }
+      `}</style>
+
+      {/* Sparkles */}
+      <div style={{ position:'absolute', inset:0, pointerEvents:'none', overflow:'hidden' }}>
+        {[[6,10],[14,28],[24,16],[34,7],[44,21],[54,9],[64,24],[74,14],[84,7],[91,19],[4,52],[17,67],[27,82],[37,57],[47,72],[57,87],[67,62],[77,77],[87,52],[94,68]].map(([x,y],i) => (
+          <div key={i} style={{ position:'absolute', left:`${x}%`, top:`${y}%`, width:i%3===0?3:2, height:i%3===0?3:2, borderRadius:'50%', background:`rgba(255,255,255,${0.22+(i%4)*0.13})`, animation:`twinkle ${1.4+(i%4)*0.65}s ease-in-out infinite alternate`, animationDelay:`${(i*0.28)%1.8}s` }}/>
+        ))}
+      </div>
+
+      <div style={{
+        padding: '36px 24px 32px',
+        display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 28,
+        animation: 'setupPop 0.38s cubic-bezier(0.34,1.56,0.64,1) forwards',
+        position: 'relative',
+      }}>
+        {/* Logo / title */}
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ fontSize: 58, marginBottom: 6, lineHeight: 1 }}>🎲</div>
+          <div style={{ fontSize: 32, fontWeight: 900, letterSpacing: 1, color: '#fff', textShadow: '0 2px 18px rgba(200,100,255,0.7)' }}>LUDO</div>
+          <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.55)', marginTop: 4, letterSpacing: 0.4 }}>Race all tokens home before the opponents!</div>
+        </div>
+
+        {/* Mode cards */}
+        <div style={{ display:'flex', gap:16, width:'100%' }}>
+          {/* 2 Players */}
+          <button onClick={() => onStart(2)} style={{
+            flex: 1, padding: '18px 10px 16px', border: '2.5px solid rgba(255,255,255,0.18)',
+            borderRadius: 18, cursor: 'pointer',
+            background: 'linear-gradient(145deg, rgba(255,255,255,0.09), rgba(255,255,255,0.04))',
+            backdropFilter: 'blur(8px)',
+            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10,
+            transition: 'all 0.18s',
+            boxShadow: '0 4px 24px rgba(0,0,0,0.4)',
+          }}
+            onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.borderColor='rgba(255,100,100,0.7)'; (e.currentTarget as HTMLButtonElement).style.background='linear-gradient(145deg,rgba(244,67,54,0.18),rgba(255,100,100,0.08))'; }}
+            onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.borderColor='rgba(255,255,255,0.18)'; (e.currentTarget as HTMLButtonElement).style.background='linear-gradient(145deg,rgba(255,255,255,0.09),rgba(255,255,255,0.04))'; }}
+          >
+            <div style={{ fontSize: 28, fontWeight: 900, color: '#fff', letterSpacing: 1 }}>2P</div>
+            {/* Mini board preview: Red vs Blue (opposing corners) */}
+            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap: 4, width: 60 }}>
+              <div style={{ background: C.green.yard, borderRadius: 6, height: 22, opacity: 0.28 }}/>
+              <div style={{ background: C.blue.yard,  borderRadius: 6, height: 22, display:'flex', alignItems:'center', justifyContent:'center', fontSize:13 }}>♔</div>
+              <div style={{ background: C.red.yard,   borderRadius: 6, height: 22, display:'flex', alignItems:'center', justifyContent:'center', fontSize:13 }}>♔</div>
+              <div style={{ background: C.yellow.yard, borderRadius: 6, height: 22, opacity: 0.28 }}/>
+            </div>
+            <div style={{ color: 'rgba(255,255,255,0.7)', fontSize: 11, fontWeight: 700, textAlign:'center', lineHeight: 1.3 }}>
+              You vs Alex<br/>
+              <span style={{ fontSize: 9.5, color:'rgba(255,255,255,0.4)', fontWeight:500 }}>Red · Blue</span>
+            </div>
+          </button>
+
+          {/* 4 Players */}
+          <button onClick={() => onStart(4)} style={{
+            flex: 1, padding: '18px 10px 16px', border: '2.5px solid rgba(255,215,0,0.45)',
+            borderRadius: 18, cursor: 'pointer',
+            background: 'linear-gradient(145deg, rgba(255,215,0,0.10), rgba(255,165,0,0.06))',
+            backdropFilter: 'blur(8px)',
+            display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10,
+            transition: 'all 0.18s',
+            boxShadow: '0 4px 24px rgba(255,200,0,0.18)',
+            position: 'relative',
+          }}
+            onMouseEnter={e => { (e.currentTarget as HTMLButtonElement).style.borderColor='rgba(255,215,0,0.85)'; (e.currentTarget as HTMLButtonElement).style.boxShadow='0 4px 32px rgba(255,200,0,0.35)'; }}
+            onMouseLeave={e => { (e.currentTarget as HTMLButtonElement).style.borderColor='rgba(255,215,0,0.45)'; (e.currentTarget as HTMLButtonElement).style.boxShadow='0 4px 24px rgba(255,200,0,0.18)'; }}
+          >
+            {/* Popular badge */}
+            <div style={{ position:'absolute', top:-10, left:'50%', transform:'translateX(-50%)', background:'linear-gradient(90deg,#ff8c00,#ffcc00)', borderRadius:20, padding:'2px 10px', fontSize:9.5, fontWeight:900, color:'#3a1a00', letterSpacing:0.5, whiteSpace:'nowrap', boxShadow:'0 2px 8px rgba(255,150,0,0.45)' }}>⭐ POPULAR</div>
+            <div style={{ fontSize: 28, fontWeight: 900, color: '#ffd700', letterSpacing: 1 }}>4P</div>
+            {/* Mini board preview: all 4 corners active */}
+            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap: 4, width: 60 }}>
+              <div style={{ background: C.green.yard,  borderRadius: 6, height: 22, display:'flex', alignItems:'center', justifyContent:'center', fontSize:13 }}>♔</div>
+              <div style={{ background: C.blue.yard,   borderRadius: 6, height: 22, display:'flex', alignItems:'center', justifyContent:'center', fontSize:13 }}>♔</div>
+              <div style={{ background: C.red.yard,    borderRadius: 6, height: 22, display:'flex', alignItems:'center', justifyContent:'center', fontSize:13 }}>♔</div>
+              <div style={{ background: C.yellow.yard, borderRadius: 6, height: 22, display:'flex', alignItems:'center', justifyContent:'center', fontSize:13 }}>♔</div>
+            </div>
+            <div style={{ color: 'rgba(255,255,255,0.82)', fontSize: 11, fontWeight: 700, textAlign:'center', lineHeight: 1.3 }}>
+              You + 3 Opponents<br/>
+              <span style={{ fontSize: 9.5, color:'rgba(255,255,255,0.45)', fontWeight:500 }}>Red · Blue · Yellow · Green</span>
+            </div>
+          </button>
+        </div>
+
+        {/* Player roster */}
+        <div style={{ display:'flex', gap:10, justifyContent:'center' }}>
+          {PLAYER_META.map((m,i) => (
+            <div key={i} style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:4, opacity: 1 }}>
+              <div style={{ width:38, height:38, borderRadius:'50%', background:`${CP_ARR[i as P4].inner}33`, border:`2px solid ${CP_ARR[i as P4].inner}66`, display:'flex', alignItems:'center', justifyContent:'center', fontSize:20 }}>{m.emoji}</div>
+              <div style={{ fontSize:10, color:'rgba(255,255,255,0.6)', fontWeight:700 }}>{m.name}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Sparkle background ─────────────────────────────────────────────────────────
 
 function SparklesBg() {
@@ -600,8 +714,12 @@ interface Snapshot {
 }
 
 export function Ludo() {
-  // 16 tokens: indices 0–3=Red, 4–7=Blue, 8–11=Yellow, 12–15=Green
-  const [tokens,      setTokens]      = useState<Token[]>(makeTokens);
+  // ── Setup state ─────────────────────────────────────────────────────────────
+  const [playerCount,  setPlayerCount]  = useState<2|4>(4);
+  const [gameStarted,  setGameStarted]  = useState(false);
+
+  // ── Game tokens — size depends on playerCount ───────────────────────────────
+  const [tokens,      setTokens]      = useState<Token[]>(() => makeTokensFor(4));
   const [animSteps,   setAnimSteps]   = useState<number[]>(() => Array(16).fill(-1));
   const [player,      setPlayer]      = useState<P4>(0);
   const [dice,        setDice]        = useState(0);
@@ -639,7 +757,7 @@ export function Ludo() {
     setUndoSnap(null); setUndoUsed(true); setGems(g=>g-1);
   }
 
-  // ── Turn rotation: 0 → 1 → 2 → 3 → 0 ───────────────────────────────────────
+  // ── Turn rotation (respects 2P / 4P) ────────────────────────────────────────
 
   function transition(cur: P4, toks: Token[], extra: boolean) {
     if (allDone(toks, cur)) {
@@ -653,7 +771,8 @@ export function Ludo() {
       setPhase(cur === 0 ? 'roll' : 'ai');
       if (cur !== 0) setAiKey(k=>k+1);
     } else {
-      const np = ((cur + 1) % 4) as P4;
+      // 2P → cycle 0↔1, 4P → cycle 0→1→2→3→0
+      const np = ((cur + 1) % playerCount) as P4;
       setPlayer(np);
       setPhase(np === 0 ? 'roll' : 'ai');
       setMsg(np === 0 ? 'Your turn! Roll the dice 🎲' : `${PLAYER_META[np].name} is thinking…`);
@@ -709,7 +828,7 @@ export function Ludo() {
       const idxs = tokens.map((t,i)=>({t,i})).filter(({t})=>t.player===0&&canMove(t,val)).map(({i})=>i);
       if (idxs.length === 0) {
         setMsg(`Rolled ${val} — no moves!`);
-        const np: P4 = 1;
+        const np: P4 = 1;  // always player 1 after player 0
         const t = setTimeout(()=>{ setPlayer(np); setPhase('ai'); setMsg(`${PLAYER_META[np].name} is thinking…`); setAiKey(k=>k+1); }, 1100);
         timers.current.push(t);
       } else if (idxs.length === 1) {
@@ -740,7 +859,7 @@ export function Ludo() {
       const aiIdxs = snap.map((t,i)=>({t,i})).filter(({t})=>t.player===cur&&canMove(t,val)).map(({i})=>i);
       if (aiIdxs.length === 0) {
         setMsg(`${PLAYER_META[cur].name} rolled ${val} — no moves`);
-        const np = ((cur + 1) % 4) as P4;
+        const np = ((cur + 1) % playerCount) as P4;
         const t2 = setTimeout(()=>{
           setPlayer(np); setPhase(np===0?'roll':'ai');
           setMsg(np===0?'Your turn! Roll the dice 🎲':`${PLAYER_META[np].name} is thinking…`);
@@ -783,9 +902,24 @@ export function Ludo() {
     chatTmr.current = setTimeout(() => setChatEmoji(null), 2800);
   }
 
+  /** Called when user picks 2P or 4P from the setup screen */
+  function startGame(count: 2|4) {
+    clearTimers();
+    const sz = count === 2 ? 8 : 16;
+    setPlayerCount(count);
+    setTokens(makeTokensFor(count)); setAnimSteps(Array(sz).fill(-1));
+    setPlayer(0); setDice(0); setDispDice(0); setPhase('roll');
+    setMovable([]); setWinner(null); setRolling(false); setIsAnimating(false);
+    setAiKey(0); setMsg('Your turn! Roll the dice 🎲');
+    setUndoSnap(null); setUndoUsed(false); setChatEmoji(null);
+    setGameStarted(true);
+  }
+
+  /** X button → back to setup screen */
   function reset() {
     clearTimers();
-    setTokens(makeTokens()); setAnimSteps(Array(16).fill(-1));
+    setGameStarted(false);
+    setTokens(makeTokensFor(4)); setAnimSteps(Array(16).fill(-1));
     setPlayer(0); setDice(0); setDispDice(0); setPhase('roll');
     setMovable([]); setWinner(null); setRolling(false); setIsAnimating(false);
     setAiKey(0); setMsg('Your turn! Roll the dice 🎲');
@@ -811,6 +945,12 @@ export function Ludo() {
 
   const BOARD_W  = 15 * CP + 2 * PAD;
   const TOKEN_SZ = CP * 0.86;
+
+  // ── Show setup screen until the user picks a mode ───────────────────────────
+  if (!gameStarted) return <SetupScreen onStart={startGame} />;
+
+  // 2P: only Green (top-left) and Yellow (bottom-right) yards are "inactive"
+  const inactiveYards = playerCount === 2;
 
   return (
     <div
@@ -846,10 +986,16 @@ export function Ludo() {
         minHeight: 26,
       }}>{msg}</div>
 
-      {/* Top row: Sara (Yellow, top-left) | Alex (Blue, top-right) */}
+      {/* Top row: Sara (2P=hidden) | Alex */}
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-end', padding:'8px 14px 4px' }}>
-        <PlayerPanel pIdx={2} wins={homeCount[2]} isActive={player===2 && winner===null}
-          chatEmoji={chatEmoji?.p===2 ? chatEmoji.emoji : null}/>
+        {/* Sara (Green, top-left) — shown in 4P, dimmed slot in 2P */}
+        {inactiveYards
+          ? <div style={{ width:72, height:90, display:'flex', alignItems:'center', justifyContent:'center', opacity:0.22 }}>
+              <div style={{ fontSize:22 }}>🔒</div>
+            </div>
+          : <PlayerPanel pIdx={2} wins={homeCount[2]} isActive={player===2 && winner===null}
+              chatEmoji={chatEmoji?.p===2 ? chatEmoji.emoji : null}/>
+        }
         <PlayerPanel pIdx={1} wins={homeCount[1]} isActive={player===1 && winner===null}
           chatEmoji={chatEmoji?.p===1 ? chatEmoji.emoji : null}/>
       </div>
@@ -870,6 +1016,16 @@ export function Ludo() {
           <YardBox startRow={0}  startCol={9}  color="blue"   />
           <YardBox startRow={9}  startCol={0}  color="red"    />
           <YardBox startRow={9}  startCol={9}  color="yellow" />
+
+          {/* 2P mode: dim the two inactive yards (Green top-left, Yellow bottom-right) */}
+          {inactiveYards && (<>
+            <div style={{ position:'absolute', left:PAD, top:PAD, width:6*CP, height:6*CP, borderRadius:12, background:'rgba(0,0,0,0.55)', zIndex:20, pointerEvents:'none', display:'flex', alignItems:'center', justifyContent:'center' }}>
+              <span style={{ fontSize:22, opacity:0.6 }}>🔒</span>
+            </div>
+            <div style={{ position:'absolute', left:9*CP+PAD, top:9*CP+PAD, width:6*CP, height:6*CP, borderRadius:12, background:'rgba(0,0,0,0.55)', zIndex:20, pointerEvents:'none', display:'flex', alignItems:'center', justifyContent:'center' }}>
+              <span style={{ fontSize:22, opacity:0.6 }}>🔒</span>
+            </div>
+          </>)}
 
           {/* Static cell grid */}
           {Array.from({length:15}, (_,r) => Array.from({length:15}, (_,c) => {
@@ -955,12 +1111,17 @@ export function Ludo() {
         </div>
       </div>
 
-      {/* Bottom row: You (Red, bottom-left) | Raza (Green, bottom-right) */}
+      {/* Bottom row: You (Red, bottom-left) | Raza (2P=hidden, bottom-right) */}
       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', padding:'4px 14px 0' }}>
         <PlayerPanel pIdx={0} wins={homeCount[0]} isActive={player===0 && winner===null}
           chatEmoji={chatEmoji?.p===0 ? chatEmoji.emoji : null}/>
-        <PlayerPanel pIdx={3} wins={homeCount[3]} isActive={player===3 && winner===null}
-          chatEmoji={chatEmoji?.p===3 ? chatEmoji.emoji : null}/>
+        {inactiveYards
+          ? <div style={{ width:72, height:90, display:'flex', alignItems:'center', justifyContent:'center', opacity:0.22 }}>
+              <div style={{ fontSize:22 }}>🔒</div>
+            </div>
+          : <PlayerPanel pIdx={3} wins={homeCount[3]} isActive={player===3 && winner===null}
+              chatEmoji={chatEmoji?.p===3 ? chatEmoji.emoji : null}/>
+        }
       </div>
 
       {/* Winner overlay */}
