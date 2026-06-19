@@ -21,7 +21,8 @@ const Connect4Game = lazy(() => import("./games/connect4").then(m => ({ default:
 type GameId =
   | "ludo" | "candy" | "g2048" | "snake" | "flappy" | "connect4"
   | "tictactoe" | "memory" | "numguess" | "scramble" | "math" | "simon"
-  | "rps" | "hangman" | "higher" | "reaction" | "mole" | "trivia" | "mine" | "speedtap";
+  | "rps" | "hangman" | "higher" | "reaction" | "mole" | "trivia" | "mine" | "speedtap"
+  | "racing" | "breakout" | "pong";
 
 interface GameDef {
   id: GameId; title: string; desc: string; icon: string;
@@ -29,6 +30,10 @@ interface GameDef {
 }
 
 const GAME_LIST: GameDef[] = [
+  // ── Racing & Action ───────────────────────────────────────────────────────
+  { id: "racing",   title: "Car Racing",    desc: "Dodge traffic on the highway — how far can you go before crashing?",     icon: "🏎️", genre: "Racing",   gradient: "from-red-500/20 to-orange-600/20",   border: "border-red-500/25",   featured: true, isNew: true },
+  { id: "breakout", title: "Brick Breaker", desc: "Smash all the bricks with your ball and paddle — classic Breakout fun!", icon: "🧱", genre: "Arcade",   gradient: "from-cyan-500/20 to-blue-600/20",    border: "border-cyan-500/25",  featured: true, isNew: true },
+  { id: "pong",     title: "Pong",          desc: "1-player Pong vs a smart AI — first to miss loses a life!",              icon: "🏓", genre: "Sport",    gradient: "from-lime-500/20 to-green-600/20",   border: "border-lime-500/25",  featured: true, isNew: true },
   // ── Featured ──────────────────────────────────────────────────────────────
   { id: "ludo",     title: "Ludo",          desc: "Classic board game — race all 4 tokens home before the AI!",           icon: "🎲", genre: "Board",    gradient: "from-amber-500/20 to-orange-600/20",   border: "border-amber-500/25",  featured: true },
   { id: "candy",    title: "Candy Match",   desc: "Candy Crush-style match-3 — swap gems, cascade for big points!",       icon: "💎", genre: "Puzzle",   gradient: "from-pink-500/20 to-fuchsia-600/20",   border: "border-pink-500/25",   featured: true },
@@ -1140,6 +1145,346 @@ function SpeedTap() {
   );
 }
 
+// ── Car Racing ────────────────────────────────────────────────────────────────
+function CarRacing() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const W = 320, H = 500;
+  const ROAD_L = 20, ROAD_R = 300;
+  const CAR_W = 44, CAR_H = 72;
+  const ENEMY_COLORS = ["#ef4444","#f97316","#a855f7","#06b6d4","#84cc16"];
+
+  const st = useRef({
+    playerX: 138, enemies: [] as {x:number;y:number;color:string}[],
+    roadOffset: 0, score: 0, lives: 3, speed: 3,
+    spawnCooldown: 60, spawnTimer: 0, frameCount: 0,
+    gameOver: false, started: false,
+    leftDown: false, rightDown: false, rafId: 0,
+  });
+  const [hud, setHud] = useState({score:0, lives:3, gameOver:false, started:false});
+
+  function drawCar(ctx: CanvasRenderingContext2D, x:number, y:number, color:string, player:boolean) {
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.roundRect(x, y, CAR_W, CAR_H, 8); ctx.fill();
+    ctx.fillStyle = "rgba(0,0,0,0.45)";
+    ctx.fillRect(x+7, y+10, CAR_W-14, 18);
+    ctx.fillRect(x+7, y+CAR_H-26, CAR_W-14, 14);
+    ctx.fillStyle = "#1f2937";
+    ctx.fillRect(x-4, y+8, 8, 14); ctx.fillRect(x+CAR_W-4, y+8, 8, 14);
+    ctx.fillRect(x-4, y+CAR_H-22, 8, 14); ctx.fillRect(x+CAR_W-4, y+CAR_H-22, 8, 14);
+    if (player) {
+      ctx.fillStyle = "#fef08a";
+      ctx.fillRect(x+4, y+2, 10, 6); ctx.fillRect(x+CAR_W-14, y+2, 10, 6);
+    }
+  }
+
+  function loop() {
+    const s = st.current;
+    const canvas = canvasRef.current; if (!canvas) return;
+    const ctx = canvas.getContext("2d")!;
+    if (s.gameOver) {
+      ctx.fillStyle = "rgba(0,0,0,0.75)"; ctx.fillRect(0,0,W,H);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ef4444"; ctx.font = "bold 32px sans-serif"; ctx.fillText("GAME OVER", W/2, H/2-20);
+      ctx.fillStyle = "#fff"; ctx.font = "20px sans-serif"; ctx.fillText(`Score: ${s.score}`, W/2, H/2+20);
+      return;
+    }
+    s.frameCount++;
+    const mv = 4.5;
+    if (s.leftDown)  s.playerX = Math.max(ROAD_L+4, s.playerX-mv);
+    if (s.rightDown) s.playerX = Math.min(ROAD_R-CAR_W-4, s.playerX+mv);
+    s.roadOffset = (s.roadOffset + s.speed) % 40;
+    s.spawnTimer++;
+    if (s.spawnTimer >= s.spawnCooldown) {
+      s.spawnTimer = 0;
+      const ex = ROAD_L+4+Math.floor(Math.random()*(ROAD_R-ROAD_L-CAR_W-8));
+      s.enemies.push({x:ex, y:-CAR_H, color:ENEMY_COLORS[Math.floor(Math.random()*ENEMY_COLORS.length)]});
+    }
+    s.enemies = s.enemies.filter(e => { e.y += s.speed*1.1; return e.y < H+CAR_H; });
+    const px=s.playerX+4, py=H-CAR_H-10+4, pw=CAR_W-8, ph=CAR_H-8;
+    for (const e of s.enemies) {
+      if (px < e.x+pw && px+pw > e.x+4 && py < e.y+ph && py+ph > e.y+4) {
+        s.lives--; s.enemies = s.enemies.filter(en => en !== e);
+        if (s.lives <= 0) { s.gameOver = true; setHud(h=>({...h,lives:0,gameOver:true})); return; }
+        setHud(h=>({...h,lives:s.lives})); break;
+      }
+    }
+    if (s.frameCount % 60 === 0) {
+      s.score++; s.speed = 3+Math.floor(s.score/10)*0.5;
+      s.spawnCooldown = Math.max(25, 60-Math.floor(s.score/5)*3);
+      setHud(h=>({...h,score:s.score}));
+    }
+    ctx.fillStyle = "#111827"; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle = "#166534"; ctx.fillRect(0,0,ROAD_L,H); ctx.fillRect(ROAD_R,0,W-ROAD_R,H);
+    ctx.fillStyle = "#374151"; ctx.fillRect(ROAD_L,0,ROAD_R-ROAD_L,H);
+    const laneW = (ROAD_R-ROAD_L)/3;
+    for (let lane=1; lane<=2; lane++) {
+      const lx = ROAD_L+laneW*lane;
+      ctx.strokeStyle = "rgba(255,255,255,0.35)"; ctx.setLineDash([20,20]); ctx.lineWidth = 2;
+      ctx.beginPath();
+      for (let y=-40+(s.roadOffset%40); y<H+40; y+=40) { ctx.moveTo(lx,y); ctx.lineTo(lx,y+20); }
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.strokeStyle="#f59e0b"; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.moveTo(ROAD_L+2,0); ctx.lineTo(ROAD_L+2,H); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ROAD_R-2,0); ctx.lineTo(ROAD_R-2,H); ctx.stroke();
+    for (const e of s.enemies) drawCar(ctx, e.x, e.y, e.color, false);
+    drawCar(ctx, s.playerX, H-CAR_H-10, "#fbbf24", true);
+    s.rafId = requestAnimationFrame(loop);
+  }
+
+  function start() {
+    const s = st.current;
+    Object.assign(s, {playerX:138, enemies:[], roadOffset:0, score:0, lives:3, speed:3,
+      spawnCooldown:60, spawnTimer:0, frameCount:0, gameOver:false, started:true});
+    setHud({score:0, lives:3, gameOver:false, started:true});
+    if (s.rafId) cancelAnimationFrame(s.rafId);
+    s.rafId = requestAnimationFrame(loop);
+  }
+
+  useEffect(() => {
+    const ok = (e:KeyboardEvent) => { const down=e.type==="keydown"; const s=st.current;
+      if(e.key==="ArrowLeft") s.leftDown=down; if(e.key==="ArrowRight") s.rightDown=down; };
+    window.addEventListener("keydown",ok); window.addEventListener("keyup",ok);
+    return () => { window.removeEventListener("keydown",ok); window.removeEventListener("keyup",ok);
+      cancelAnimationFrame(st.current.rafId); };
+  }, []);
+
+  const btn = "select-none flex-1 py-5 rounded-xl text-2xl bg-white/8 border border-white/15 active:bg-white/20 transition-all touch-none";
+  return (
+    <div className="flex flex-col items-center gap-3">
+      <div className="flex gap-6 text-sm">
+        <span className="text-white/50">Score: <b className="text-primary">{hud.score}</b></span>
+        <span className="text-white/50">Lives: <b className="text-red-400">{"❤️".repeat(Math.max(0,hud.lives))}</b></span>
+      </div>
+      <canvas ref={canvasRef} width={W} height={H} className="rounded-2xl border border-white/10 touch-none" style={{maxWidth:"100%"}} />
+      {(!hud.started || hud.gameOver) ? (
+        <button onClick={start} className="flex items-center gap-2 px-8 py-3 bg-primary text-black rounded-xl font-bold text-base active:scale-95 transition-all">
+          {hud.gameOver ? <><RotateCcw className="w-4 h-4"/>Retry</> : <><Play className="w-4 h-4"/>Start Racing!</>}
+        </button>
+      ) : (
+        <div className="flex gap-2 w-full max-w-xs">
+          <button className={btn} onPointerDown={()=>st.current.leftDown=true} onPointerUp={()=>st.current.leftDown=false} onPointerLeave={()=>st.current.leftDown=false}>◀</button>
+          <button className={btn} onPointerDown={()=>st.current.rightDown=true} onPointerUp={()=>st.current.rightDown=false} onPointerLeave={()=>st.current.rightDown=false}>▶</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Brick Breaker ─────────────────────────────────────────────────────────────
+function BrickBreaker() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const W=320, H=460, PW=70, PH=12, PY=435, BR=8;
+  const BK_W=44, BK_H=16, BK_COLS=6, BK_ROWS=5, BK_GAP=3;
+  const BK_SX=(W-BK_COLS*(BK_W+BK_GAP)+BK_GAP)/2, BK_SY=50;
+  const COLORS=["#ef4444","#f97316","#eab308","#22c55e","#3b82f6"];
+
+  const st = useRef({
+    px:W/2-PW/2, bx:W/2, by:350, vx:3, vy:-4,
+    bricks:[] as {x:number;y:number;alive:boolean;color:string}[],
+    score:0, lives:3, leftDown:false, rightDown:false,
+    rafId:0, gameOver:false, won:false, started:false,
+  });
+  const [hud, setHud] = useState({score:0, lives:3, gameOver:false, won:false, started:false});
+
+  function makeBricks() {
+    return Array.from({length:BK_ROWS}, (_,r) =>
+      Array.from({length:BK_COLS}, (_,c) =>
+        ({x:BK_SX+c*(BK_W+BK_GAP), y:BK_SY+r*(BK_H+BK_GAP), alive:true, color:COLORS[r]})
+      )
+    ).flat();
+  }
+
+  function loop() {
+    const s = st.current;
+    const canvas = canvasRef.current; if (!canvas) return;
+    const ctx = canvas.getContext("2d")!;
+    if (!s.gameOver && !s.won) {
+      if (s.leftDown)  s.px = Math.max(0, s.px-5);
+      if (s.rightDown) s.px = Math.min(W-PW, s.px+5);
+      s.bx += s.vx; s.by += s.vy;
+      if (s.bx-BR<0) { s.bx=BR; s.vx=Math.abs(s.vx); }
+      if (s.bx+BR>W) { s.bx=W-BR; s.vx=-Math.abs(s.vx); }
+      if (s.by-BR<0) { s.by=BR; s.vy=Math.abs(s.vy); }
+      if (s.by+BR>=PY && s.by-BR<=PY+PH && s.bx>=s.px-4 && s.bx<=s.px+PW+4 && s.vy>0) {
+        const hit=(s.bx-s.px)/PW-0.5; s.vx=hit*8; s.vy=-Math.abs(s.vy); s.by=PY-BR;
+      }
+      if (s.by > H+BR) {
+        s.lives--; s.bx=s.px+PW/2; s.by=PY-30;
+        s.vx=3*(Math.random()>.5?1:-1); s.vy=-4;
+        if (s.lives<=0) { s.gameOver=true; setHud(h=>({...h,lives:0,gameOver:true})); }
+        else setHud(h=>({...h,lives:s.lives}));
+      }
+      for (const b of s.bricks) {
+        if (!b.alive) continue;
+        if (s.bx+BR>b.x && s.bx-BR<b.x+BK_W && s.by+BR>b.y && s.by-BR<b.y+BK_H) {
+          b.alive=false; s.score+=10; setHud(h=>({...h,score:s.score}));
+          const oL=s.bx+BR-b.x, oR=b.x+BK_W-(s.bx-BR), oT=s.by+BR-b.y, oB=b.y+BK_H-(s.by-BR);
+          if (Math.min(oL,oR)<Math.min(oT,oB)) s.vx=-s.vx; else s.vy=-s.vy;
+        }
+      }
+      if (s.bricks.every(b=>!b.alive)) { s.won=true; setHud(h=>({...h,won:true})); }
+    }
+    ctx.fillStyle="#0d1117"; ctx.fillRect(0,0,W,H);
+    for (const b of s.bricks) {
+      if (!b.alive) continue;
+      ctx.fillStyle=b.color; ctx.beginPath(); ctx.roundRect(b.x,b.y,BK_W,BK_H,4); ctx.fill();
+      ctx.fillStyle="rgba(255,255,255,0.2)"; ctx.fillRect(b.x+2,b.y+2,BK_W-4,3);
+    }
+    ctx.fillStyle="#f59e0b"; ctx.beginPath(); ctx.roundRect(s.px,PY,PW,PH,6); ctx.fill();
+    ctx.fillStyle="rgba(255,255,255,0.25)"; ctx.fillRect(s.px+4,PY+2,PW-8,3);
+    const grad=ctx.createRadialGradient(s.bx-2,s.by-2,1,s.bx,s.by,BR);
+    grad.addColorStop(0,"#fff"); grad.addColorStop(1,"#60a5fa");
+    ctx.fillStyle=grad; ctx.beginPath(); ctx.arc(s.bx,s.by,BR,0,Math.PI*2); ctx.fill();
+    if (s.gameOver||s.won) {
+      ctx.fillStyle="rgba(0,0,0,0.75)"; ctx.fillRect(0,0,W,H);
+      ctx.textAlign="center";
+      ctx.fillStyle=s.won?"#22c55e":"#ef4444"; ctx.font="bold 30px sans-serif";
+      ctx.fillText(s.won?"YOU WIN! 🎉":"GAME OVER", W/2, H/2-20);
+      ctx.fillStyle="#fff"; ctx.font="18px sans-serif"; ctx.fillText(`Score: ${s.score}`, W/2, H/2+20);
+    }
+    if (!s.gameOver && !s.won) s.rafId=requestAnimationFrame(loop);
+  }
+
+  function start() {
+    const s = st.current;
+    Object.assign(s, {px:W/2-PW/2, bx:W/2, by:350, vx:3, vy:-4,
+      bricks:makeBricks(), score:0, lives:3, gameOver:false, won:false, started:true});
+    setHud({score:0, lives:3, gameOver:false, won:false, started:true});
+    if (s.rafId) cancelAnimationFrame(s.rafId);
+    s.rafId=requestAnimationFrame(loop);
+  }
+
+  useEffect(() => {
+    const ok=(e:KeyboardEvent)=>{ const d=e.type==="keydown"; const s=st.current;
+      if(e.key==="ArrowLeft") s.leftDown=d; if(e.key==="ArrowRight") s.rightDown=d; };
+    window.addEventListener("keydown",ok); window.addEventListener("keyup",ok);
+    return ()=>{ window.removeEventListener("keydown",ok); window.removeEventListener("keyup",ok);
+      cancelAnimationFrame(st.current.rafId); };
+  }, []);
+
+  const btn="select-none flex-1 py-5 rounded-xl text-2xl bg-white/8 border border-white/15 active:bg-white/20 transition-all touch-none";
+  return (
+    <div className="flex flex-col items-center gap-3">
+      <div className="flex gap-6 text-sm">
+        <span className="text-white/50">Score: <b className="text-primary">{hud.score}</b></span>
+        <span className="text-white/50">Lives: <b className="text-red-400">{"❤️".repeat(Math.max(0,hud.lives))}</b></span>
+      </div>
+      <canvas ref={canvasRef} width={W} height={H} className="rounded-2xl border border-white/10 touch-none" style={{maxWidth:"100%"}} />
+      {(!hud.started||hud.gameOver||hud.won) ? (
+        <button onClick={start} className="flex items-center gap-2 px-8 py-3 bg-primary text-black rounded-xl font-bold text-base active:scale-95 transition-all">
+          {hud.gameOver ? <><RotateCcw className="w-4 h-4"/>Retry</> : hud.won ? <><RotateCcw className="w-4 h-4"/>Next Level</> : <><Play className="w-4 h-4"/>Start!</>}
+        </button>
+      ) : (
+        <div className="flex gap-2 w-full max-w-xs">
+          <button className={btn} onPointerDown={()=>st.current.leftDown=true} onPointerUp={()=>st.current.leftDown=false} onPointerLeave={()=>st.current.leftDown=false}>◀</button>
+          <button className={btn} onPointerDown={()=>st.current.rightDown=true} onPointerUp={()=>st.current.rightDown=false} onPointerLeave={()=>st.current.rightDown=false}>▶</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Pong ─────────────────────────────────────────────────────────────────────
+function Pong() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const W=320, H=480, PW=70, PH=12, PLY=455, AIY=13, BR=8;
+
+  const st = useRef({
+    px:W/2-PW/2, ax:W/2-PW/2, bx:W/2, by:H/2,
+    vx:2.5, vy:4, pScore:0, aScore:0, lives:3,
+    leftDown:false, rightDown:false, rafId:0, started:false, gameOver:false,
+  });
+  const [hud, setHud] = useState({pScore:0, aScore:0, lives:3, started:false, gameOver:false});
+
+  function loop() {
+    const s = st.current;
+    const canvas = canvasRef.current; if (!canvas) return;
+    const ctx = canvas.getContext("2d")!;
+    if (!s.gameOver) {
+      if (s.leftDown)  s.px = Math.max(0, s.px-5.5);
+      if (s.rightDown) s.px = Math.min(W-PW, s.px+5.5);
+      const diff = s.bx-(s.ax+PW/2);
+      s.ax = Math.min(W-PW, Math.max(0, s.ax+Math.sign(diff)*Math.min(Math.abs(diff),3.5)));
+      s.bx+=s.vx; s.by+=s.vy;
+      if (s.bx-BR<0) { s.bx=BR; s.vx=Math.abs(s.vx); }
+      if (s.bx+BR>W) { s.bx=W-BR; s.vx=-Math.abs(s.vx); }
+      if (s.by+BR>=PLY && s.vy>0 && s.bx>=s.px-4 && s.bx<=s.px+PW+4) {
+        s.vx=(s.bx-s.px)/PW*9-4.5; s.vy=-Math.abs(s.vy); s.by=PLY-BR;
+        s.pScore++; setHud(h=>({...h,pScore:s.pScore}));
+      }
+      if (s.by-BR<=AIY+PH && s.vy<0 && s.bx>=s.ax-4 && s.bx<=s.ax+PW+4) {
+        s.vx=(s.bx-s.ax)/PW*9-4.5; s.vy=Math.abs(s.vy); s.by=AIY+PH+BR;
+        s.aScore++; setHud(h=>({...h,aScore:s.aScore}));
+      }
+      if (s.by>H+BR) {
+        s.lives--; setHud(h=>({...h,lives:s.lives}));
+        if (s.lives<=0) { s.gameOver=true; setHud(h=>({...h,gameOver:true})); return; }
+        s.bx=W/2; s.by=H/2; s.vx=2.5*(Math.random()>.5?1:-1); s.vy=4;
+      } else if (s.by<-BR) { s.bx=W/2; s.by=H/2; s.vy=4; }
+    }
+    ctx.fillStyle="#0d1117"; ctx.fillRect(0,0,W,H);
+    ctx.strokeStyle="rgba(255,255,255,0.12)"; ctx.setLineDash([8,8]); ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(0,H/2); ctx.lineTo(W,H/2); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle="#f59e0b"; ctx.beginPath(); ctx.roundRect(s.px,PLY,PW,PH,6); ctx.fill();
+    ctx.fillStyle="#ef4444"; ctx.beginPath(); ctx.roundRect(s.ax,AIY,PW,PH,6); ctx.fill();
+    const grad=ctx.createRadialGradient(s.bx-2,s.by-2,1,s.bx,s.by,BR);
+    grad.addColorStop(0,"#fff"); grad.addColorStop(1,"#93c5fd");
+    ctx.fillStyle=grad; ctx.beginPath(); ctx.arc(s.bx,s.by,BR,0,Math.PI*2); ctx.fill();
+    ctx.textAlign="center"; ctx.fillStyle="rgba(255,255,255,0.7)"; ctx.font="bold 22px sans-serif";
+    ctx.fillText(`${s.aScore}`, W/2, H/2-12);
+    ctx.fillText(`${s.pScore}`, W/2, H/2+30);
+    ctx.fillStyle="#ef4444"; ctx.font="11px sans-serif"; ctx.textAlign="left"; ctx.fillText("AI",8,32);
+    if (s.gameOver) {
+      ctx.fillStyle="rgba(0,0,0,0.75)"; ctx.fillRect(0,0,W,H);
+      ctx.textAlign="center";
+      ctx.fillStyle="#ef4444"; ctx.font="bold 28px sans-serif"; ctx.fillText("GAME OVER", W/2,H/2-20);
+      ctx.fillStyle="#fff"; ctx.font="16px sans-serif";
+      ctx.fillText(`You: ${s.pScore}  |  AI: ${s.aScore}`, W/2, H/2+20);
+    }
+    if (!s.gameOver) s.rafId=requestAnimationFrame(loop);
+  }
+
+  function start() {
+    const s = st.current;
+    Object.assign(s, {px:W/2-PW/2, ax:W/2-PW/2, bx:W/2, by:H/2, vx:2.5, vy:4,
+      pScore:0, aScore:0, lives:3, gameOver:false, started:true});
+    setHud({pScore:0, aScore:0, lives:3, started:true, gameOver:false});
+    if (s.rafId) cancelAnimationFrame(s.rafId);
+    s.rafId=requestAnimationFrame(loop);
+  }
+
+  useEffect(() => {
+    const ok=(e:KeyboardEvent)=>{ const d=e.type==="keydown"; const s=st.current;
+      if(e.key==="ArrowLeft") s.leftDown=d; if(e.key==="ArrowRight") s.rightDown=d; };
+    window.addEventListener("keydown",ok); window.addEventListener("keyup",ok);
+    return ()=>{ window.removeEventListener("keydown",ok); window.removeEventListener("keyup",ok);
+      cancelAnimationFrame(st.current.rafId); };
+  }, []);
+
+  const btn="select-none flex-1 py-5 rounded-xl text-2xl bg-white/8 border border-white/15 active:bg-white/20 transition-all touch-none";
+  return (
+    <div className="flex flex-col items-center gap-3">
+      <div className="flex gap-6 text-sm">
+        <span className="text-white/50">Score: <b className="text-primary">{hud.pScore}</b></span>
+        <span className="text-white/50">Lives: <b className="text-red-400">{"❤️".repeat(Math.max(0,hud.lives))}</b></span>
+        <span className="text-white/50">AI: <b className="text-red-400">{hud.aScore}</b></span>
+      </div>
+      <canvas ref={canvasRef} width={W} height={H} className="rounded-2xl border border-white/10 touch-none" style={{maxWidth:"100%"}} />
+      {(!hud.started||hud.gameOver) ? (
+        <button onClick={start} className="flex items-center gap-2 px-8 py-3 bg-primary text-black rounded-xl font-bold text-base active:scale-95 transition-all">
+          {hud.gameOver ? <><RotateCcw className="w-4 h-4"/>Retry</> : <><Play className="w-4 h-4"/>Start!</>}
+        </button>
+      ) : (
+        <div className="flex gap-2 w-full max-w-xs">
+          <button className={btn} onPointerDown={()=>st.current.leftDown=true} onPointerUp={()=>st.current.leftDown=false} onPointerLeave={()=>st.current.leftDown=false}>◀</button>
+          <button className={btn} onPointerDown={()=>st.current.rightDown=true} onPointerUp={()=>st.current.rightDown=false} onPointerLeave={()=>st.current.rightDown=false}>▶</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Game Router ───────────────────────────────────────────────────────────────
 const GameSpinner = () => (
   <div className="flex justify-center py-20">
@@ -1169,6 +1514,9 @@ function GameRenderer({ id }: { id: GameId }) {
     case "trivia":    return <Trivia />;
     case "mine":      return <Minesweeper />;
     case "speedtap":  return <SpeedTap />;
+    case "racing":    return <CarRacing />;
+    case "breakout":  return <BrickBreaker />;
+    case "pong":      return <Pong />;
   }
 }
 
@@ -1177,7 +1525,8 @@ export default function Games() {
   const [active, setActive] = useState<GameId | null>(null);
   const gameDef = GAME_LIST.find(g => g.id === active);
 
-  const isCanvasGame = active === "ludo" || active === "candy" || active === "flappy";
+  const isCanvasGame = active === "ludo" || active === "candy" || active === "flappy"
+    || active === "racing" || active === "breakout" || active === "pong";
 
   if (active) return (
     <div className="min-h-screen bg-background text-white flex flex-col">
@@ -1223,7 +1572,7 @@ export default function Games() {
           <Gamepad2 className="w-6 h-6 text-primary" />
           <h1 className="text-xl font-bold tracking-tight">Game Hub</h1>
         </div>
-        <p className="text-white/35 text-sm">20 instant games — play now, no download needed</p>
+        <p className="text-white/35 text-sm">23 instant games — play now, no download needed</p>
       </div>
 
       {/* Featured row */}
