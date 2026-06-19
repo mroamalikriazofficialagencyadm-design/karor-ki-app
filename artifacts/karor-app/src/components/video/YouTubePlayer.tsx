@@ -1,12 +1,18 @@
 /**
- * YouTubePlayer — 100% in-app retention player.
+ * YouTubePlayer — 100% in-app retention player with permanent HD Quality Engine.
  *
- * Key architecture:
- *  z-0  → YouTube iFrame (created by YT.Player API, `controls=0`)
- *  z-10 → Click-guard (transparent, pointer-events:auto) — absorbs ALL clicks,
- *          no click can reach YouTube's "Watch on YouTube" / end-card links
- *  z-20 → PlayerOverlay (custom Play/Pause, Progress, Buffer spinner, Quality selector)
- *          container pointer-events:none, individual controls pointer-events:auto
+ * Quality Enforcement System (runs entirely in the background):
+ *  1. Loads user's saved quality preference from localStorage on mount.
+ *  2. On player ready: sets quality + calls setPlaybackQualityRange to anchor ABR.
+ *  3. onPlaybackQualityChange: if quality drops below HD floor, re-asserts within 800 ms.
+ *  4. Periodic monitor (every 30 s): polls getPlaybackQuality() and re-asserts if degraded.
+ *  5. On every PLAYING state: verifies quality and re-asserts if needed.
+ *  6. User quality selections are saved to localStorage for the next channel open.
+ *
+ * z-layer architecture:
+ *  z-0  → YouTube iFrame (YT.Player API, controls=0)
+ *  z-10 → Click-guard (transparent div — blocks "Watch on YouTube" end-card clicks)
+ *  z-20 → PlayerOverlay (custom controls: Play/Pause, seek, quality, share, etc.)
  *
  * YouTube embed params:
  *  controls=0          hide native YouTube controls
@@ -18,14 +24,17 @@
  *  fs=0                disable YouTube's own fullscreen button
  *  playsinline=1       inline play on iOS (no system player)
  *  origin=<host>       locked to our domain
+ *  vq=hd1080           hint to YouTube to prefer 1080p from the first request
  */
 import {
   useEffect, useRef, useState, useCallback, useId,
 } from "react";
 import { PlayerOverlay, type YTPlayerFull } from "./PlayerOverlay";
-import { detectBandwidth, type StreamQuality, type BandwidthResult } from "@/lib/bandwidth";
+import {
+  detectBandwidth, type StreamQuality, type BandwidthResult,
+  saveQualityPref, loadQualityPref, pickBestQuality, HD_FLOOR_LEVELS, AUTO_HD_FLOOR,
+} from "@/lib/bandwidth";
 import { cn } from "@/lib/utils";
-
 
 // ── YouTube IFrame API singleton loader ───────────────────────────────────────
 let ytApiReady = false;
@@ -60,17 +69,46 @@ declare global {
   }
 }
 
+// ── Quality enforcement helpers ───────────────────────────────────────────────
+
+/**
+ * Apply quality to the YT player.
+ * Calls both setPlaybackQuality (legacy) and setPlaybackQualityRange (ABR anchor).
+ * setPlaybackQualityRange(min, max) keeps YouTube's ABR within the specified window —
+ * the player won't drop below `min` even on network fluctuations.
+ */
+function enforceQuality(player: YTPlayerFull, target: string): void {
+  try { player.setPlaybackQuality(target); } catch { /* ok */ }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const p = player as any;
+    if (typeof p.setPlaybackQualityRange === "function") {
+      p.setPlaybackQualityRange(target, "highres");
+    }
+  } catch { /* ok */ }
+}
+
+function ytQualityLabel(q: string): string {
+  const m: Record<string, string> = {
+    highres: "8K", hd2160: "4K", hd1440: "2K",
+    hd1080: "1080p", hd720: "720p", large: "480p",
+    medium: "360p", small: "240p", tiny: "144p",
+  };
+  return m[q] ?? q;
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
+
 interface YouTubePlayerProps {
   videoId: string;
   adDone?: boolean;
   className?: string;
-  /** Called once when the video reaches the ENDED state */
   onEnded?: () => void;
-  /** Human-readable title — forwarded to PlayerOverlay for share & favourites */
   videoTitle?: string;
-  /** Thumbnail URL — stored in favourites for offline reference */
   thumbnailUrl?: string;
 }
+
+const QUALITY_MONITOR_MS = 30_000; // re-check every 30 s while playing
 
 export function YouTubePlayer({ videoId, adDone = true, className, onEnded, videoTitle, thumbnailUrl }: YouTubePlayerProps) {
   const uid         = useId().replace(/:/g, "");
@@ -78,16 +116,19 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   const playerRef   = useRef<YTPlayerFull | null>(null);
   const wrapperRef  = useRef<HTMLDivElement>(null);
 
-  const [quality,             setQuality]             = useState<StreamQuality>("auto");
-  const [bandwidth,           setBandwidth]           = useState<BandwidthResult | null>(null);
-  const [isDetecting,         setIsDetecting]         = useState(false);
-  const [apiReady,            setApiReady]            = useState(false);
-  const [playerReady,         setPlayerReady]         = useState(false);
-  const [availableQualities,  setAvailableQualities]  = useState<string[]>([]);
-  // Track whether the video has ever played — used to manage click-guard on mobile.
-  // Mobile browsers block playVideo() on first play unless the touch hits the iframe
-  // directly; we pass through until the first PLAYING state, then re-enable the guard.
-  const [hasStartedPlaying,   setHasStartedPlaying]   = useState(false);
+  // ── Quality state — initialised from localStorage ─────────────────────────
+  const [quality,            setQuality]            = useState<StreamQuality>(() => loadQualityPref());
+  const [bandwidth,          setBandwidth]          = useState<BandwidthResult | null>(null);
+  const [isDetecting,        setIsDetecting]        = useState(false);
+  const [apiReady,           setApiReady]           = useState(false);
+  const [playerReady,        setPlayerReady]        = useState(false);
+  const [availableQualities, setAvailableQualities] = useState<string[]>([]);
+  const [hasStartedPlaying,  setHasStartedPlaying]  = useState(false);
+
+  // Refs used inside event callbacks (avoid stale closure over state)
+  const targetQualityRef  = useRef<string>(AUTO_HD_FLOOR);
+  const monitorIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const reAssertTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Load YouTube IFrame API ───────────────────────────────────────────────
   useEffect(() => { loadYouTubeApi(() => setApiReady(true)); }, []);
@@ -98,13 +139,43 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
     setIsDetecting(true);
     detectBandwidth().then((r) => {
       setBandwidth(r);
-      setQuality("auto");
+      // In "auto" mode: use the bandwidth recommendation (always hd1080+).
+      // In manual mode: keep the user's explicit choice.
+      if (quality === "auto") {
+        const autoTarget = r.recommendedQuality === "auto" ? AUTO_HD_FLOOR : r.recommendedQuality;
+        targetQualityRef.current = autoTarget;
+      }
       setIsDetecting(false);
     });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adDone, videoId]);
 
   // Reset "has started" whenever the video changes
   useEffect(() => { setHasStartedPlaying(false); }, [videoId]);
+
+  // ── Quality monitor: poll + re-assert every QUALITY_MONITOR_MS ───────────
+  function startMonitor(player: YTPlayerFull) {
+    stopMonitor();
+    monitorIntervalRef.current = setInterval(() => {
+      try {
+        const current = player.getPlaybackQuality();
+        if (!HD_FLOOR_LEVELS.has(current)) {
+          enforceQuality(player, targetQualityRef.current);
+        }
+      } catch { /* ok */ }
+    }, QUALITY_MONITOR_MS);
+  }
+
+  function stopMonitor() {
+    if (monitorIntervalRef.current) {
+      clearInterval(monitorIntervalRef.current);
+      monitorIntervalRef.current = null;
+    }
+    if (reAssertTimerRef.current) {
+      clearTimeout(reAssertTimerRef.current);
+      reAssertTimerRef.current = null;
+    }
+  }
 
   // ── Create / destroy YT.Player ────────────────────────────────────────────
   useEffect(() => {
@@ -112,6 +183,7 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
 
     setPlayerReady(false);
     setHasStartedPlaying(false);
+    stopMonitor();
     let player: YTPlayerFull | null = null;
 
     const init = () => {
@@ -119,40 +191,82 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
         videoId,
         playerVars: {
           autoplay:       1,
-          controls:       0,   // hide ALL native YouTube UI
-          rel:            0,   // no recommendations to other channels
-          modestbranding: 1,   // no YouTube logo
-          showinfo:       0,   // no title bar
-          iv_load_policy: 3,   // no annotations
-          disablekb:      1,   // our keyboard handling only
-          fs:             0,   // no YouTube fullscreen button
-          playsinline:    1,   // inline on iOS
+          controls:       0,
+          rel:            0,
+          modestbranding: 1,
+          showinfo:       0,
+          iv_load_policy: 3,
+          disablekb:      1,
+          fs:             0,
+          playsinline:    1,
           origin:         window.location.origin,
+          // Request highest quality from the very first segment request
+          vq:             "hd1080",
         },
         events: {
           onReady: (e: { target: YTPlayerFull }) => {
             playerRef.current = e.target;
             setPlayerReady(true);
-            // Read available quality levels and expose to the quality picker
+
+            // Get available quality levels — pick the highest
             try {
-              const avail = e.target.getAvailableQualityLevels();
-              if (avail?.length) setAvailableQualities(avail);
+              const avail = e.target.getAvailableQualityLevels() ?? [];
+              if (avail.length) {
+                setAvailableQualities(avail);
+                // In auto mode, pick the best the stream offers (≥ hd1080)
+                if (quality === "auto") {
+                  targetQualityRef.current = pickBestQuality(avail);
+                }
+              }
             } catch { /* ok */ }
-            // HD-first: always try 1080p, fall back to ABR recommendation
-            const preferred = bandwidth?.recommendedQuality ?? "hd1080";
-            try { e.target.setPlaybackQuality(preferred === "auto" ? "hd1080" : preferred); } catch { /* ok */ }
+
+            // Apply quality immediately on ready
+            enforceQuality(e.target, targetQualityRef.current);
+
+            // Start the 30-second background monitor
+            startMonitor(e.target);
           },
+
           onStateChange: (e: { data: number }) => {
-            // Once the player reaches PLAYING for the first time the click-guard
-            // can be re-enabled to block YouTube's own "Watch on YouTube" links.
-            if (e.data === 1 /* PLAYING */) setHasStartedPlaying(true);
-          },
-          onPlaybackQualityChange: (e: { data: string }) => {
-            if (quality === "auto") {
-              setBandwidth((prev) => prev ? { ...prev, autoLabel: ytQualityLabel(e.data) } : prev);
+            const YT_PLAYING = 1;
+            const YT_BUFFERING = 3;
+            if (e.data === YT_PLAYING) {
+              setHasStartedPlaying(true);
+              // Re-verify quality every time playback resumes
+              const p = playerRef.current;
+              if (p) {
+                try {
+                  const current = p.getPlaybackQuality();
+                  if (!HD_FLOOR_LEVELS.has(current)) {
+                    enforceQuality(p, targetQualityRef.current);
+                  }
+                } catch { /* ok */ }
+              }
+            }
+            if (e.data === YT_BUFFERING) {
+              // Buffering restart is a good moment to assert quality
+              const p = playerRef.current;
+              if (p) enforceQuality(p, targetQualityRef.current);
             }
           },
-          onError: () => { /* surface nothing — video unavailable handled by YT's own UI */ },
+
+          onPlaybackQualityChange: (e: { data: string }) => {
+            // Update the "Auto HD · 1080p" label in the overlay
+            setBandwidth((prev) =>
+              prev ? { ...prev, autoLabel: ytQualityLabel(e.data) } : prev
+            );
+
+            // If quality dropped below the HD floor, schedule a re-assertion
+            if (!HD_FLOOR_LEVELS.has(e.data)) {
+              if (reAssertTimerRef.current) clearTimeout(reAssertTimerRef.current);
+              reAssertTimerRef.current = setTimeout(() => {
+                const p = playerRef.current;
+                if (p) enforceQuality(p, targetQualityRef.current);
+              }, 800);
+            }
+          },
+
+          onError: () => { /* surface nothing — YT's own UI handles unavailable videos */ },
         },
       });
       playerRef.current = player;
@@ -161,6 +275,7 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
     const t = setTimeout(init, 80);
     return () => {
       clearTimeout(t);
+      stopMonitor();
       setPlayerReady(false);
       try { player?.destroy(); } catch { /* ok */ }
       playerRef.current = null;
@@ -168,20 +283,29 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiReady, adDone, videoId]);
 
-  // ── Apply quality when user picks one ────────────────────────────────────
+  // ── User picks a quality manually ─────────────────────────────────────────
   const handleQualityChange = useCallback((q: StreamQuality) => {
     setQuality(q);
+    saveQualityPref(q); // persist for next channel open
+
+    // Resolve the actual YT quality string to enforce
+    const resolved = q === "auto" ? (targetQualityRef.current || AUTO_HD_FLOOR) : q;
+    targetQualityRef.current = resolved;
+
     const p = playerRef.current;
     if (!p) return;
-    try {
-      p.setPlaybackQuality(q === "auto" ? "default" : q);
-    } catch { /* ok */ }
+    enforceQuality(p, resolved);
+    // Restart monitor with the new target
+    startMonitor(p);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ── Responsive device class ───────────────────────────────────────────────
   const screenW = typeof window !== "undefined" ? window.screen.width : 1280;
   const isTV = screenW >= 1920;
 
+  // Build the "Auto HD · 1080p" label shown in the overlay quality button
+  const autoLabel = bandwidth?.autoLabel ?? "1080p";
   const bwLabel = bandwidth?.mbps != null
     ? `${bandwidth.mbps.toFixed(1)} Mbps · ${isTV ? "TV" : screenW >= 1280 ? "Desktop" : "Mobile"}`
     : undefined;
@@ -196,14 +320,12 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
       <div style={{ position: "relative", paddingBottom: "56.25%", height: 0 }}>
 
         {adDone ? (
-          /* YT.Player API mounts an iframe inside this div */
           <div
             id={containerId}
             style={{ position: "absolute", top: 0, left: 0, width: "100%", height: "100%" }}
             data-testid="yt-player-mount"
           />
         ) : (
-          /* Placeholder while pre-roll ad plays */
           <div
             style={{ position: "absolute", inset: 0 }}
             className="bg-zinc-950 flex items-center justify-center"
@@ -212,13 +334,9 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
           </div>
         )}
 
-        {/* ─── z-10: Click-guard ───────────────────────────────────────────
-            When hasStartedPlaying=false the guard is transparent to pointer
-            events so the first tap reaches the YouTube iframe directly —
-            required by mobile browser autoplay policy (browsers block
-            playVideo() postMessage calls until the user has touched the iframe).
-            Once PLAYING fires, we re-enable the guard to block "Watch on YouTube"
-            end-card links and channel-header clicks. */}
+        {/* ─── z-10: Click-guard ────────────────────────────────────────────
+            Starts transparent so the first mobile tap reaches the iframe
+            (required for autoplay policy). Re-enabled once PLAYING fires. */}
         <div
           style={{
             position: "absolute", inset: 0, zIndex: 10, background: "transparent",
@@ -228,13 +346,13 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
           data-testid="overlay-clickguard"
         />
 
-        {/* ─── z-20: Custom overlay controls ──────────────────────────── */}
+        {/* ─── z-20: Custom overlay controls ───────────────────────────── */}
         {adDone && (
           <PlayerOverlay
             playerRef={playerRef}
             isPlayerReady={playerReady}
             quality={quality}
-            autoLabel={bandwidth?.autoLabel ?? "1080P"}
+            autoLabel={autoLabel}
             isDetecting={isDetecting}
             onQualityChange={handleQualityChange}
             bandwidthLabel={bwLabel}
@@ -251,13 +369,4 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
       </div>
     </div>
   );
-}
-
-function ytQualityLabel(q: string): string {
-  const m: Record<string, string> = {
-    highres: "8K", hd2160: "4K", hd1440: "2K",
-    hd1080: "1080p", hd720: "720p", large: "480p",
-    medium: "360p", small: "240p", tiny: "144p",
-  };
-  return m[q] ?? q;
 }
