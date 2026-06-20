@@ -13,6 +13,7 @@ import { Shell } from "@/components/layout/Shell";
 import { ModerationBadge, type ModerationStatus } from "@/components/ugc/ModerationBadge";
 import { PatrolRobot } from "@/components/ugc/PatrolRobot";
 import { cn } from "@/lib/utils";
+import { VIPGate } from "@/components/VIPGate";
 
 const ACCEPTED = ["video/mp4","video/webm","video/ogg","video/quicktime","video/x-msvideo"];
 
@@ -26,7 +27,7 @@ interface ModerationResult {
   primaryViolation?: string;
 }
 
-export default function UploadPage() {
+function UploadContent() {
   const [, navigate] = useLocation();
 
   // File
@@ -402,5 +403,13 @@ export default function UploadPage() {
         </div>
       </div>
     </Shell>
+  );
+}
+
+export default function UploadPage() {
+  return (
+    <VIPGate module="upload" title="Video Upload">
+      <UploadContent />
+    </VIPGate>
   );
 }

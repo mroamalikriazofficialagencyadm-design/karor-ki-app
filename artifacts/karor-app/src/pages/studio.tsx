@@ -13,6 +13,7 @@ import { Shell } from "@/components/layout/Shell";
 import { PatrolRobot }  from "@/components/ugc/PatrolRobot";
 import { RewardedAd }  from "@/components/ads/RewardedAd";
 import { cn } from "@/lib/utils";
+import { VIPGate } from "@/components/VIPGate";
 
 type TabId = "videos" | "live" | "earnings" | "safety";
 
@@ -36,7 +37,7 @@ const STATUS_ICON: Record<string, { icon: typeof CheckCircle; color: string; lab
   pending:     { icon: Clock,         color: "text-blue-400",    label: "Scanning" },
 };
 
-export default function Studio() {
+function StudioContent() {
   const [activeTab, setTab] = useState<TabId>("videos");
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [loadingUploads, setLoadingUploads] = useState(false);
@@ -333,5 +334,13 @@ export default function Studio() {
         />
       )}
     </Shell>
+  );
+}
+
+export default function Studio() {
+  return (
+    <VIPGate module="studio" title="Creator Studio">
+      <StudioContent />
+    </VIPGate>
   );
 }

@@ -27,6 +27,7 @@ import { supabase, isSupabaseConfigured, type DbMalikMessage } from "@/lib/supab
 import { Header } from "@/components/layout/Header";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { useLocation } from "wouter";
+import { VIPGate } from "@/components/VIPGate";
 
 const BASE = (import.meta.env.BASE_URL as string).replace(/\/$/, "");
 const api  = (p: string) => `${BASE}/api${p}`;
@@ -203,7 +204,7 @@ function ActiveCallView({ peerName, callType, callState, callSeconds, localStrea
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
-export default function MalikPage() {
+function MalikContent() {
   const {
     userId, displayName, setGuestName, isGuest,
     hasSupabase: isConfigured,
@@ -1065,5 +1066,13 @@ export default function MalikPage() {
       </div>
       <BottomNav />
     </div>
+  );
+}
+
+export default function MalikPage() {
+  return (
+    <VIPGate module="chat" title="Malik Chat">
+      <MalikContent />
+    </VIPGate>
   );
 }

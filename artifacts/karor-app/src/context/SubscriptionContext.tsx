@@ -63,6 +63,7 @@ interface SubStatus {
 interface SubscriptionCtx {
   features:    SubscriptionFeatures;
   subStatus:   SubStatus;
+  isLoading:   boolean;
   userId:      string;
   displayName: string;
   setDisplayName: (name: string) => void;
@@ -93,6 +94,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const [userId]      = useState<string>(getLocalUserId);
   const [displayName, setDisplayNameState] = useState<string>(getLocalDisplayName);
   const [subStatus, setSubStatus] = useState<SubStatus>({ isVIP: false, status: "free" });
+  const [isLoading, setIsLoading] = useState(true);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -103,6 +105,8 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       }
     } catch {
       // Network error — keep current status
+    } finally {
+      setIsLoading(false);
     }
   }, [userId]);
 
@@ -123,7 +127,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
 
   return (
     <SubscriptionContext.Provider value={{
-      features, subStatus, userId, displayName,
+      features, subStatus, isLoading, userId, displayName,
       setDisplayName, refreshStatus, needsVIP,
     }}>
       {children}

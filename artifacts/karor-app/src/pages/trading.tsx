@@ -31,6 +31,7 @@ import { useWebView } from "@/context/WebViewContext";
 import { AdBanner }   from "@/components/ads/AdBanner";
 import { Header } from "@/components/layout/Header";
 import { BottomNav } from "@/components/layout/BottomNav";
+import { VIPGate } from "@/components/VIPGate";
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -522,9 +523,9 @@ function ReferralCashbackSection() {
   );
 }
 
-// ── Main Page ─────────────────────────────────────────────────────────────────
+// ── Main Page (content — only mounts for VIP users) ──────────────────────────
 
-export default function TradingPage() {
+function TradingContent() {
   const [coins,     setCoins]     = useState<CoinPrice[]>([]);
   const [trending,  setTrending]  = useState<TrendingCoin[]>([]);
   const [brokers,   setBrokers]   = useState<Broker[]>([]);
@@ -775,5 +776,13 @@ export default function TradingPage() {
 
       <BottomNav />
     </div>
+  );
+}
+
+export default function TradingPage() {
+  return (
+    <VIPGate module="trading" title="Trading & Markets">
+      <TradingContent />
+    </VIPGate>
   );
 }

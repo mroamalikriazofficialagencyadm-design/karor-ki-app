@@ -13,6 +13,7 @@ import { Shell } from "@/components/layout/Shell";
 import { GiftPanel, FloatingGiftOverlay, GIFT_CATALOG, type GiftType } from "@/components/ugc/GiftPanel";
 import { ModerationBadge, type ModerationStatus } from "@/components/ugc/ModerationBadge";
 import { cn } from "@/lib/utils";
+import { VIPGate } from "@/components/VIPGate";
 
 interface LiveEvent {
   id: string;
@@ -30,7 +31,7 @@ interface FloatingGift {
   id: string; giftType: GiftType; senderName: string; x: number;
 }
 
-export default function GoLive() {
+function GoLiveContent() {
   const [, navigate] = useLocation();
 
   // Setup phase
@@ -374,5 +375,13 @@ export default function GoLive() {
         </div>
       </div>
     </Shell>
+  );
+}
+
+export default function GoLive() {
+  return (
+    <VIPGate module="studio" title="Go Live">
+      <GoLiveContent />
+    </VIPGate>
   );
 }
