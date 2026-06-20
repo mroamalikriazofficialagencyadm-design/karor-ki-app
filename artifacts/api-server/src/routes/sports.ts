@@ -37,14 +37,18 @@ const router = Router();
 router.get("/sports/channels", (req, res) => {
   let channels = [...SPORTS_CHANNELS];
 
-  const sport = req.query["sport"] as string | undefined;
-  const live  = req.query["live"];
+  const sport   = req.query["sport"]   as string | undefined;
+  const live    = req.query["live"];
+  const country = req.query["country"] as string | undefined;
 
   if (sport) {
     channels = channels.filter((c) => c.sport === (sport as SportCategory));
   }
   if (live === "true") {
     channels = channels.filter((c) => c.isLive);
+  }
+  if (country) {
+    channels = channels.filter((c) => c.country.toUpperCase() === country.toUpperCase());
   }
 
   const items = channels.map((ch) => ({

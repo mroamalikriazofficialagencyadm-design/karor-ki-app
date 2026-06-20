@@ -80,14 +80,15 @@ interface ScannerStatus {
 // ── Category tab config ───────────────────────────────────────────────────────
 
 const TABS = [
-  { id: "all",        label: "All Sports",  emoji: "🏆" },
-  { id: "cricket",    label: "Cricket",     emoji: "🏏" },
-  { id: "football",   label: "Football",    emoji: "⚽" },
-  { id: "tennis",     label: "Tennis",      emoji: "🎾" },
-  { id: "basketball", label: "Basketball",  emoji: "🏀" },
-  { id: "boxing",     label: "Boxing",      emoji: "🥊" },
-  { id: "athletics",  label: "Athletics",   emoji: "🏃" },
-  { id: "kabaddi",    label: "Kabaddi",     emoji: "🤼" },
+  { id: "all",        label: "All Sports",    emoji: "🏆" },
+  { id: "pakistan",   label: "🇵🇰 Pakistan", emoji: ""   },
+  { id: "cricket",    label: "Cricket",       emoji: "🏏" },
+  { id: "football",   label: "Football",      emoji: "⚽" },
+  { id: "tennis",     label: "Tennis",        emoji: "🎾" },
+  { id: "basketball", label: "Basketball",    emoji: "🏀" },
+  { id: "boxing",     label: "Boxing",        emoji: "🥊" },
+  { id: "athletics",  label: "Athletics",     emoji: "🏃" },
+  { id: "kabaddi",    label: "Kabaddi",       emoji: "🤼" },
 ] as const;
 
 type TabId = typeof TABS[number]["id"];
@@ -208,16 +209,22 @@ export default function Sports() {
   const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
 
   const loadAll = useCallback((sport: TabId) => {
-    const qs = sport !== "all" ? `?sport=${sport}` : "";
+    // "pakistan" tab → filter by country, not by sport category
+    const chQs = sport === "all"
+      ? ""
+      : sport === "pakistan"
+        ? "?country=PK"
+        : `?sport=${sport}`;
+    const scQs = sport === "all" || sport === "pakistan" ? "" : `?sport=${sport}`;
 
     setLoadingCh(true);
-    fetchJson<{ items: SportsChannel[] }>(`/api/sports/channels${qs}`)
+    fetchJson<{ items: SportsChannel[] }>(`/api/sports/channels${chQs}`)
       .then((d) => setChannels(d.items))
       .catch(console.error)
       .finally(() => setLoadingCh(false));
 
     setLoadingSc(true);
-    fetchJson<{ matches: MatchEntry[] }>(`/api/sports/schedule${qs}`)
+    fetchJson<{ matches: MatchEntry[] }>(`/api/sports/schedule${scQs}`)
       .then((d) => setSchedule(d.matches))
       .catch(console.error)
       .finally(() => setLoadingSc(false));

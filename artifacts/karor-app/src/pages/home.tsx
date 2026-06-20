@@ -27,7 +27,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { useLocation, Link } from "wouter";
 import { ReportVideoModal } from "@/components/video/ReportVideoModal";
-import { LiveSportsStrip }  from "@/components/sports/LiveSportsStrip";
+import { LiveSportsStrip }        from "@/components/sports/LiveSportsStrip";
+import { PakistanLiveTVStrip }    from "@/components/sports/PakistanLiveTVStrip";
 import { AdBanner }         from "@/components/ads/AdBanner";
 
 const BASE = (import.meta.env.BASE_URL as string).replace(/\/$/, "");
@@ -731,6 +732,9 @@ export default function Home() {
 
         {/* ── Live Sports Intelligence Strip ─────────────────────────────── */}
         <LiveSportsStrip />
+
+        {/* ── Pakistan Live TV Strip ──────────────────────────────────────── */}
+        <PakistanLiveTVStrip />
 
         {/* ── New Arrivals horizontal scroll row ─────────────────────────── */}
         <NewArrivalsRow onPlay={handlePlay} />

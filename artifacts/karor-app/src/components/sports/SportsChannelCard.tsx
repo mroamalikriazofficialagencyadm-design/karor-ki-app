@@ -28,6 +28,8 @@ const HEALTH_CONFIG = {
 const SPORT_EMOJI: Record<string, string> = {
   cricket: "🏏", football: "⚽", boxing: "🥊",
   athletics: "🏃", kabaddi: "🤼", tennis: "🎾",
+  basketball: "🏀", mixed: "🏆",
+  general: "📺", news: "📰", entertainment: "🎭",
 };
 
 export function SportsChannelCard({ channel }: Props) {
