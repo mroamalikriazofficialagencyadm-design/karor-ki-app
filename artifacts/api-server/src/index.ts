@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { validateEnv } from "./lib/env-check.js";
 import { pool } from "@workspace/db";
 import { createMalikWsServer } from "./lib/malik-ws.js";
 import { startYouTubeFetcher }  from "./lib/youtube-fetcher.js";
@@ -7,6 +8,10 @@ import { startResourceMonitor } from "./lib/resource-monitor.js";
 import { startHealthChecker }  from "./lib/health-checker.js";
 import { alertServerCrash, alertUnhandledRejection } from "./lib/alerting.js";
 import { refreshSecretCache } from "./lib/admin-secret.js";
+
+// Validate all required environment variables before starting any service.
+// Exits immediately with a clear error message if anything is missing.
+validateEnv();
 
 const rawPort = process.env["PORT"];
 

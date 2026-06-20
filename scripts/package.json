@@ -6,6 +6,8 @@
   "scripts": {
     "hello": "tsx ./src/hello.ts",
     "check-stripe-sync": "tsx ./src/check-stripe-sync.ts",
+    "backup-db": "tsx ./src/backup-db.ts",
+    "migration-test": "tsx ./src/migration-test.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
