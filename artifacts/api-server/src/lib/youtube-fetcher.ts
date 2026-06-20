@@ -625,7 +625,10 @@ async function safeFetch(label: string): Promise<void> {
  * - Daily run:   02:00 UTC
  */
 export function startYouTubeFetcher(): void {
-  setTimeout(() => { void safeFetch("startup"); }, 5_000).unref();
+  // NOTE: No startup sweep — quota resets at midnight Pacific.
+  // Running on every restart burns the full daily 9,500-unit budget immediately,
+  // leaving nothing for user searches and the content seeder.
+  // The daily 2AM UTC run is the only sweep that fires.
 
   function scheduleNext(): void {
     const now  = new Date();

@@ -14,8 +14,8 @@
 import { MOCK_VIDEOS, MOCK_CATEGORIES, type MockVideo } from "./mock-data.js";
 import { db } from "@workspace/db";
 import { mediaLibrary } from "@workspace/db";
-import { eq, ilike, or, and, sql } from "drizzle-orm";
-import type { MediaItem } from "@workspace/db";
+import { eq, ilike, or, and, sql, desc } from "drizzle-orm";
+import type { MediaItem, InsertMedia } from "@workspace/db";
 import { isSafeVideo } from "./nsfw-filter.js";
 
 // ── Live YouTube API config ───────────────────────────────────────────────────
@@ -186,6 +186,76 @@ async function dbGetVideoById(videoId: string): Promise<VideoItem | null> {
   } catch {
     return null;
   }
+}
+
+// ── DB browse by type (for drama/movie feeds) ─────────────────────────────────
+const PAGE_SIZE_FEED = 50;
+
+/**
+ * Browse media_library by type with pagination.
+ * Uses a numeric string pageToken as an offset so the caller can paginate
+ * without needing YouTube cursor tokens.
+ */
+async function dbGetByType(
+  type: "drama" | "movie",
+  pageToken: string | undefined,
+): Promise<VideoFeed> {
+  const offset = pageToken ? parseInt(pageToken, 10) : 0;
+  try {
+    const rows = await db
+      .select()
+      .from(mediaLibrary)
+      .where(and(eq(mediaLibrary.isActive, true), sql`${mediaLibrary.type} = ${type}`))
+      .orderBy(desc(mediaLibrary.createdAt))
+      .limit(PAGE_SIZE_FEED)
+      .offset(isNaN(offset) ? 0 : offset);
+
+    const items = rows.map(mlToVideoItem).filter((v): v is VideoItem => v !== null);
+    const nextOffset = offset + PAGE_SIZE_FEED;
+    const nextPageToken = items.length >= PAGE_SIZE_FEED ? String(nextOffset) : null;
+
+    return {
+      items,
+      nextPageToken,
+      prevPageToken: offset > 0 ? String(Math.max(0, offset - PAGE_SIZE_FEED)) : null,
+      totalResults:  null,
+      regionCode:    "ALL",
+      feedType:      type,
+    };
+  } catch {
+    return { items: [], nextPageToken: null, prevPageToken: null, totalResults: 0, regionCode: "ALL", feedType: type };
+  }
+}
+
+/**
+ * Persist VideoItems from a live YouTube search back to media_library
+ * so they're served from DB on subsequent requests (quota-free).
+ */
+function persistYtItemsToDb(items: VideoItem[], type: "drama" | "movie"): void {
+  void (async () => {
+    for (const v of items) {
+      try {
+        await db.insert(mediaLibrary).values({
+          title:        v.title,
+          type,
+          videoUrl:     `https://www.youtube.com/watch?v=${v.id}`,
+          thumbnailUrl: v.thumbnails.high?.url ?? v.thumbnails.medium?.url ?? v.thumbnails.default.url,
+          description:  `${v.channelTitle} — auto-discovered`,
+          country:      v.regionCode ?? "PK",
+          language:     type === "drama" ? "ur" : "hi",
+          source:       "yt-live-feed",
+          isActive:     true,
+          addedBy:      "bot:live-feed",
+          durationSecs: v.duration ? (() => {
+            const m = v.duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
+            if (!m) return null;
+            return (parseInt(m[1] ?? "0") * 3600) + (parseInt(m[2] ?? "0") * 60) + parseInt(m[3] ?? "0");
+          })() : null,
+        } satisfies Partial<InsertMedia>)
+        .onConflictDoNothing({ target: mediaLibrary.videoUrl });
+      } catch { /* ignore */ }
+    }
+  })();
 }
 
 /** Get media_library rows that share words with the given title (for related videos) */
@@ -440,10 +510,57 @@ export async function getVideoFeed(
   pageToken?: string,
   hl = "en"
 ): Promise<VideoFeed> {
-  // LIVE MODE — YouTube mostPopular chart for this region
+  // ── Drama / Movie feeds: always DB-first, supplement with YouTube search ──
+  if (feedType === "drama" || feedType === "movie" || feedType === "movies") {
+    const type: "drama" | "movie" = feedType === "movies" ? "movie" : (feedType as "drama" | "movie");
+    const dbFeed = await dbGetByType(type, pageToken);
+
+    // If DB has enough content, return it immediately (quota-free)
+    if (dbFeed.items.length >= 20) {
+      return { ...dbFeed, regionCode, feedType };
+    }
+
+    // DB is sparse — supplement with live YouTube search and persist results
+    if (hasYouTubeApiKey()) {
+      const queries: Record<string, string> = {
+        drama: "Pakistani drama episode ARY HUM TV urdu 2024",
+        movie: "Hindi Urdu full movie 2024 official",
+      };
+      try {
+        const liveResults = await liveYouTubeSearch(
+          queries[type]!,
+          regionCode,
+          feedType,
+          undefined,
+          hl,
+        );
+        // Persist to DB in background (seeds library for future requests)
+        persistYtItemsToDb(liveResults.items, type);
+
+        const seen = new Set(dbFeed.items.map(v => v.id));
+        const fresh = liveResults.items.filter(v => !seen.has(v.id));
+        const merged = [...dbFeed.items, ...fresh].slice(0, PAGE_SIZE_FEED);
+        return {
+          items: merged,
+          nextPageToken: merged.length >= PAGE_SIZE_FEED ? dbFeed.nextPageToken : null,
+          prevPageToken: dbFeed.prevPageToken,
+          totalResults:  null,
+          regionCode,
+          feedType,
+        };
+      } catch {
+        // Fall through to whatever DB had
+      }
+    }
+
+    return { ...dbFeed, regionCode, feedType };
+  }
+
+  // ── All other feed types: live YouTube API (trending/reels/live) ──────────
   if (hasYouTubeApiKey()) {
     return liveYouTubeFeed(regionCode, categoryId, feedType, pageToken, hl);
   }
+
   // OFFLINE MODE — DB + mock pool
   const regional = byRegion(MOCK_VIDEOS, regionCode);
   let filtered = regional.filter((v) => v.feedTypes.includes(feedType));

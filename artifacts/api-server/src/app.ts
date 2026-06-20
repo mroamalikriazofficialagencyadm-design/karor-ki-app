@@ -17,6 +17,7 @@ import { startSportsScanner } from "./lib/sports-scanner.js";
 import { cdnHeaders }        from "./middleware/cdn-headers.js";
 import { startContentRobot }        from "./lib/content-robot.js";
 import { startBotScheduler }        from "./lib/bot-scheduler.js";
+import { autoSeedIfSparse }         from "./lib/youtube-content-seeder.js";
 import { startSelfHealingScheduler } from "./lib/self-healing/scheduler.js";
 import { startHealthChecker }        from "./lib/health-checker.js";
 import { alertServerStarted, alertMemoryPressure } from "./lib/alerting.js";
@@ -295,6 +296,11 @@ startContentRobot();
 // Start the Media Bot scheduler
 // (Movie/Drama/Clip/Live: every 2m | TMDB/Archive: every 30m | YtScraper: 60m)
 startBotScheduler();
+
+// Auto-seed content on startup if media_library is sparse.
+// Runs 5 s after boot to let DB pool settle. Uses YouTube Data API to discover
+// hundreds of Pakistani dramas and Hindi/Urdu movies. No-ops if already seeded.
+setTimeout(() => { void autoSeedIfSparse(200); }, 5_000);
 
 // Start the Health Monitor — probes all registered servers every 2 min
 // and auto-fails over to backup when the primary has 3 consecutive failures

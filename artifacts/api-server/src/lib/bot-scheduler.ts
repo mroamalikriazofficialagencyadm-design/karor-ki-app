@@ -29,6 +29,7 @@ import {
 import { runTmdbBot }       from "./tmdb-bot.js";
 import { runArchiveBot }    from "./archive-bot.js";
 import { runYtScraperBot }  from "./yt-scraper-bot.js";
+import { runRSSFetcher }    from "./yt-rss-fetcher.js";
 
 // ── DB Pruner ─────────────────────────────────────────────────────────────────
 // Soft-expire: only prune records from sources that refresh themselves frequently
@@ -67,6 +68,7 @@ interface BotEntry {
 const TWO_MINUTES   = 2  * 60 * 1000;
 const THIRTY_MINS   = 30 * 60 * 1000;
 const SIXTY_MINS    = 60 * 60 * 1000;
+const SIX_HOURS     = 6  * 60 * 60 * 1000;
 
 const BOTS: Record<string, BotEntry> = {
   movie:      { section:"movie",       intervalMs: TWO_MINUTES,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
@@ -75,9 +77,14 @@ const BOTS: Record<string, BotEntry> = {
   live:       { section:"live",        intervalMs: TWO_MINUTES,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   tmdb:       { section:"tmdb",        intervalMs: THIRTY_MINS,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   archive:    { section:"archive",     intervalMs: THIRTY_MINS,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  "yt-rss":   { section:"yt-rss",      intervalMs: SIX_HOURS,    lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   "yt-scraper":{ section:"yt-scraper", intervalMs: SIXTY_MINS,   lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   pruner:     { section:"pruner",      intervalMs: 24 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
 };
+
+async function runRSSBot(): Promise<void> {
+  await runRSSFetcher();
+}
 
 const RUNNERS: Record<string, () => Promise<void>> = {
   movie:       runMovieBot,
@@ -86,6 +93,7 @@ const RUNNERS: Record<string, () => Promise<void>> = {
   live:        runLiveBot,
   tmdb:        runTmdbBot,
   archive:     runArchiveBot,
+  "yt-rss":    runRSSBot,
   "yt-scraper":runYtScraperBot,
   pruner:      runDbPruner,
 };
@@ -152,7 +160,7 @@ async function seedFromDb(): Promise<void> {
 export function startBotScheduler(): void {
   if (started) return;
   started = true;
-  logger.info("BotScheduler: starting — Movie(2h) Drama(2h) Clip(2h) Live(30m) TMDB(2h) Archive(2h) YtScraper(4h) Pruner(24h)");
+  logger.info("BotScheduler: starting — Movie(2m) Drama(2m) Clip(2m) Live(2m) TMDB(30m) Archive(30m) YtRSS(6h) YtScraper(60m) Pruner(24h)");
 
   // Seed in-memory timestamps from DB before scheduling
   void seedFromDb().then(() => {
@@ -213,7 +221,7 @@ export interface BotStatus {
 export function getBotSchedulerStatus(): BotStatus[] {
   const labels: Record<string, string> = {
     movie:"Every 2m", drama:"Every 2m", clip:"Every 2m", live:"Every 2m",
-    tmdb:"Every 30m", archive:"Every 30m", "yt-scraper":"Every 60m", pruner:"Every 24h",
+    tmdb:"Every 30m", archive:"Every 30m", "yt-rss":"Every 6h", "yt-scraper":"Every 60m", pruner:"Every 24h",
   };
   return Object.entries(BOTS).map(([key, b]) => ({
     section:      b.section,

@@ -16,6 +16,7 @@ import { logger } from "../lib/logger.js";
 import { getBotSchedulerStatus, triggerBot } from "../lib/bot-scheduler.js";
 import { getHealthCheckerStatus } from "../lib/health-checker.js";
 import { getWatchdogStatus } from "../lib/bot-watchdog.js";
+import { seedContent } from "../lib/youtube-content-seeder.js";
 
 const router = Router();
 
@@ -300,6 +301,31 @@ router.get("/bots/index-progress", async (_req, res) => {
     logger.error({ err }, "GET /bots/index-progress failed");
     res.status(500).json({ error: "Failed to fetch progress" });
   }
+});
+
+// ── POST /api/bots/seed-content ───────────────────────────────────────────────
+// Triggers the YouTube Data API content seeder — discovers and persists
+// hundreds of drama/movie titles into media_library.
+router.post("/bots/seed-content", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  logger.info("admin: manual seed-content triggered");
+  // Fire in background — seeder takes several minutes
+  void seedContent({ force: true })
+    .then(r => logger.info(r, "seed-content: completed"))
+    .catch(err => logger.error({ err }, "seed-content: failed"));
+  res.json({ ok: true, message: "Content seed started in background. Check index-progress for updates." });
+});
+
+// ── POST /api/bots/run-rss ─────────────────────────────────────────────────────
+// Triggers the YouTube RSS channel fetcher — quota-free, fetches latest videos
+// from Pakistani drama + Bollywood movie channels via RSS feeds.
+router.post("/bots/run-rss", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  logger.info("admin: manual run-rss triggered");
+  void triggerBot("yt-rss")
+    .then(ok => logger.info({ ok }, "run-rss: completed"))
+    .catch(err => logger.error({ err }, "run-rss: failed"));
+  res.json({ ok: true, message: "RSS fetch started in background (quota-free). Check index-progress for updates." });
 });
 
 export default router;
