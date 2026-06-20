@@ -24,7 +24,7 @@
 import { Router, type Request, type Response } from "express";
 import { db } from "@workspace/db";
 import { mediaLibrary, dmcaReports, insertDmcaSchema } from "@workspace/db";
-import { eq, and, ilike, sql, desc, or, ne } from "drizzle-orm";
+import { eq, and, ilike, sql, desc, or, ne, asc } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
 
 const router = Router();
@@ -248,6 +248,42 @@ router.get("/catalog/languages", async (_req: Request, res: Response) => {
   } catch (err) {
     logger.error({ err }, "GET /catalog/languages failed");
     res.status(500).json({ error: "Failed to fetch languages" });
+  }
+});
+
+// ── GET /api/catalog/featured ─────────────────────────────────────────────────
+// Returns admin-pinned items, ordered by featured_order ASC.
+// Public endpoint — no auth required; zero DB cost (indexed query).
+router.get("/catalog/featured", async (_req: Request, res: Response) => {
+  try {
+    const items = await db.select({
+      id:           mediaLibrary.id,
+      title:        mediaLibrary.title,
+      type:         mediaLibrary.type,
+      videoUrl:     mediaLibrary.videoUrl,
+      thumbnailUrl: mediaLibrary.thumbnailUrl,
+      posterPath:   mediaLibrary.posterPath,
+      description:  mediaLibrary.description,
+      year:         mediaLibrary.year,
+      language:     mediaLibrary.language,
+      country:      mediaLibrary.country,
+      genre:        mediaLibrary.genre,
+      rating:       mediaLibrary.rating,
+      source:       mediaLibrary.source,
+      durationSecs: mediaLibrary.durationSecs,
+      seriesStatus: mediaLibrary.seriesStatus,
+      isFeatured:   mediaLibrary.isFeatured,
+      featuredOrder: mediaLibrary.featuredOrder,
+    })
+      .from(mediaLibrary)
+      .where(and(eq(mediaLibrary.isFeatured, true), eq(mediaLibrary.isActive, true)))
+      .orderBy(asc(mediaLibrary.featuredOrder))
+      .limit(20);
+
+    res.json({ items });
+  } catch (err) {
+    logger.error({ err }, "GET /catalog/featured failed");
+    res.status(500).json({ error: "Failed to fetch featured items" });
   }
 });
 

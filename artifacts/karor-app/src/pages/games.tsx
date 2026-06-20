@@ -32,17 +32,17 @@ interface GameDef {
 }
 
 const GAME_LIST: GameDef[] = [
-  // ── Racing & Action ───────────────────────────────────────────────────────
+  // ── Top Picks — Ludo · Snake · Car Racing (pinned to front per admin request) ─
+  { id: "ludo",     title: "Ludo",          desc: "Classic board game — race all 4 tokens home before the AI!",           icon: "🎲", genre: "Board",    gradient: "from-amber-500/20 to-orange-600/20",   border: "border-amber-500/25",  featured: true },
+  { id: "snake",    title: "Snake",         desc: "Classic snake arcade — eat apples to grow, don't hit yourself!",        icon: "🐍", genre: "Arcade",   gradient: "from-green-500/20 to-emerald-600/20",  border: "border-green-500/25",  featured: true },
   { id: "racing",   title: "Car Racing",    desc: "Dodge traffic on the highway — how far can you go before crashing?",     icon: "🏎️", genre: "Racing",   gradient: "from-red-500/20 to-orange-600/20",   border: "border-red-500/25",   featured: true, isNew: true },
+  // ── Featured ──────────────────────────────────────────────────────────────
   { id: "breakout", title: "Brick Breaker", desc: "Smash all the bricks with your ball and paddle — classic Breakout fun!", icon: "🧱", genre: "Arcade",   gradient: "from-cyan-500/20 to-blue-600/20",    border: "border-cyan-500/25",  featured: true, isNew: true },
   { id: "pong",     title: "Pong",          desc: "1-player Pong vs a smart AI — first to miss loses a life!",              icon: "🏓", genre: "Sport",    gradient: "from-lime-500/20 to-green-600/20",   border: "border-lime-500/25",  featured: true, isNew: true },
-  // ── Featured ──────────────────────────────────────────────────────────────
-  { id: "ludo",     title: "Ludo",          desc: "Classic board game — race all 4 tokens home before the AI!",           icon: "🎲", genre: "Board",    gradient: "from-amber-500/20 to-orange-600/20",   border: "border-amber-500/25",  featured: true },
   { id: "candy",    title: "Candy Match",   desc: "Candy Crush-style match-3 — swap gems, cascade for big points!",       icon: "💎", genre: "Puzzle",   gradient: "from-pink-500/20 to-fuchsia-600/20",   border: "border-pink-500/25",   featured: true },
   { id: "flappy",   title: "Flappy Bird",  desc: "Tap to fly through pipes — how long can you survive?",                  icon: "🐦", genre: "Arcade",   gradient: "from-sky-500/20 to-blue-600/20",       border: "border-sky-500/25",    featured: true, isNew: true },
   { id: "connect4", title: "Connect Four", desc: "Drop tokens to get 4 in a row — beat the AI!",                          icon: "🔴", genre: "Strategy", gradient: "from-red-500/20 to-orange-600/20",     border: "border-red-500/25",    featured: true, isNew: true },
   { id: "g2048",    title: "2048",          desc: "Slide tiles to merge numbers — reach the legendary 2048 tile!",         icon: "🔢", genre: "Brain",    gradient: "from-yellow-500/20 to-orange-500/20",  border: "border-yellow-500/25", featured: true },
-  { id: "snake",    title: "Snake",         desc: "Classic snake arcade — eat apples to grow, don't hit yourself!",        icon: "🐍", genre: "Arcade",   gradient: "from-green-500/20 to-emerald-600/20",  border: "border-green-500/25",  featured: true },
   // ── Casual ────────────────────────────────────────────────────────────────
   { id: "tictactoe", title: "Tic Tac Toe",          desc: "Beat the computer — 3 in a row wins",                 icon: "⭕", genre: "Strategy",  gradient: "from-blue-500/15 to-indigo-600/15",    border: "border-blue-500/20"   },
   { id: "memory",    title: "Memory Match",          desc: "Find all 8 matching pairs as fast as you can",        icon: "🃏", genre: "Memory",    gradient: "from-purple-500/15 to-pink-600/15",    border: "border-purple-500/20" },

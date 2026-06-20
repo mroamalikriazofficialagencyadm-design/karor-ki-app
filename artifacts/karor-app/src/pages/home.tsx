@@ -18,7 +18,7 @@ import { HeroBanner } from "@/components/home/HeroBanner";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import {
   Film, PlayCircle, TrendingUp, Sparkles, Loader2, X, Flag, CheckCircle2, Eye,
-  Flame, Zap, Crown, ArrowRight,
+  Flame, Zap, Crown, ArrowRight, Pin, Star,
 } from "lucide-react";
 import {
   useInfiniteDiscover, useInfiniteCatalog, type CatalogItem,
@@ -29,6 +29,8 @@ import { useLocation, Link } from "wouter";
 import { ReportVideoModal } from "@/components/video/ReportVideoModal";
 import { LiveSportsStrip }  from "@/components/sports/LiveSportsStrip";
 import { AdBanner }         from "@/components/ads/AdBanner";
+
+const BASE = (import.meta.env.BASE_URL as string).replace(/\/$/, "");
 
 // ── URL helpers ───────────────────────────────────────────────────────────────
 function youtubeId(url: string): string | null {
@@ -313,6 +315,159 @@ function CatalogCard({
   );
 }
 
+// ── Featured Spotlight (admin-pinned items) ───────────────────────────────────
+interface FeaturedItem extends CatalogItem {
+  isFeatured?:   boolean;
+  featuredOrder?: number;
+}
+
+function FeaturedSpotlight({ onPlay }: { onPlay: (item: CatalogItem) => void }) {
+  const [items, setItems] = useState<FeaturedItem[]>([]);
+  const [, navigate]      = useLocation();
+
+  useEffect(() => {
+    fetch(`${BASE}/api/catalog/featured`)
+      .then(r => r.ok ? r.json() as Promise<{ items: FeaturedItem[] }> : { items: [] })
+      .then(d => setItems(d.items))
+      .catch(() => undefined);
+  }, []);
+
+  if (items.length === 0) return null;
+
+  return (
+    <section className="container mx-auto px-4 pb-4">
+      <div className="flex items-center gap-2 mb-3">
+        <Star className="w-4 h-4 text-yellow-400 fill-yellow-400" />
+        <h2 className="text-sm font-black text-white tracking-wide uppercase">Admin's Picks</h2>
+        <span className="ml-1 text-[10px] text-white/30">· Curated spotlight</span>
+      </div>
+      <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
+        {items.map(item => {
+          const ytId   = youtubeId(item.videoUrl);
+          const archId = archiveId(item.videoUrl);
+          const thumb  = item.thumbnailUrl
+            ?? (ytId   ? ytThumb(ytId)        : null)
+            ?? (archId ? archiveThumb(archId) : null)
+            ?? (item.posterPath ? `https://image.tmdb.org/t/p/w500${item.posterPath}` : null);
+
+          function handleClick() {
+            if (ytId) navigate(`/watch/${ytId}`);
+            else onPlay(item);
+          }
+
+          return (
+            <motion.div
+              key={item.id}
+              whileTap={{ scale: 0.97 }}
+              onClick={handleClick}
+              className="flex-shrink-0 w-36 cursor-pointer group"
+            >
+              <div className="relative rounded-xl overflow-hidden border-2 border-yellow-500/40 bg-white/5 shadow-[0_0_12px_rgba(234,179,8,0.15)]" style={{ paddingTop: "56.25%" }}>
+                {thumb ? (
+                  <img src={thumb} alt={item.title} loading="lazy"
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                ) : (
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <Film className="w-6 h-6 text-white/10" />
+                  </div>
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
+                <div className="absolute top-1.5 left-1.5 flex items-center gap-0.5 bg-yellow-500/90 backdrop-blur-sm px-1.5 py-0.5 rounded-md">
+                  <Pin className="w-2.5 h-2.5 text-black fill-black" />
+                  <span className="text-[8px] font-black text-black">PINNED</span>
+                </div>
+                {item.rating && (
+                  <div className="absolute bottom-1.5 right-1.5 text-[8px] text-yellow-300 bg-black/75 px-1 py-0.5 rounded font-semibold">
+                    ★ {item.rating}
+                  </div>
+                )}
+              </div>
+              <p className="text-white text-[11px] font-semibold leading-snug line-clamp-2 mt-1.5 px-0.5">{item.title}</p>
+            </motion.div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+// ── New Arrivals row (8 most recently added items) ────────────────────────────
+function NewArrivalsRow({ onPlay }: { onPlay: (item: CatalogItem) => void }) {
+  const [, navigate] = useLocation();
+  const { data, isLoading } = useInfiniteCatalog({ sort: "new", limit: 8 });
+  const items = useMemo(() => {
+    const seen = new Set<number>();
+    const out: CatalogItem[] = [];
+    for (const page of data?.pages ?? []) {
+      for (const item of page.items) {
+        if (!seen.has(item.id) && out.length < 8) { seen.add(item.id); out.push(item); }
+      }
+    }
+    return out;
+  }, [data]);
+
+  if (!isLoading && items.length === 0) return null;
+
+  return (
+    <section className="container mx-auto px-4 pb-5">
+      <div className="flex items-center gap-2 mb-3">
+        <Zap className="w-4 h-4 text-emerald-400" />
+        <h2 className="text-sm font-black text-white tracking-wide uppercase">New Arrivals</h2>
+        <span className="ml-1 text-[10px] text-white/30">· Just added</span>
+      </div>
+      <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">
+        {isLoading
+          ? Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="flex-shrink-0 w-32 rounded-xl bg-white/[0.03] border border-white/8 overflow-hidden animate-pulse">
+              <div className="bg-white/5" style={{ paddingTop: "56.25%" }} />
+              <div className="p-2 space-y-1.5">
+                <div className="h-2.5 bg-white/8 rounded w-3/4" />
+                <div className="h-2 bg-white/5 rounded w-1/2" />
+              </div>
+            </div>
+          ))
+          : items.map(item => {
+            const ytId   = youtubeId(item.videoUrl);
+            const archId = archiveId(item.videoUrl);
+            const thumb  = item.thumbnailUrl
+              ?? (ytId   ? ytThumb(ytId)        : null)
+              ?? (archId ? archiveThumb(archId) : null)
+              ?? (item.posterPath ? `https://image.tmdb.org/t/p/w500${item.posterPath}` : null);
+
+            function handleClick() {
+              if (ytId) navigate(`/watch/${ytId}`);
+              else onPlay(item);
+            }
+
+            return (
+              <motion.div
+                key={item.id}
+                whileTap={{ scale: 0.97 }}
+                onClick={handleClick}
+                className="flex-shrink-0 w-32 cursor-pointer group rounded-xl overflow-hidden bg-white/[0.03] border border-white/8 hover:border-emerald-500/25 transition-all"
+              >
+                <div className="relative bg-white/5" style={{ paddingTop: "56.25%" }}>
+                  {thumb ? (
+                    <img src={thumb} alt={item.title} loading="lazy"
+                      className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                  ) : (
+                    <div className="absolute inset-0 flex items-center justify-center">
+                      <Film className="w-5 h-5 text-white/10" />
+                    </div>
+                  )}
+                  <div className="absolute top-1 left-1 bg-emerald-500/90 px-1 py-0.5 rounded text-[8px] font-black text-white">NEW</div>
+                </div>
+                <div className="p-2">
+                  <p className="text-white text-[11px] font-semibold line-clamp-2 leading-snug">{item.title}</p>
+                </div>
+              </motion.div>
+            );
+          })}
+      </div>
+    </section>
+  );
+}
+
 // ── Tab content section (infinite scroll from DB) ─────────────────────────────
 const GRID_CLASS =
   "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-4";
@@ -522,6 +677,9 @@ export default function Home() {
         />
       </section>
 
+      {/* ── Admin's Picks (Featured Spotlight — only shows when items are pinned) ── */}
+      <FeaturedSpotlight onPlay={handlePlay} />
+
       {/* ── Premium subscription promo ────────────────────────────────────── */}
       <section className="container mx-auto px-4 pb-4 -mt-4">
         <Link href="/vip">
@@ -573,6 +731,9 @@ export default function Home() {
 
         {/* ── Live Sports Intelligence Strip ─────────────────────────────── */}
         <LiveSportsStrip />
+
+        {/* ── New Arrivals horizontal scroll row ─────────────────────────── */}
+        <NewArrivalsRow onPlay={handlePlay} />
 
         {/* ── Scrollable filter pills (Explore · New · Popular · Dramas · Movies · Reels) ── */}
         <div className="flex gap-2 overflow-x-auto pb-3 mb-6 scrollbar-none -mx-4 px-4 sm:mx-0 sm:px-0">

@@ -12,6 +12,8 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AdMobProvider } from "@/contexts/AdMobContext";
 import { AppOpenAd }    from "@/components/ads/AppOpenAd";
+import { AudioProvider }          from "@/contexts/AudioContext";
+import { FloatingAudioControl }   from "@/components/audio/FloatingAudioControl";
 import { NetworkStatus }    from "@/components/network/NetworkStatus";
 import { HelpChatWidget }   from "@/components/support/HelpChatWidget";
 import { WebViewProvider }        from "@/context/WebViewContext";
@@ -175,9 +177,13 @@ function App() {
             <AuthProvider>
             <WebViewProvider>
               <AdMobProvider>
-                {/* App Open Ad — shown once per session on cold start */}
-                <AppOpenAd />
-                <SecurityShell />
+                <AudioProvider>
+                  {/* App Open Ad — shown once per session on cold start */}
+                  <AppOpenAd />
+                  <SecurityShell />
+                  {/* Global floating audio control — always visible above bottom nav */}
+                  <FloatingAudioControl />
+                </AudioProvider>
               </AdMobProvider>
               {/*
                 AppWebView lives outside <Router> so the iframe is NEVER

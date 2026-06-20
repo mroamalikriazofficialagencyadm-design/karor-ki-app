@@ -15,7 +15,7 @@ import { useWebView } from "@/context/WebViewContext";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Lock, Plus, Pencil, Trash2, X, Check, ExternalLink,
-  Film, Tv, PlaySquare, Globe, AlertCircle, Loader2, RefreshCw,
+  Film, Tv, PlaySquare, Globe, AlertCircle, Loader2, RefreshCw, Star,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { COUNTRY_OPTIONS, getLangForCountry, getLangName, flagEmoji, LANGUAGE_OPTIONS } from "@/lib/country-language";
@@ -30,6 +30,7 @@ interface MediaItem {
   videoUrl: string; country: string; language: string;
   thumbnailUrl: string | null; description: string | null;
   year: number | null; durationSecs: number | null; isActive: boolean;
+  isFeatured: boolean;
   createdAt: string;
 }
 interface BrowseResponse { items: MediaItem[]; total: number; pages: number; }
@@ -274,6 +275,7 @@ export default function AdminContentPage() {
   const [showAdd,   setShowAdd]   = useState(false);
   const [editing,   setEditing]   = useState<MediaItem | null>(null);
   const [deleting,  setDeleting]  = useState<number | null>(null);
+  const [pinning,   setPinning]   = useState<number | null>(null);
   const [page,      setPage]      = useState(1);
 
   const fetchItems = useCallback(async () => {
@@ -313,6 +315,23 @@ export default function AdminContentPage() {
       await fetch(api(`/media/${id}`), { method: "DELETE", headers: { "X-Admin-Secret": secret } });
       void fetchItems();
     } finally { setDeleting(null); }
+  };
+
+  const handleToggleFeatured = async (id: number, currentlyFeatured: boolean) => {
+    setPinning(id);
+    try {
+      if (currentlyFeatured) {
+        await fetch(api(`/admin/media/${id}/feature`), { method: "DELETE", headers: { "X-Admin-Secret": secret } });
+      } else {
+        await fetch(api(`/admin/media/${id}/feature`), {
+          method: "POST",
+          headers: { "X-Admin-Secret": secret, "Content-Type": "application/json" },
+          body: JSON.stringify({ order: 0 }),
+        });
+      }
+      void fetchItems();
+    } catch { /* ignore */ }
+    finally { setPinning(null); }
   };
 
   // ── Auth gate ───────────────────────────────────────────────────────────────
@@ -472,6 +491,21 @@ export default function AdminContentPage() {
 
                 {/* Actions */}
                 <div className="flex items-center gap-1.5 flex-shrink-0">
+                  {/* Pin/unpin to homepage Featured Spotlight */}
+                  <button
+                    onClick={() => handleToggleFeatured(item.id, item.isFeatured)}
+                    disabled={pinning === item.id}
+                    title={item.isFeatured ? "Unpin from homepage" : "Pin to homepage spotlight"}
+                    className={cn(
+                      "w-8 h-8 rounded-lg flex items-center justify-center transition-all disabled:opacity-50",
+                      item.isFeatured
+                        ? "bg-yellow-500/20 border border-yellow-500/30 hover:bg-yellow-500/30"
+                        : "bg-white/5 hover:bg-yellow-500/10 hover:border hover:border-yellow-500/20",
+                    )}>
+                    {pinning === item.id
+                      ? <Loader2 className="w-3.5 h-3.5 text-yellow-400 animate-spin" />
+                      : <Star className={cn("w-3.5 h-3.5", item.isFeatured ? "text-yellow-400 fill-yellow-400" : "text-white/35")} />}
+                  </button>
                   <button
                     onClick={() => openWebView({ url: item.videoUrl, title: item.title, type: "browser" })}
                     className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center hover:bg-white/10 transition-colors">

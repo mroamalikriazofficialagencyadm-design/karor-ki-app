@@ -39,6 +39,9 @@ export const mediaLibrary = pgTable("media_library", {
   // "pending"    = series found but incomplete (missing EP1, < 5 eps, or gaps)
   // "complete"   = series has EP1, ≥5 consecutive episodes — binge-ready
   seriesStatus:  text("series_status").default("standalone"),
+  // Admin Spotlight — items pinned by admin appear at the top of the homepage
+  isFeatured:    boolean("is_featured").default(false).notNull(),
+  featuredOrder: integer("featured_order").default(0).notNull(),
   createdAt:     timestamp("created_at").defaultNow().notNull(),
   updatedAt:     timestamp("updated_at").defaultNow().notNull(),
 }, (t) => [

@@ -17,6 +17,7 @@ import {
   siteSettings,
   adminNotifications,
 } from "@workspace/db/schema";
+import { mediaLibrary } from "@workspace/db";
 import { desc, ilike, or, count, sql, eq } from "drizzle-orm";
 import os from "node:os";
 import { getUncachableStripeClient } from "../lib/stripeClient.js";
@@ -821,6 +822,52 @@ router.get("/admin/billing/summary", async (req: Request, res: Response) => {
   } catch (err) {
     req.log.error({ err }, "admin/billing/summary failed");
     res.status(500).json({ error: "Failed to fetch billing summary" });
+  }
+});
+
+// ── POST /api/admin/media/:id/feature ────────────────────────────────────────
+// Pin a media item to the homepage Featured Spotlight.
+// Body: { order?: number }  (lower order = shown first, default 0)
+router.post("/admin/media/:id/feature", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const id    = parseInt(String(req.params["id"] ?? ""), 10);
+  const order = typeof req.body?.order === "number" ? req.body.order : 0;
+  if (Number.isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+
+  try {
+    const [updated] = await db.update(mediaLibrary)
+      .set({ isFeatured: true, featuredOrder: order, updatedAt: new Date() })
+      .where(eq(mediaLibrary.id, id))
+      .returning({ id: mediaLibrary.id, title: mediaLibrary.title, isFeatured: mediaLibrary.isFeatured });
+
+    if (!updated) { res.status(404).json({ error: "Item not found" }); return; }
+    req.log.info({ id, order }, "media item pinned to featured spotlight");
+    res.json({ ok: true, item: updated });
+  } catch (err) {
+    req.log.error({ err }, "admin/media/:id/feature POST failed");
+    res.status(500).json({ error: "Failed to feature item" });
+  }
+});
+
+// ── DELETE /api/admin/media/:id/feature ──────────────────────────────────────
+// Unpin a media item from the homepage Featured Spotlight.
+router.delete("/admin/media/:id/feature", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const id = parseInt(String(req.params["id"] ?? ""), 10);
+  if (Number.isNaN(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+
+  try {
+    const [updated] = await db.update(mediaLibrary)
+      .set({ isFeatured: false, featuredOrder: 0, updatedAt: new Date() })
+      .where(eq(mediaLibrary.id, id))
+      .returning({ id: mediaLibrary.id });
+
+    if (!updated) { res.status(404).json({ error: "Item not found" }); return; }
+    req.log.info({ id }, "media item unpinned from featured spotlight");
+    res.json({ ok: true });
+  } catch (err) {
+    req.log.error({ err }, "admin/media/:id/feature DELETE failed");
+    res.status(500).json({ error: "Failed to unfeature item" });
   }
 });
 
