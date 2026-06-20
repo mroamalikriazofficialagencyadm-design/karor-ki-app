@@ -132,10 +132,10 @@ export const cache = new TTLCache();
 setInterval(() => cache.evictExpired(), 10 * 60 * 1000);
 
 export const TTL = {
-  VIDEO_DETAIL: 30 * 60 * 1000,
-  FEED:         5  * 60 * 1000,
-  TRENDING:     5  * 60 * 1000,
-  SEARCH:       30 * 60 * 1000,   // 30 min — keeps repeated searches instant
-  CATEGORIES:   60 * 60 * 1000,
-  REGION:       60 * 60 * 1000,
+  VIDEO_DETAIL: 120 * 60 * 1000,  // 2 hr  — was 30 min; detail rarely changes
+  FEED:          15 * 60 * 1000,  // 15 min — was 5 min; cuts trending API calls 3×
+  TRENDING:      15 * 60 * 1000,  // 15 min — was 5 min
+  SEARCH:        30 * 60 * 1000,  // 30 min — repeated searches stay instant
+  CATEGORIES:   360 * 60 * 1000,  // 6 hr   — was 1 hr; categories never change
+  REGION:        60 * 60 * 1000,  // 1 hr   — unchanged
 } as const;

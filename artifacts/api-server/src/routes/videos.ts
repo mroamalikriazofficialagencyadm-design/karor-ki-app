@@ -34,11 +34,22 @@ router.get("/videos/feed", async (req, res) => {
   try {
     const regionCode = typeof req.query.regionCode === "string" ? req.query.regionCode : "US";
     const categoryId = typeof req.query.categoryId === "string" ? req.query.categoryId : undefined;
-    const feedType = typeof req.query.feedType === "string" ? req.query.feedType : "trending";
-    const pageToken = typeof req.query.pageToken === "string" ? req.query.pageToken : undefined;
-    const hl = typeof req.query.hl === "string" ? req.query.hl : "en";
+    const feedType   = typeof req.query.feedType   === "string" ? req.query.feedType   : "trending";
+    const pageToken  = typeof req.query.pageToken  === "string" ? req.query.pageToken  : undefined;
+    const hl         = typeof req.query.hl         === "string" ? req.query.hl         : "en";
+
+    // Cache per region+category+type+page — 15-min TTL cuts quota by 3×
+    const cacheKey = `feed:${regionCode}:${categoryId ?? ""}:${feedType}:${pageToken ?? ""}:${hl}`;
+    const cached = cache.get<VideoFeed>(cacheKey);
+    if (cached) {
+      res.setHeader("X-Cache", "HIT");
+      res.json(cached);
+      return;
+    }
 
     const feed = await getVideoFeed(regionCode, categoryId, feedType, pageToken, hl);
+    cache.set(cacheKey, feed, TTL.FEED);
+    res.setHeader("X-Cache", "MISS");
     res.json(feed);
   } catch (err) {
     req.log.error({ err }, "Failed to fetch video feed");
@@ -52,7 +63,18 @@ router.get("/videos/trending", async (req, res) => {
     const categoryId = typeof req.query.categoryId === "string" ? req.query.categoryId : undefined;
     const maxResults = typeof req.query.maxResults === "string" ? parseInt(req.query.maxResults, 10) : 20;
 
+    // Cache trending per region+category — 15-min TTL
+    const cacheKey = `trending:${regionCode}:${categoryId ?? ""}:${maxResults}`;
+    const cached = cache.get<VideoFeed>(cacheKey);
+    if (cached) {
+      res.setHeader("X-Cache", "HIT");
+      res.json(cached);
+      return;
+    }
+
     const feed = await getTrendingVideos(regionCode, categoryId, maxResults);
+    cache.set(cacheKey, feed, TTL.TRENDING);
+    res.setHeader("X-Cache", "MISS");
     res.json(feed);
   } catch (err) {
     req.log.error({ err }, "Failed to fetch trending videos");

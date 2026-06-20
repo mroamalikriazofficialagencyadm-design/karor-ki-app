@@ -17,60 +17,60 @@ import { mediaLibrary } from "@workspace/db";
 import { eq, ilike, or, and, sql, desc } from "drizzle-orm";
 import type { MediaItem, InsertMedia } from "@workspace/db";
 import { isSafeVideo } from "./nsfw-filter.js";
+import { KEY_POOL, UNIT_COST } from "./quota-tracker.js";
 
 // ── Live YouTube API config ───────────────────────────────────────────────────
 const YT_API_BASE = "https://www.googleapis.com/youtube/v3";
-const YT_API_KEY  = process.env.YOUTUBE_API_KEY ?? "";
 
-/** True when the YouTube Data API key is configured — enables live mode */
+/** True when at least one YouTube Data API key is configured */
 export function hasYouTubeApiKey(): boolean {
-  return YT_API_KEY.trim().length > 0;
-}
-
-// ── Quota tracking ────────────────────────────────────────────────────────────
-/** Unix timestamp (ms) until which the YouTube quota is considered exhausted */
-let quotaExhaustedUntil: number | null = null;
-
-/**
- * Mark YouTube quota as exhausted until midnight Pacific Time (08:00 UTC next day).
- * YouTube quota resets at midnight PT regardless of server timezone.
- */
-function markQuotaExhausted(): void {
-  const now = new Date();
-  // Next 08:00 UTC (≈ midnight PT) — quota always resets there
-  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 8, 0, 0));
-  quotaExhaustedUntil = reset.getTime();
-}
-
-function isQuotaExhaustedNow(): boolean {
-  if (!quotaExhaustedUntil) return false;
-  if (Date.now() >= quotaExhaustedUntil) { quotaExhaustedUntil = null; return false; }
-  return true;
+  return KEY_POOL.isConfigured;
 }
 
 /** Exported quota status — consumed by the admin dashboard API route */
-export function getYouTubeQuotaStatus(): { exhausted: boolean; resetsAt: string | null } {
-  if (!quotaExhaustedUntil || Date.now() >= quotaExhaustedUntil) {
-    quotaExhaustedUntil = null;
-    return { exhausted: false, resetsAt: null };
-  }
-  return { exhausted: true, resetsAt: new Date(quotaExhaustedUntil).toISOString() };
+export function getYouTubeQuotaStatus() {
+  return KEY_POOL.getStatus();
 }
 
 /**
- * Read a fetch Response text and mark quota exhausted if YouTube returned a
- * quotaExceeded / dailyLimitExceeded / rateLimitExceeded reason.
- * Returns the text so callers can include it in their error message.
+ * Fetch a YouTube API URL with automatic key rotation.
+ *
+ * 1. Stamps the active key onto the URL.
+ * 2. Fires the request.
+ * 3. On 403 quotaExceeded → marks key exhausted, rotates, retries ONCE with
+ *    the next available key (up to 1 retry per call).
+ * 4. Returns { res, usedKey } so callers can track units against the right key.
  */
-async function checkAndMarkQuota(res: Response): Promise<string> {
-  const text = await res.text().catch(() => "");
-  if (
-    res.status === 403 &&
-    (text.includes("quotaExceeded") || text.includes("dailyLimitExceeded") || text.includes("rateLimitExceeded"))
-  ) {
-    markQuotaExhausted();
+async function ytApiFetch(url: URL): Promise<{ res: Response; usedKey: string }> {
+  const key = KEY_POOL.activeKey();
+  if (!key) throw new Error("All YouTube API keys exhausted — falling back to DB");
+
+  url.searchParams.set("key", key);
+  const res = await fetch(url.toString());
+
+  if (res.status === 403) {
+    const text = await res.clone().text().catch(() => "");
+    const isQuotaErr =
+      text.includes("quotaExceeded") ||
+      text.includes("dailyLimitExceeded") ||
+      text.includes("rateLimitExceeded");
+
+    if (isQuotaErr) {
+      KEY_POOL.markExhausted(key);
+
+      // One automatic retry with the next key
+      const nextKey = KEY_POOL.activeKey();
+      if (nextKey) {
+        url.searchParams.set("key", nextKey);
+        const retryRes = await fetch(url.toString());
+        return { res: retryRes, usedKey: nextKey };
+      }
+      // No key left
+      throw new Error("All YouTube API keys exhausted after rotation");
+    }
   }
-  return text;
+
+  return { res, usedKey: key };
 }
 
 export interface Thumbnail {
@@ -440,12 +440,9 @@ async function ytFetchDetails(ids: string[], regionCode: string, feedType: strin
   const url = new URL(`${YT_API_BASE}/videos`);
   url.searchParams.set("part", "snippet,contentDetails,statistics");
   url.searchParams.set("id", ids.join(","));
-  url.searchParams.set("key", YT_API_KEY);
-  const res = await fetch(url.toString());
-  if (!res.ok) {
-    const text = await checkAndMarkQuota(res);
-    throw new Error(`YouTube /videos ${res.status}: ${text.slice(0, 200)}`);
-  }
+  const { res, usedKey } = await ytApiFetch(url);
+  if (!res.ok) throw new Error(`YouTube /videos ${res.status}`);
+  KEY_POOL.trackUnits(usedKey, UNIT_COST.VIDEOS);
   const data = await res.json() as YTListResponse<YTVideoItem>;
   return (data.items ?? [])
     .map((v) => ytVideoToItem(v, regionCode, feedType))
@@ -472,17 +469,14 @@ async function liveYouTubeSearch(
   url.searchParams.set("regionCode", regionCode);
   url.searchParams.set("hl", hl);
   url.searchParams.set("maxResults", "20");
-  url.searchParams.set("key", YT_API_KEY);
   if (pageToken)             url.searchParams.set("pageToken", pageToken);
   if (feedType === "live")   url.searchParams.set("eventType", "live");
   if (feedType === "reels")  url.searchParams.set("videoDuration", "short");
   if (feedType === "movies") url.searchParams.set("videoType", "movie");
 
-  const res = await fetch(url.toString());
-  if (!res.ok) {
-    const text = await checkAndMarkQuota(res);
-    throw new Error(`YouTube /search ${res.status}: ${text.slice(0, 200)}`);
-  }
+  const { res, usedKey } = await ytApiFetch(url);
+  if (!res.ok) throw new Error(`YouTube /search ${res.status}`);
+  KEY_POOL.trackUnits(usedKey, UNIT_COST.SEARCH);
   const data = await res.json() as YTListResponse<YTSearchItem>;
 
   const ids = (data.items ?? []).map((i) => i.id.videoId).filter(Boolean);
@@ -514,15 +508,12 @@ async function liveYouTubeFeed(
   url.searchParams.set("regionCode", regionCode);
   url.searchParams.set("hl", hl);
   url.searchParams.set("maxResults", "20");
-  url.searchParams.set("key", YT_API_KEY);
   if (pageToken) url.searchParams.set("pageToken", pageToken);
   if (categoryId) url.searchParams.set("videoCategoryId", categoryId);
 
-  const res = await fetch(url.toString());
-  if (!res.ok) {
-    const text = await checkAndMarkQuota(res);
-    throw new Error(`YouTube /videos trending ${res.status}: ${text.slice(0, 200)}`);
-  }
+  const { res, usedKey } = await ytApiFetch(url);
+  if (!res.ok) throw new Error(`YouTube /videos trending ${res.status}`);
+  KEY_POOL.trackUnits(usedKey, UNIT_COST.VIDEOS);
   const data = await res.json() as YTListResponse<YTVideoItem>;
 
   const items = (data.items ?? [])
@@ -546,9 +537,9 @@ async function liveYouTubeVideoById(videoId: string): Promise<VideoItem | null> 
   const url = new URL(`${YT_API_BASE}/videos`);
   url.searchParams.set("part", "snippet,contentDetails,statistics");
   url.searchParams.set("id", videoId);
-  url.searchParams.set("key", YT_API_KEY);
-  const res = await fetch(url.toString());
+  const { res, usedKey } = await ytApiFetch(url);
   if (!res.ok) return null;
+  KEY_POOL.trackUnits(usedKey, UNIT_COST.VIDEOS);
   const data = await res.json() as YTListResponse<YTVideoItem>;
   const v = data.items?.[0];
   if (!v) return null;
@@ -612,7 +603,7 @@ export async function getVideoFeed(
   }
 
   // ── All other feed types: live YouTube API (trending/reels/live) ──────────
-  if (hasYouTubeApiKey() && !isQuotaExhaustedNow()) {
+  if (KEY_POOL.canMakeRequests()) {
     try {
       return await liveYouTubeFeed(regionCode, categoryId, feedType, pageToken, hl);
     } catch {
@@ -635,7 +626,7 @@ export async function getTrendingVideos(
   maxResults = 20
 ): Promise<VideoFeed> {
   // LIVE MODE — YouTube mostPopular chart
-  if (hasYouTubeApiKey() && !isQuotaExhaustedNow()) {
+  if (KEY_POOL.canMakeRequests()) {
     try {
       return await liveYouTubeFeed(regionCode, categoryId, "trending", undefined, "en");
     } catch {
@@ -658,7 +649,7 @@ export async function searchVideos(
   hl = "en"
 ): Promise<VideoFeed> {
   // LIVE MODE — direct YouTube search, results in YouTube's own order
-  if (hasYouTubeApiKey() && !isQuotaExhaustedNow()) {
+  if (KEY_POOL.canMakeRequests()) {
     try {
       return await liveYouTubeSearch(q, regionCode, feedType, pageToken, hl);
     } catch {
