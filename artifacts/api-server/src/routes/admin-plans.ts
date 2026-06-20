@@ -258,26 +258,17 @@ router.post("/admin/otp/generate", async (req: Request, res: Response) => {
   }
 });
 
-// ── POST /api/admin/change-password — OTP-gated password change ───────────
+// ── POST /api/admin/change-password — direct password change ──────────────
 router.post("/admin/change-password", async (req: Request, res: Response) => {
   if (!requireAdmin(req, res)) return;
-  const { newPassword, otpCode } = req.body as { newPassword?: string; otpCode?: string };
+  const { newPassword } = req.body as { newPassword?: string };
   if (!newPassword || newPassword.trim().length < 8) {
     res.status(400).json({ error: "New password must be at least 8 characters." });
     return;
   }
-  if (!otpCode?.trim()) {
-    res.status(400).json({ error: "OTP code is required." });
-    return;
-  }
   try {
-    const valid = await verifyOtp(otpCode.trim(), "password_change", req.ip ?? undefined);
-    if (!valid) {
-      res.status(401).json({ error: "Invalid or expired OTP." });
-      return;
-    }
     await setAdminSecret(newPassword.trim());
-    logger.info("Admin password changed via OTP");
+    logger.info("Admin password changed");
     res.json({ ok: true, message: "Password changed. Please sign in again with your new password." });
   } catch (err) {
     logger.error({ err }, "POST /admin/change-password failed");

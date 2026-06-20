@@ -1111,15 +1111,13 @@ function WalletSection({ secret }: { secret: string }) {
 }
 
 // ─── Security sub-section ───────────────────────────────────────────────────
-type PwStep = "idle" | "form" | "otp" | "done";
+type PwStep = "idle" | "form" | "done";
 
 function SecuritySection({ secret, onPasswordChanged }: { secret: string; onPasswordChanged: () => void }) {
   const [step, setStep]           = useState<PwStep>("idle");
   const [newPw, setNewPw]         = useState("");
   const [confirmPw, setConfirmPw] = useState("");
   const [showPw, setShowPw]       = useState(false);
-  const [genCode, setGenCode]     = useState("");
-  const [otpInput, setOtpInput]   = useState("");
   const [err, setErr]             = useState("");
   const [busy, setBusy]           = useState(false);
 
@@ -1139,27 +1137,14 @@ function SecuritySection({ secret, onPasswordChanged }: { secret: string; onPass
     setCheckBusy(false);
   }
 
-  async function requestOtp() {
+  async function updatePassword() {
     if (newPw.length < 8) { setErr("Password must be at least 8 characters"); return; }
     if (newPw !== confirmPw) { setErr("Passwords do not match"); return; }
     setBusy(true); setErr("");
     try {
-      const d = await apiFetch("/admin/otp/generate", secret, {
-        method: "POST", body: JSON.stringify({ purpose: "password_change" }),
-      });
-      setGenCode(d.code as string);
-      setStep("otp");
-    } catch (e) { setErr(String(e)); }
-    setBusy(false);
-  }
-
-  async function confirmChange() {
-    if (!otpInput.trim()) { setErr("Enter the OTP code shown above"); return; }
-    setBusy(true); setErr("");
-    try {
       await apiFetch("/admin/change-password", secret, {
         method: "POST",
-        body: JSON.stringify({ newPassword: newPw, otpCode: otpInput.trim() }),
+        body: JSON.stringify({ newPassword: newPw }),
       });
       setStep("done");
     } catch (e) { setErr(String(e)); }
@@ -1222,7 +1207,7 @@ function SecuritySection({ secret, onPasswordChanged }: { secret: string; onPass
           <h3 className="text-white font-semibold text-sm">Change Admin Password</h3>
         </div>
         <p className="text-white/40 text-xs leading-relaxed">
-          An OTP is required to authorise the change. After success you will be signed out
+          Enter and confirm your new password. After success you will be signed out
           and must log in again with the new password.
         </p>
 
@@ -1261,35 +1246,9 @@ function SecuritySection({ secret, onPasswordChanged }: { secret: string; onPass
                 className="px-3 py-2 rounded-lg border border-white/10 text-white/50 text-sm hover:text-white/70 transition-colors">
                 Cancel
               </button>
-              <button onClick={requestOtp} disabled={busy}
+              <button onClick={updatePassword} disabled={busy}
                 className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50">
-                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Lock className="w-3.5 h-3.5" /> Request OTP</>}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {step === "otp" && (
-          <div className="space-y-4">
-            <div className="bg-black/40 border border-emerald-500/20 rounded-xl p-4 text-center">
-              <p className="text-white/40 text-xs mb-2">One-time password-change code — valid for 5 minutes</p>
-              <p className="text-emerald-400 font-mono text-3xl font-bold tracking-[0.35em]">{genCode}</p>
-            </div>
-            <div>
-              <label className="text-white/40 text-xs">Enter OTP to confirm password change</label>
-              <input value={otpInput} onChange={e => setOtpInput(e.target.value)}
-                maxLength={6} placeholder="_ _ _ _ _ _"
-                className="w-full mt-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-white text-center text-xl font-mono tracking-[0.5em] focus:outline-none focus:border-emerald-500/50" />
-            </div>
-            {err && <p className="text-red-400 text-xs">{err}</p>}
-            <div className="flex gap-2">
-              <button onClick={() => { setStep("form"); setOtpInput(""); setErr(""); }}
-                className="px-3 py-2 rounded-lg border border-white/10 text-white/50 text-sm hover:text-white/70 transition-colors">
-                Back
-              </button>
-              <button onClick={confirmChange} disabled={busy}
-                className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50">
-                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <><CheckCircle2 className="w-3.5 h-3.5" /> Confirm Change</>}
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Lock className="w-3.5 h-3.5" /> Update Password</>}
               </button>
             </div>
           </div>
@@ -1316,9 +1275,7 @@ function SecuritySection({ secret, onPasswordChanged }: { secret: string; onPass
         <p className="text-white/30 text-xs font-medium uppercase tracking-widest">Security notes</p>
         <ul className="space-y-1 text-white/35 text-xs list-disc list-inside">
           <li>New password is persisted as an override in the database</li>
-          <li>OTP requests are rate-limited — 5 per 15 minutes per IP</li>
           <li>Every change attempt is permanently logged in the activity log</li>
-          <li>Codes expire after 5 minutes and are single-use</li>
         </ul>
       </div>
     </div>
