@@ -58,6 +58,7 @@ const TABS = [
   { id: "overview",  label: "Overview",       icon: LayoutDashboard },
   { id: "content",   label: "Content Engine",  icon: Film },
   { id: "business",  label: "Business",        icon: DollarSign },
+  { id: "servers",   label: "Server Hub",      icon: Server },
   { id: "config",    label: "Global Config",   icon: Settings },
   { id: "users",     label: "Users & Security",icon: Users },
   { id: "system",    label: "System",          icon: Cpu },
@@ -1716,6 +1717,627 @@ function SystemTab({ secret }: { secret: string }) {
   );
 }
 
+// ─── Server Hub — types ──────────────────────────────────────────────────────
+interface ManagedServer {
+  id: number; name: string; url: string; role: string; is_active: boolean;
+  health_status: string; response_time_ms: number | null;
+  consecutive_failures: number; last_check_at: string | null; notes: string;
+  provider: string; type: string; api_key: string; app_link: string;
+  capacity: number; priority: number; total_requests: number; revenue_usd: string;
+  created_at: string;
+}
+interface RoutingCfg {
+  strategy: string; auto_failover: boolean;
+  traffic_threshold: number; cost_optimization: boolean; notes: string;
+}
+
+function statusDot(h: string) {
+  if (h === "online")   return "bg-emerald-400";
+  if (h === "degraded") return "bg-amber-400";
+  if (h === "offline")  return "bg-red-500";
+  return "bg-white/20";
+}
+function statusLabel(h: string) {
+  if (h === "online")   return <span className="text-emerald-400 text-xs font-medium">Online</span>;
+  if (h === "degraded") return <span className="text-amber-400  text-xs font-medium">Degraded</span>;
+  if (h === "offline")  return <span className="text-red-400    text-xs font-medium">Offline</span>;
+  return <span className="text-white/30 text-xs">Unknown</span>;
+}
+
+// ─── Inventory Section ────────────────────────────────────────────────────────
+const BLANK_FORM = { name:"", provider:"", type:"free", url:"", api_key:"", app_link:"", capacity:1000, priority:10, role:"backup", notes:"" };
+
+function ServerInventorySection({ secret }: { secret: string }) {
+  const [servers, setServers] = useState<ManagedServer[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [editId, setEditId] = useState<number | null>(null);
+  const [form, setForm] = useState({ ...BLANK_FORM });
+  const [showKey, setShowKey] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const flash = (ok: boolean, text: string) => { setMsg({ ok, text }); setTimeout(() => setMsg(null), 4000); };
+
+  async function load() {
+    setLoading(true);
+    try {
+      const r = await fetch(api("/admin/infrastructure/servers"), { headers: { "X-Admin-Secret": secret } });
+      const d = await r.json() as { servers: ManagedServer[] };
+      setServers(d.servers ?? []);
+    } finally { setLoading(false); }
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  function startAdd() { setForm({ ...BLANK_FORM }); setEditId(null); setShowForm(true); setShowKey(false); }
+  function startEdit(s: ManagedServer) {
+    setForm({ name: s.name, provider: s.provider, type: s.type, url: s.url,
+      api_key: "", app_link: s.app_link, capacity: s.capacity,
+      priority: s.priority, role: s.role, notes: s.notes ?? "" });
+    setEditId(s.id); setShowForm(true); setShowKey(false);
+  }
+
+  async function save() {
+    if (!form.name.trim() || !form.url.trim()) { flash(false, "Name and Endpoint URL are required"); return; }
+    setBusy("save");
+    try {
+      const method = editId ? "PUT" : "POST";
+      const url    = editId ? api(`/admin/infrastructure/servers/${editId}`) : api("/admin/infrastructure/servers");
+      const body   = { ...form, ...(editId && !form.api_key ? { api_key: undefined } : {}) };
+      const r = await fetch(url, { method, headers: { "Content-Type": "application/json", "X-Admin-Secret": secret }, body: JSON.stringify(body) });
+      if (!r.ok) { const e = await r.json() as { error: string }; flash(false, e.error ?? "Error"); return; }
+      flash(true, editId ? "Server updated" : "Server added");
+      setShowForm(false); setEditId(null); void load();
+    } finally { setBusy(null); }
+  }
+
+  async function del(id: number, name: string) {
+    if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
+    setBusy(`del-${id}`);
+    try {
+      await fetch(api(`/admin/infrastructure/servers/${id}`), { method: "DELETE", headers: { "X-Admin-Secret": secret } });
+      flash(true, "Deleted"); void load();
+    } finally { setBusy(null); }
+  }
+
+  async function killSwitch(id: number, name: string) {
+    if (!confirm(`Make "${name}" the PRIMARY server now? Traffic will immediately reroute.`)) return;
+    setBusy(`ks-${id}`);
+    try {
+      const r = await fetch(api(`/admin/infrastructure/servers/${id}/kill-switch`), { method: "POST", headers: { "X-Admin-Secret": secret } });
+      const d = await r.json() as { message?: string; error?: string };
+      if (!r.ok) { flash(false, d.error ?? "Error"); return; }
+      flash(true, d.message ?? "Switched!"); void load();
+    } finally { setBusy(null); }
+  }
+
+  async function toggle(id: number) {
+    setBusy(`tgl-${id}`);
+    try {
+      await fetch(api(`/admin/infrastructure/servers/${id}/toggle`), { method: "PUT", headers: { "X-Admin-Secret": secret } });
+      void load();
+    } finally { setBusy(null); }
+  }
+
+  const fld = (label: string, node: React.ReactNode) => (
+    <div className="space-y-1">
+      <label className="text-white/40 text-xs">{label}</label>
+      {node}
+    </div>
+  );
+  const inp = (k: keyof typeof form, opts?: { type?: string; placeholder?: string; min?: number }) => (
+    <input value={String(form[k])} onChange={e => setForm(p => ({ ...p, [k]: opts?.type === "number" ? Number(e.target.value) : e.target.value }))}
+      type={opts?.type ?? "text"} placeholder={opts?.placeholder} min={opts?.min}
+      className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-amber-500/50" />
+  );
+
+  return (
+    <div className="space-y-4">
+      {msg && (
+        <div className={cn("flex items-center gap-2 p-3 rounded-xl text-sm border", msg.ok ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400" : "bg-red-500/10 border-red-500/20 text-red-400")}>
+          {msg.ok ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />} {msg.text}
+        </div>
+      )}
+
+      {/* Add button */}
+      <div className="flex items-center justify-between">
+        <p className="text-white/40 text-xs font-medium uppercase tracking-widest">
+          {servers.length} server{servers.length !== 1 ? "s" : ""} registered
+        </p>
+        <div className="flex gap-2">
+          <button onClick={() => void load()} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-white/40 hover:text-white border border-white/[0.06] hover:border-white/[0.12] transition-colors">
+            <RefreshCw className={cn("w-3 h-3", loading && "animate-spin")} /> Refresh
+          </button>
+          <button onClick={startAdd} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 border border-amber-500/20 transition-colors">
+            <Plus className="w-3 h-3" /> Add Server
+          </button>
+        </div>
+      </div>
+
+      {/* Add / Edit form */}
+      {showForm && (
+        <div className="bg-white/[0.03] border border-white/[0.08] rounded-2xl p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-white text-sm font-semibold">{editId ? "Edit Server" : "Register New Server"}</p>
+            <button onClick={() => { setShowForm(false); setEditId(null); }} className="text-white/30 hover:text-white"><X className="w-4 h-4" /></button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {fld("Server Name *", inp("name", { placeholder: "e.g. Cloudflare Primary" }))}
+            {fld("Provider", inp("provider", { placeholder: "e.g. AWS, Vercel, Cloudflare" }))}
+            {fld("Type", (
+              <select value={form.type} onChange={e => setForm(p => ({ ...p, type: e.target.value }))}
+                className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500/50">
+                <option value="free">Free</option>
+                <option value="paid">Paid</option>
+              </select>
+            ))}
+            {fld("Role", (
+              <select value={form.role} onChange={e => setForm(p => ({ ...p, role: e.target.value }))}
+                className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500/50">
+                <option value="primary">Primary</option>
+                <option value="backup">Backup</option>
+                <option value="monitor">Monitor</option>
+              </select>
+            ))}
+            {fld("Endpoint / Health URL *", inp("url", { placeholder: "https://api.myserver.com/health" }))}
+            {fld("App Link / Service URL", inp("app_link", { placeholder: "https://myapp.com" }))}
+            {fld("API Key / Token", (
+              <div className="relative">
+                <input value={form.api_key} onChange={e => setForm(p => ({ ...p, api_key: e.target.value }))}
+                  type={showKey ? "text" : "password"} placeholder={editId ? "Leave blank to keep existing" : "Paste API key or token"}
+                  className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-3 py-2 pr-9 text-white text-sm placeholder-white/20 focus:outline-none focus:border-amber-500/50" />
+                <button onClick={() => setShowKey(v => !v)} className="absolute right-2.5 top-2.5 text-white/30 hover:text-white">
+                  {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            ))}
+            {fld("Capacity (concurrent users)", inp("capacity", { type: "number", min: 1 }))}
+            {fld("Priority (1 = highest)", inp("priority", { type: "number", min: 1 }))}
+          </div>
+          {fld("Notes", (
+            <textarea value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} rows={2} placeholder="Optional notes..."
+              className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-amber-500/50 resize-none" />
+          ))}
+          <div className="flex gap-2 pt-1">
+            <button onClick={() => void save()} disabled={busy === "save"}
+              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-500 text-black text-xs font-bold hover:bg-amber-400 disabled:opacity-50 transition-colors">
+              {busy === "save" ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+              {editId ? "Save Changes" : "Register Server"}
+            </button>
+            <button onClick={() => { setShowForm(false); setEditId(null); }} className="px-4 py-2 rounded-xl text-white/40 hover:text-white text-xs border border-white/[0.08] transition-colors">Cancel</button>
+          </div>
+        </div>
+      )}
+
+      {/* Server list */}
+      {loading && servers.length === 0 && (
+        <div className="flex items-center justify-center py-12"><Loader2 className="w-6 h-6 text-white/20 animate-spin" /></div>
+      )}
+      <div className="space-y-3">
+        {servers.map(s => (
+          <div key={s.id} className={cn("bg-white/[0.03] border rounded-2xl p-4 transition-all",
+            s.role === "primary" ? "border-amber-500/30 bg-amber-500/[0.04]" : "border-white/[0.06]")}>
+            <div className="flex items-start gap-3">
+              {/* Status dot */}
+              <div className="mt-1 flex-shrink-0">
+                <span className={cn("w-2.5 h-2.5 rounded-full block", statusDot(s.health_status))} />
+              </div>
+              {/* Info */}
+              <div className="flex-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 mb-1">
+                  <span className="text-white font-semibold text-sm">{s.name}</span>
+                  {s.role === "primary" && (
+                    <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-400 text-[10px] font-bold">
+                      <Crown className="w-2.5 h-2.5" /> PRIMARY
+                    </span>
+                  )}
+                  <span className={cn("px-1.5 py-0.5 rounded-md text-[10px] font-semibold",
+                    s.type === "paid" ? "bg-violet-500/15 text-violet-400" : "bg-emerald-500/15 text-emerald-400")}>
+                    {s.type === "paid" ? "Paid" : "Free"}
+                  </span>
+                  {s.provider && <span className="text-white/30 text-xs">{s.provider}</span>}
+                </div>
+                <p className="text-white/30 text-xs truncate">{s.url}</p>
+                {s.app_link && <p className="text-white/20 text-xs truncate mt-0.5">App: {s.app_link}</p>}
+                <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-white/30">
+                  <span>{statusLabel(s.health_status)}</span>
+                  {s.response_time_ms != null && <span>{s.response_time_ms} ms</span>}
+                  <span>Priority: {s.priority}</span>
+                  <span>Capacity: {s.capacity.toLocaleString()}</span>
+                  {s.consecutive_failures > 0 && <span className="text-red-400">{s.consecutive_failures} fails</span>}
+                </div>
+              </div>
+              {/* Actions */}
+              <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
+                {/* is_active toggle */}
+                <button onClick={() => void toggle(s.id)} disabled={busy === `tgl-${s.id}`}
+                  className={cn("w-8 h-4.5 rounded-full transition-all relative flex-shrink-0 disabled:opacity-50", s.is_active ? "bg-emerald-500" : "bg-white/10")}
+                  title={s.is_active ? "Active — click to disable" : "Inactive — click to enable"}>
+                  {busy === `tgl-${s.id}`
+                    ? <Loader2 className="absolute top-0.5 left-0.5 w-3.5 h-3.5 animate-spin text-white" />
+                    : <span className={cn("absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow transition-transform", s.is_active ? "translate-x-[14px]" : "translate-x-0.5")} />
+                  }
+                </button>
+                {/* Kill Switch */}
+                {s.role !== "primary" && (
+                  <button onClick={() => void killSwitch(s.id, s.name)} disabled={busy === `ks-${s.id}`}
+                    className="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 text-[11px] font-semibold border border-amber-500/20 transition-colors disabled:opacity-50"
+                    title="Instantly make this server primary">
+                    {busy === `ks-${s.id}` ? <Loader2 className="w-3 h-3 animate-spin" /> : <Zap className="w-3 h-3" />}
+                    Switch
+                  </button>
+                )}
+                <button onClick={() => startEdit(s)} className="text-white/30 hover:text-white transition-colors p-1" title="Edit">
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button onClick={() => void del(s.id, s.name)} disabled={busy === `del-${s.id}`} className="text-white/30 hover:text-red-400 transition-colors p-1 disabled:opacity-50" title="Delete">
+                  {busy === `del-${s.id}` ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+          </div>
+        ))}
+        {!loading && servers.length === 0 && (
+          <div className="text-center py-12 text-white/30">
+            <Server className="w-8 h-8 mx-auto mb-3 opacity-20" />
+            <p className="text-sm">No servers registered yet</p>
+            <p className="text-xs mt-1">Click "Add Server" to register your first server</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Health Monitor Section ───────────────────────────────────────────────────
+function ServerHealthSection({ secret }: { secret: string }) {
+  const [servers, setServers] = useState<ManagedServer[]>([]);
+  const [checking, setChecking] = useState(false);
+  const [probing, setProbing]   = useState<number | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const flash = (ok: boolean, text: string) => { setMsg({ ok, text }); setTimeout(() => setMsg(null), 4000); };
+
+  async function load() {
+    try {
+      const r = await fetch(api("/admin/infrastructure/servers"), { headers: { "X-Admin-Secret": secret } });
+      const d = await r.json() as { servers: ManagedServer[] };
+      setServers(d.servers ?? []);
+    } catch { /* ignore */ }
+  }
+
+  async function checkAll() {
+    setChecking(true);
+    try {
+      const r = await fetch(api("/admin/infrastructure/health-check"), { method: "POST", headers: { "X-Admin-Secret": secret } });
+      const d = await r.json() as { servers: ManagedServer[]; ok: boolean };
+      if (d.servers) setServers(d.servers);
+      flash(true, "Health check complete");
+    } catch { flash(false, "Health check failed"); }
+    finally { setChecking(false); }
+  }
+
+  async function probe(id: number) {
+    setProbing(id);
+    try {
+      const r = await fetch(api(`/admin/infrastructure/servers/${id}/probe`), { headers: { "X-Admin-Secret": secret } });
+      const d = await r.json() as { status: string; responseTimeMs: number };
+      flash(true, `${d.status} — ${d.responseTimeMs} ms`);
+      void load();
+    } catch { flash(false, "Probe failed"); }
+    finally { setProbing(null); }
+  }
+
+  useEffect(() => { void load(); const t = setInterval(() => void load(), 60_000); return () => clearInterval(t); }, []);
+
+  const latencyBar = (ms: number | null) => {
+    if (ms == null) return null;
+    const pct = Math.min(100, (ms / 3000) * 100);
+    const color = ms < 500 ? "bg-emerald-500" : ms < 2000 ? "bg-amber-400" : "bg-red-500";
+    return (
+      <div className="mt-2">
+        <div className="flex justify-between text-[10px] text-white/30 mb-1"><span>Latency</span><span>{ms} ms</span></div>
+        <div className="w-full h-1 bg-white/10 rounded-full"><div className={cn("h-1 rounded-full", color)} style={{ width: `${pct}%` }} /></div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-4">
+      {msg && (
+        <div className={cn("flex items-center gap-2 p-3 rounded-xl text-sm border", msg.ok ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400" : "bg-red-500/10 border-red-500/20 text-red-400")}>
+          {msg.ok ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />} {msg.text}
+        </div>
+      )}
+      <div className="flex items-center justify-between">
+        <p className="text-white/40 text-xs font-medium uppercase tracking-widest">Live Health · auto-refreshes every 60 s</p>
+        <button onClick={() => void checkAll()} disabled={checking}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 border border-amber-500/20 disabled:opacity-50 transition-colors">
+          {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
+          Check All
+        </button>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {servers.map(s => (
+          <div key={s.id} className="bg-white/[0.03] border border-white/[0.06] rounded-2xl p-4">
+            <div className="flex items-start justify-between gap-2 mb-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className={cn("w-2 h-2 rounded-full flex-shrink-0", statusDot(s.health_status))} />
+                  <span className="text-white text-sm font-semibold truncate">{s.name}</span>
+                </div>
+                <p className="text-white/30 text-xs mt-0.5">{s.provider || s.role} · {s.type}</p>
+              </div>
+              <button onClick={() => void probe(s.id)} disabled={probing === s.id}
+                className="flex-shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-white/40 hover:text-white border border-white/[0.08] hover:border-white/20 transition-colors disabled:opacity-50">
+                {probing === s.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Activity className="w-3 h-3" />} Probe
+              </button>
+            </div>
+            {statusLabel(s.health_status)}
+            {latencyBar(s.response_time_ms)}
+            {s.consecutive_failures > 0 && (
+              <p className="text-red-400 text-xs mt-2 flex items-center gap-1"><AlertCircle className="w-3 h-3" /> {s.consecutive_failures} consecutive failures</p>
+            )}
+            {s.last_check_at && (
+              <p className="text-white/20 text-[10px] mt-2">Last checked {new Date(s.last_check_at).toLocaleTimeString()}</p>
+            )}
+            <div className="mt-2 flex items-center gap-1.5">
+              <span className={cn("w-1.5 h-1.5 rounded-full", s.is_active ? "bg-emerald-400" : "bg-white/20")} />
+              <span className="text-white/30 text-[10px]">{s.is_active ? "Active" : "Inactive"}</span>
+              <span className="text-white/20 text-[10px] ml-auto">Cap: {s.capacity.toLocaleString()}</span>
+            </div>
+          </div>
+        ))}
+        {servers.length === 0 && (
+          <div className="col-span-3 text-center py-12 text-white/30">
+            <Activity className="w-8 h-8 mx-auto mb-3 opacity-20" />
+            <p className="text-sm">No servers to monitor</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Routing Config Section ───────────────────────────────────────────────────
+const STRATEGIES = [
+  { id: "free_first",    label: "Free First",       desc: "Use free servers first; switch to paid under high load" },
+  { id: "premium_first", label: "Premium First",    desc: "Always use premium servers for maximum reliability" },
+  { id: "round_robin",   label: "Round Robin",      desc: "Distribute traffic evenly across all active servers" },
+  { id: "least_latency", label: "Lowest Latency",   desc: "Always route to the fastest-responding server" },
+];
+
+function RoutingConfigSection({ secret }: { secret: string }) {
+  const [cfg, setCfg] = useState<RoutingCfg>({ strategy: "free_first", auto_failover: true, traffic_threshold: 1000000, cost_optimization: true, notes: "" });
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving]   = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const flash = (ok: boolean, text: string) => { setMsg({ ok, text }); setTimeout(() => setMsg(null), 4000); };
+
+  async function load() {
+    setLoading(true);
+    try {
+      const r = await fetch(api("/admin/infrastructure/routing"), { headers: { "X-Admin-Secret": secret } });
+      const d = await r.json() as { config: RoutingCfg };
+      if (d.config) setCfg(d.config);
+    } finally { setLoading(false); }
+  }
+
+  async function save() {
+    setSaving(true);
+    try {
+      const r = await fetch(api("/admin/infrastructure/routing"), { method: "PUT", headers: { "Content-Type": "application/json", "X-Admin-Secret": secret }, body: JSON.stringify(cfg) });
+      if (!r.ok) { const e = await r.json() as { error: string }; flash(false, e.error ?? "Error"); return; }
+      flash(true, "Routing config saved");
+    } finally { setSaving(false); }
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  if (loading) return <div className="flex items-center justify-center py-12"><Loader2 className="w-6 h-6 text-white/20 animate-spin" /></div>;
+
+  return (
+    <div className="space-y-5">
+      {msg && (
+        <div className={cn("flex items-center gap-2 p-3 rounded-xl text-sm border", msg.ok ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400" : "bg-red-500/10 border-red-500/20 text-red-400")}>
+          {msg.ok ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />} {msg.text}
+        </div>
+      )}
+
+      {/* Strategy */}
+      <div className="bg-white/[0.03] border border-white/[0.06] rounded-2xl p-5">
+        <p className="text-white text-sm font-semibold mb-1">Load Balancing Strategy</p>
+        <p className="text-white/30 text-xs mb-4">Determines which server gets traffic when multiple are active</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {STRATEGIES.map(s => (
+            <button key={s.id} onClick={() => setCfg(p => ({ ...p, strategy: s.id }))}
+              className={cn("text-left p-3 rounded-xl border transition-all",
+                cfg.strategy === s.id ? "border-amber-500/40 bg-amber-500/10" : "border-white/[0.06] hover:border-white/[0.12]")}>
+              <div className="flex items-center gap-2 mb-1">
+                <span className={cn("w-3 h-3 rounded-full border-2 flex-shrink-0",
+                  cfg.strategy === s.id ? "border-amber-400 bg-amber-400" : "border-white/20")} />
+                <span className={cn("text-sm font-medium", cfg.strategy === s.id ? "text-amber-400" : "text-white/70")}>{s.label}</span>
+              </div>
+              <p className="text-white/30 text-xs pl-5">{s.desc}</p>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Toggles */}
+      <div className="bg-white/[0.03] border border-white/[0.06] rounded-2xl p-5 space-y-4">
+        <p className="text-white text-sm font-semibold">Failover & Optimization</p>
+        {([
+          { key: "auto_failover",     label: "Auto-Failover",       desc: "Automatically switch to backup if primary goes offline (3 consecutive failures)" },
+          { key: "cost_optimization", label: "Cost Optimization",   desc: "Prefer lower-cost servers when latency is within acceptable range" },
+        ] as { key: keyof RoutingCfg; label: string; desc: string }[]).map(item => (
+          <div key={item.key} className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-white text-sm">{item.label}</p>
+              <p className="text-white/30 text-xs mt-0.5">{item.desc}</p>
+            </div>
+            <button onClick={() => setCfg(p => ({ ...p, [item.key]: !p[item.key] }))}
+              className={cn("flex-shrink-0 w-10 h-5 rounded-full transition-all relative", cfg[item.key] ? "bg-emerald-500" : "bg-white/10")}>
+              <span className={cn("absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform", cfg[item.key] ? "translate-x-5" : "translate-x-0.5")} />
+            </button>
+          </div>
+        ))}
+
+        <div className="pt-1 border-t border-white/[0.06]">
+          <label className="text-white/40 text-xs block mb-1.5">Auto-Scale Threshold (concurrent users)</label>
+          <p className="text-white/30 text-[11px] mb-2">When active server load exceeds this number, backup servers are brought online automatically.</p>
+          <div className="flex items-center gap-3">
+            <input type="number" min={1000} step={100000} value={cfg.traffic_threshold}
+              onChange={e => setCfg(p => ({ ...p, traffic_threshold: Number(e.target.value) }))}
+              className="w-48 bg-white/[0.04] border border-white/[0.08] rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500/50" />
+            <span className="text-white/30 text-sm">{(cfg.traffic_threshold ?? 0).toLocaleString()} users</span>
+          </div>
+        </div>
+
+        <div>
+          <label className="text-white/40 text-xs block mb-1.5">Routing Notes</label>
+          <textarea value={cfg.notes} onChange={e => setCfg(p => ({ ...p, notes: e.target.value }))} rows={2} placeholder="Internal notes about routing decisions..."
+            className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-3 py-2 text-white text-sm placeholder-white/20 focus:outline-none focus:border-amber-500/50 resize-none" />
+        </div>
+      </div>
+
+      <button onClick={() => void save()} disabled={saving}
+        className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 text-black text-sm font-bold hover:bg-amber-400 disabled:opacity-50 transition-colors">
+        {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save Routing Config
+      </button>
+
+      {/* Info card */}
+      <div className="bg-blue-500/5 border border-blue-500/15 rounded-xl p-4 text-xs text-blue-300/70 space-y-1">
+        <p className="font-semibold text-blue-300">How routing works in production</p>
+        <p>The active routing config is stored in the database. Your app reads it via <code className="bg-white/10 px-1 rounded">GET /api/admin/infrastructure/routing</code> to decide which server to direct traffic to. Deploy a reverse proxy (nginx / Cloudflare) and point it at the active server URL from your inventory for true zero-downtime switching.</p>
+      </div>
+    </div>
+  );
+}
+
+// ─── Stats Section ────────────────────────────────────────────────────────────
+function ServerStatsSection({ secret }: { secret: string }) {
+  const [servers, setServers] = useState<ManagedServer[]>([]);
+  const [totals, setTotals]   = useState<{ totalRequests: number; totalRevenue: string }>({ totalRequests: 0, totalRevenue: "0.00" });
+  const [loading, setLoading] = useState(false);
+
+  async function load() {
+    setLoading(true);
+    try {
+      const r = await fetch(api("/admin/infrastructure/stats"), { headers: { "X-Admin-Secret": secret } });
+      const d = await r.json() as { servers: ManagedServer[]; totalRequests: number; totalRevenue: string };
+      setServers(d.servers ?? []);
+      setTotals({ totalRequests: d.totalRequests ?? 0, totalRevenue: d.totalRevenue ?? "0.00" });
+    } finally { setLoading(false); }
+  }
+
+  useEffect(() => { void load(); }, []);
+
+  const maxReqs = Math.max(1, ...servers.map(s => Number(s.total_requests ?? 0)));
+
+  return (
+    <div className="space-y-4">
+      {/* Summary cards */}
+      <div className="grid grid-cols-2 gap-3">
+        <div className="bg-white/[0.03] border border-white/[0.06] rounded-2xl p-4">
+          <p className="text-white/30 text-xs mb-1">Total Requests Tracked</p>
+          <p className="text-white text-2xl font-bold">{totals.totalRequests.toLocaleString()}</p>
+        </div>
+        <div className="bg-white/[0.03] border border-white/[0.06] rounded-2xl p-4">
+          <p className="text-white/30 text-xs mb-1">Total Revenue Attributed</p>
+          <p className="text-emerald-400 text-2xl font-bold">${totals.totalRevenue}</p>
+        </div>
+      </div>
+
+      {loading && servers.length === 0
+        ? <div className="flex items-center justify-center py-12"><Loader2 className="w-6 h-6 text-white/20 animate-spin" /></div>
+        : (
+          <div className="bg-white/[0.03] border border-white/[0.06] rounded-2xl p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <p className="text-white text-sm font-semibold">Per-Server Breakdown</p>
+              <button onClick={() => void load()} className="text-white/30 hover:text-white transition-colors"><RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} /></button>
+            </div>
+            {servers.length === 0 && (
+              <p className="text-white/30 text-sm text-center py-8">No servers registered yet</p>
+            )}
+            {servers.map(s => {
+              const reqs = Number(s.total_requests ?? 0);
+              const rev  = parseFloat(s.revenue_usd ?? "0");
+              const pct  = Math.round((reqs / maxReqs) * 100);
+              return (
+                <div key={s.id} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className={cn("w-2 h-2 rounded-full", statusDot(s.health_status))} />
+                      <span className="text-white font-medium">{s.name}</span>
+                      <span className={cn("text-[10px] px-1 rounded", s.type === "paid" ? "text-violet-400" : "text-emerald-400")}>{s.type}</span>
+                    </div>
+                    <div className="flex items-center gap-4 text-white/40">
+                      <span>{reqs.toLocaleString()} req</span>
+                      <span className="text-emerald-400 font-semibold">${rev.toFixed(2)}</span>
+                    </div>
+                  </div>
+                  <div className="w-full h-1.5 bg-white/[0.06] rounded-full">
+                    <div className={cn("h-1.5 rounded-full", s.type === "paid" ? "bg-violet-500" : "bg-emerald-500")} style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+      {/* Info */}
+      <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-4 text-xs text-white/30 space-y-1.5">
+        <p className="text-white/50 font-semibold">How to track revenue per server</p>
+        <p>When a user completes a purchase, call <code className="bg-white/10 px-1 rounded">PUT /api/admin/infrastructure/servers/:id</code> with an incremented <code className="bg-white/10 px-1 rounded">revenue_usd</code> or use a direct SQL update from your payment webhook to attribute revenue to the active server at that moment.</p>
+      </div>
+    </div>
+  );
+}
+
+// ─── Server Hub Tab ───────────────────────────────────────────────────────────
+type SHSubTab = "inventory" | "health" | "routing" | "stats";
+function ServerHubTab({ secret }: { secret: string }) {
+  const [sub, setSub] = useState<SHSubTab>("inventory");
+  const SH_TABS: { id: SHSubTab; label: string; icon: React.FC<{ className?: string }> }[] = [
+    { id: "inventory", label: "Inventory",  icon: Server },
+    { id: "health",    label: "Health",     icon: Activity },
+    { id: "routing",   label: "Routing",    icon: Zap },
+    { id: "stats",     label: "Stats",      icon: TrendingUp },
+  ];
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex items-start justify-between">
+        <div>
+          <h2 className="text-white font-bold text-lg">Dynamic Server Orchestrator</h2>
+          <p className="text-white/30 text-sm mt-0.5">Multi-server inventory · Load balancing · Auto-failover · Kill switch</p>
+        </div>
+        <div className="flex items-center gap-2 px-3 py-1.5 bg-amber-500/10 border border-amber-500/20 rounded-xl">
+          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+          <span className="text-amber-400 text-xs font-medium">Hub Active</span>
+        </div>
+      </div>
+      {/* Sub-tabs */}
+      <div className="flex gap-1 bg-white/[0.03] border border-white/[0.06] rounded-xl p-1">
+        {SH_TABS.map(({ id, label, icon: Icon }) => (
+          <button key={id} onClick={() => setSub(id)}
+            className={cn("flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-all flex-1 justify-center",
+              sub === id ? "bg-amber-500/15 text-amber-400 border border-amber-500/20" : "text-white/40 hover:text-white/70")}>
+            <Icon className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{label}</span>
+          </button>
+        ))}
+      </div>
+      {sub === "inventory" && <ServerInventorySection secret={secret} />}
+      {sub === "health"    && <ServerHealthSection    secret={secret} />}
+      {sub === "routing"   && <RoutingConfigSection   secret={secret} />}
+      {sub === "stats"     && <ServerStatsSection     secret={secret} />}
+    </div>
+  );
+}
+
 // ─── God Mode Shell ────────────────────────────────────────────────────────
 export default function GodMode() {
   const { userId, user }      = useAuth();
@@ -1799,6 +2421,7 @@ export default function GodMode() {
             {tab === "overview"  && <OverviewTab secret={secret} />}
             {tab === "content"   && <ContentEngineTab secret={secret} />}
             {tab === "business"  && <BusinessTab secret={secret} onPasswordChanged={() => { sessionStorage.removeItem(SS_KEY); window.location.reload(); }} />}
+            {tab === "servers"   && <ServerHubTab secret={secret} />}
             {tab === "config"    && <GlobalConfigTab secret={secret} />}
             {tab === "users"     && <UsersTab secret={secret} />}
             {tab === "system"    && <SystemTab secret={secret} />}
