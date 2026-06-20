@@ -1318,7 +1318,7 @@ function BusinessTab({ secret, onPasswordChanged }: { secret: string; onPassword
 
 // ─── Global Config Tab ─────────────────────────────────────────────────────
 const CONFIG_FIELDS: { key: string; label: string; type?: string; placeholder?: string; icon: React.FC<{ className?: string }> }[] = [
-  { key: "app_name",         label: "App Name",           icon: Globe,      placeholder: "Karor Ki App" },
+  { key: "app_name",         label: "App Name",           icon: Globe,      placeholder: "Malik Riaz" },
   { key: "tagline",          label: "Tagline",             icon: Star,       placeholder: "No borders. No limits." },
   { key: "logo_url",         label: "Logo URL",            icon: Link2,      placeholder: "https://…/logo.png", type: "url" },
   { key: "favicon_url",      label: "Favicon URL",         icon: Link2,      placeholder: "https://…/favicon.ico", type: "url" },

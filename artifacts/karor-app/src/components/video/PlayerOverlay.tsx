@@ -326,7 +326,7 @@ export function PlayerOverlay({
   const handleShare = useCallback(async (e: React.MouseEvent) => {
     e.stopPropagation();
     const url   = window.location.href;
-    const title = videoTitle ?? "Watch on Karor Ki App";
+    const title = videoTitle ?? "Watch on Malik Riaz";
     if (navigator.share) {
       try { await navigator.share({ title, url }); return; }
       catch { /* user cancelled */ }

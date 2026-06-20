@@ -118,8 +118,8 @@ Tap **"Create a ticket"** below and paste those details. Our team reviews all bu
 Our human support team is available Mon–Fri, 9 AM–6 PM (PKT).
 
 You can also reach us at:
-• 📧 **support@karor.app**
-• 🐦 **@KarorApp** on Twitter/X
+• 📧 **support@malikriaz.com**
+• 🐦 **@MalikRiaz** on Twitter/X
 
 Alternatively, fill in the form below and we'll get back to you within **24 hours** — even on weekends for urgent issues.`,
 };
@@ -176,7 +176,7 @@ export function HelpChatWidget() {
       setMessages([{
         id:   nextId(),
         from: "bot",
-        text: "👋 Hi there! I'm **Karor Support Bot**.\n\nHow can I help you today? Pick a topic or type your question:",
+        text: "👋 Hi there! I'm **Malik Riaz Support Bot**.\n\nHow can I help you today? Pick a topic or type your question:",
         options: QUICK_OPTIONS,
       }]);
     }, 300);
@@ -317,7 +317,7 @@ export function HelpChatWidget() {
       ]);
       setChatState("submitted");
     } catch {
-      botReply("Sorry, I couldn't submit the ticket right now. Please email **support@karor.app** directly.", 300);
+      botReply("Sorry, I couldn't submit the ticket right now. Please email **support@malikriaz.com** directly.", 300);
       setChatState("escalating");
     } finally {
       setSubmitting(false);
@@ -416,7 +416,7 @@ export function HelpChatWidget() {
                   <MessageCircle className="w-4.5 h-4.5 text-black" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-white font-semibold text-sm leading-none">Karor Support</p>
+                  <p className="text-white font-semibold text-sm leading-none">Malik Riaz Support</p>
                   <p className="text-green-400 text-[11px] mt-0.5 flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse inline-block" />
                     Online · 24/7 instant replies

@@ -516,7 +516,7 @@ export default function Home() {
       {/* ── Hero ──────────────────────────────────────────────────────────── */}
       <section className="w-full pt-6 pb-10 px-4 sm:px-6 lg:px-8 max-w-[1400px] mx-auto">
         <HeroBanner
-          creatorName="Karor Ki App"
+          creatorName="Malik Riaz"
           creatorLabel="Official Creator · Trending Now"
           ctaHref="/reels"
         />
