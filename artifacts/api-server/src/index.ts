@@ -5,6 +5,7 @@ import { createMalikWsServer } from "./lib/malik-ws.js";
 import { startYouTubeFetcher }  from "./lib/youtube-fetcher.js";
 import { startHealthChecker }  from "./lib/health-checker.js";
 import { alertServerCrash, alertUnhandledRejection } from "./lib/alerting.js";
+import { refreshSecretCache } from "./lib/admin-secret.js";
 
 const rawPort = process.env["PORT"];
 
@@ -30,6 +31,9 @@ const server = app.listen(port, (err?: Error) => {
 
 // Attach Malik WebSocket signaling server to the same HTTP server
 createMalikWsServer(server);
+
+// Pre-load admin secret from DB (so password changes survive server restarts)
+void refreshSecretCache();
 
 // Start the daily YouTube content fetcher (fires 60s after boot + 02:00 UTC daily)
 startYouTubeFetcher();

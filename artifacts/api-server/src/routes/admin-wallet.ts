@@ -25,6 +25,7 @@ import { eq, desc, sql } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
 import { encrypt, decrypt } from "../lib/encryption.js";
 import { createOtp, verifyOtp } from "../lib/admin-otp.js";
+import { getAdminSecret } from "../lib/admin-secret.js";
 
 const router = Router();
 
@@ -49,7 +50,7 @@ const withdrawLimiter = rateLimit({
 // ── Auth helpers ──────────────────────────────────────────────────────────────
 
 function requireAdmin(req: Request, res: Response): boolean {
-  const secret = process.env["ADMIN_SECRET"];
+  const secret = getAdminSecret();
   if (!secret) {
     res.status(503).json({ error: "Admin access not configured." });
     return false;

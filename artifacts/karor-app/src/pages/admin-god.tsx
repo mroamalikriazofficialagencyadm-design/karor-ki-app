@@ -805,8 +805,18 @@ function ChannelFormModal({ secret, channel, onClose, onSaved }: {
 }
 
 // ─── Business Control Tab ──────────────────────────────────────────────────
-function BusinessTab({ secret }: { secret: string }) {
-  const [plans, setPlans]   = useState<Plan[]>([]);
+// ─── Business / Finance types ──────────────────────────────────────────────
+interface WalletData {
+  totalEarningsUsd:     string;
+  availableBalanceUsd:  string;
+  pendingWithdrawalUsd: string;
+  totalWithdrawnUsd:    string;
+}
+interface PayoutMethod { id: number; type: string; label: string; isDefault: boolean; isActive: boolean; }
+
+// ─── Plans sub-section (unchanged logic) ───────────────────────────────────
+function PlansSection({ secret }: { secret: string }) {
+  const [plans, setPlans]     = useState<Plan[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving]   = useState<string | null>(null);
   const [edits, setEdits]     = useState<Record<string, Partial<Plan>>>({});
@@ -843,21 +853,19 @@ function BusinessTab({ secret }: { secret: string }) {
       <p className="text-white/40 text-sm">Edit subscription plan prices and feature flags. Changes take effect immediately for new subscriptions.</p>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {plans.map(plan => {
-          const e = edits[plan.id] ?? {};
+          const e        = edits[plan.id] ?? {};
           const price    = (e.price    as number    | undefined) ?? plan.price;
           const label    = (e.label    as string    | undefined) ?? plan.label;
           const features = (e.features as Record<string, boolean> | undefined) ?? plan.features;
           const isActive = (e.is_active as boolean  | undefined) ?? plan.is_active;
           const dirty    = Object.keys(e).length > 0;
-
           return (
             <div key={plan.id} className={cn(
               "bg-white/[0.03] border rounded-xl p-5 space-y-4 transition-colors",
               dirty ? "border-amber-500/40" : "border-white/[0.06]",
             )}>
               <div className="flex items-center justify-between">
-                <input value={label}
-                  onChange={ev => updateEdit(plan.id, "label", ev.target.value)}
+                <input value={label} onChange={ev => updateEdit(plan.id, "label", ev.target.value)}
                   className="bg-transparent text-white font-bold text-base focus:outline-none w-32" />
                 <button onClick={() => updateEdit(plan.id, "is_active", !isActive)}
                   className={cn("flex items-center gap-1 text-xs px-2 py-1 rounded-full transition-colors",
@@ -866,7 +874,6 @@ function BusinessTab({ secret }: { secret: string }) {
                   {isActive ? "Active" : "Disabled"}
                 </button>
               </div>
-
               <div>
                 <label className="text-white/40 text-xs">Price (USD)</label>
                 <div className="flex items-center gap-1 mt-1">
@@ -877,7 +884,6 @@ function BusinessTab({ secret }: { secret: string }) {
                   <span className="text-white/30 text-sm">/ {plan.duration_days}d</span>
                 </div>
               </div>
-
               <div className="space-y-2">
                 <p className="text-white/40 text-xs font-medium uppercase tracking-widest">Features</p>
                 {FEATURES.map(f => {
@@ -886,16 +892,14 @@ function BusinessTab({ secret }: { secret: string }) {
                     <button key={f.key} onClick={() => updateEdit(plan.id, "features", { ...features, [f.key]: !on })}
                       className={cn("flex items-center gap-2 w-full text-left group",
                         on ? "text-white/80" : "text-white/30")}>
-                      {on
-                        ? <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                        : <XCircle className="w-4 h-4 text-white/20 flex-shrink-0" />}
+                      {on ? <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                          : <XCircle className="w-4 h-4 text-white/20 flex-shrink-0" />}
                       <span className="text-xs">{f.label}</span>
                       <span className="text-xs text-white/20 hidden group-hover:inline ml-auto">{f.desc}</span>
                     </button>
                   );
                 })}
               </div>
-
               <div>
                 <label className="text-white/40 text-xs">Stripe Price ID</label>
                 <input value={(e.stripe_price_id as string | undefined) ?? plan.stripe_price_id ?? ""}
@@ -903,12 +907,10 @@ function BusinessTab({ secret }: { secret: string }) {
                   placeholder="price_xxx"
                   className="w-full mt-1 bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-white/60 text-xs focus:outline-none focus:border-amber-500/50" />
               </div>
-
               {dirty && (
                 <button onClick={() => savePlan(plan)} disabled={saving === plan.id}
                   className="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors">
-                  {saving === plan.id
-                    ? <Loader2 className="w-4 h-4 animate-spin" />
+                  {saving === plan.id ? <Loader2 className="w-4 h-4 animate-spin" />
                     : <><Save className="w-3.5 h-3.5" /> Save Plan</>}
                 </button>
               )}
@@ -916,6 +918,378 @@ function BusinessTab({ secret }: { secret: string }) {
           );
         })}
       </div>
+    </div>
+  );
+}
+
+// ─── Wallet sub-section ─────────────────────────────────────────────────────
+type WithdrawStep = "idle" | "amount" | "otp" | "done";
+
+function WalletSection({ secret }: { secret: string }) {
+  const [walletData, setWalletData] = useState<WalletData | null>(null);
+  const [methods, setMethods]       = useState<PayoutMethod[]>([]);
+  const [loading, setLoading]       = useState(true);
+  const [step, setStep]             = useState<WithdrawStep>("idle");
+  const [amount, setAmount]         = useState("");
+  const [methodId, setMethodId]     = useState<number | "">("");
+  const [genCode, setGenCode]       = useState("");
+  const [otpInput, setOtpInput]     = useState("");
+  const [err, setErr]               = useState("");
+  const [busy, setBusy]             = useState(false);
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const [wb, pm] = await Promise.all([
+          apiFetch("/admin/wallet", secret),
+          apiFetch("/admin/wallet/payout", secret),
+        ]);
+        setWalletData(wb.wallet as WalletData);
+        setMethods(((pm.methods ?? []) as PayoutMethod[]).filter((m: PayoutMethod) => m.isActive));
+      } catch { /* ok */ }
+      setLoading(false);
+    }
+    void load();
+  }, [secret]);
+
+  async function requestOtp() {
+    if (!amount || Number(amount) <= 0) { setErr("Enter a valid withdrawal amount"); return; }
+    if (methodId === "") { setErr("Select a payout method"); return; }
+    setBusy(true); setErr("");
+    try {
+      const d = await apiFetch("/admin/wallet/otp", secret, {
+        method: "POST", body: JSON.stringify({ purpose: "withdrawal" }),
+      });
+      setGenCode(d.code as string);
+      setStep("otp");
+    } catch (e) { setErr(String(e)); }
+    setBusy(false);
+  }
+
+  async function confirmWithdrawal() {
+    if (!otpInput.trim()) { setErr("Enter the OTP code shown above"); return; }
+    setBusy(true); setErr("");
+    try {
+      await apiFetch("/admin/wallet/withdraw", secret, {
+        method: "POST",
+        body: JSON.stringify({ amountUsd: Number(amount), payoutMethodId: methodId, otpCode: otpInput.trim() }),
+      });
+      setStep("done");
+      const wb = await apiFetch("/admin/wallet", secret);
+      setWalletData(wb.wallet as WalletData);
+    } catch (e) { setErr(String(e)); }
+    setBusy(false);
+  }
+
+  const fmt = (v: string | undefined) => `$${parseFloat(v ?? "0").toFixed(2)}`;
+
+  if (loading) return <div className="flex items-center justify-center h-40"><Loader2 className="w-6 h-6 text-white/30 animate-spin" /></div>;
+
+  return (
+    <div className="space-y-5">
+      {walletData && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          {([
+            { label: "Total Earnings",    value: fmt(walletData.totalEarningsUsd),     color: "text-emerald-400" },
+            { label: "Available Balance", value: fmt(walletData.availableBalanceUsd),   color: "text-white" },
+            { label: "Pending",           value: fmt(walletData.pendingWithdrawalUsd),  color: "text-amber-400" },
+            { label: "Withdrawn",         value: fmt(walletData.totalWithdrawnUsd),     color: "text-blue-400" },
+          ] as { label: string; value: string; color: string }[]).map(card => (
+            <div key={card.label} className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-4">
+              <p className="text-white/40 text-xs mb-1">{card.label}</p>
+              <p className={cn("text-lg font-bold", card.color)}>{card.value}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <TrendingUp className="w-4 h-4 text-amber-400" />
+          <h3 className="text-white font-semibold text-sm">Initiate Withdrawal</h3>
+        </div>
+
+        {methods.length === 0 && step !== "done" && (
+          <div className="flex items-start gap-2 bg-amber-500/10 border border-amber-500/20 rounded-lg px-4 py-3">
+            <AlertCircle className="w-4 h-4 text-amber-400 mt-0.5 flex-shrink-0" />
+            <p className="text-amber-300/80 text-sm">
+              No active payout methods.{" "}
+              <a href="/admin/wallet" className="underline text-amber-400 hover:text-amber-300">Open Wallet</a>
+              {" "}to add a bank account or crypto address first.
+            </p>
+          </div>
+        )}
+
+        {step === "idle" && methods.length > 0 && (
+          <button onClick={() => setStep("amount")}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-amber-500/15 border border-amber-500/25 text-amber-400 text-sm hover:bg-amber-500/25 transition-colors">
+            <Zap className="w-4 h-4" /> Start Withdrawal
+          </button>
+        )}
+
+        {step === "amount" && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-white/40 text-xs">Amount (USD)</label>
+                <div className="flex items-center gap-1 mt-1">
+                  <span className="text-white/40">$</span>
+                  <input type="number" min="1" step="0.01"
+                    value={amount} onChange={e => setAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500/50" />
+                </div>
+              </div>
+              <div>
+                <label className="text-white/40 text-xs">Payout Method</label>
+                <select value={methodId} onChange={e => setMethodId(Number(e.target.value))}
+                  className="w-full mt-1 bg-[#1a1a2e] border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500/50">
+                  <option value="">Select…</option>
+                  {methods.map(m => (
+                    <option key={m.id} value={m.id}>{m.label}{m.isDefault ? " ★" : ""}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            {err && <p className="text-red-400 text-xs">{err}</p>}
+            <div className="flex gap-2">
+              <button onClick={() => { setStep("idle"); setErr(""); }}
+                className="px-3 py-2 rounded-lg border border-white/10 text-white/50 text-sm hover:text-white/70 transition-colors">
+                Cancel
+              </button>
+              <button onClick={requestOtp} disabled={busy}
+                className="flex-1 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50">
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Lock className="w-3.5 h-3.5" /> Request OTP</>}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === "otp" && (
+          <div className="space-y-4">
+            <div className="bg-black/40 border border-amber-500/20 rounded-xl p-4 text-center">
+              <p className="text-white/40 text-xs mb-2">One-time withdrawal code — valid for 5 minutes</p>
+              <p className="text-amber-400 font-mono text-3xl font-bold tracking-[0.35em]">{genCode}</p>
+            </div>
+            <div>
+              <label className="text-white/40 text-xs">Enter OTP to authorise this withdrawal</label>
+              <input value={otpInput} onChange={e => setOtpInput(e.target.value)}
+                maxLength={6} placeholder="_ _ _ _ _ _"
+                className="w-full mt-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-white text-center text-xl font-mono tracking-[0.5em] focus:outline-none focus:border-amber-500/50" />
+            </div>
+            {err && <p className="text-red-400 text-xs">{err}</p>}
+            <div className="flex gap-2">
+              <button onClick={() => { setStep("amount"); setOtpInput(""); setErr(""); }}
+                className="px-3 py-2 rounded-lg border border-white/10 text-white/50 text-sm hover:text-white/70 transition-colors">
+                Back
+              </button>
+              <button onClick={confirmWithdrawal} disabled={busy}
+                className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50">
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <><CheckCircle2 className="w-3.5 h-3.5" /> Confirm Withdrawal</>}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === "done" && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-4 py-3">
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+              <div>
+                <p className="text-emerald-400 font-medium text-sm">Withdrawal initiated</p>
+                <p className="text-white/50 text-xs">Track status at <a href="/admin/wallet" className="underline text-white/70">/admin/wallet</a></p>
+              </div>
+            </div>
+            <button onClick={() => { setStep("idle"); setAmount(""); setMethodId(""); setOtpInput(""); setGenCode(""); }}
+              className="text-sm text-white/40 hover:text-white/60 transition-colors">← New withdrawal</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Security sub-section ───────────────────────────────────────────────────
+type PwStep = "idle" | "form" | "otp" | "done";
+
+function SecuritySection({ secret, onPasswordChanged }: { secret: string; onPasswordChanged: () => void }) {
+  const [step, setStep]           = useState<PwStep>("idle");
+  const [newPw, setNewPw]         = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [showPw, setShowPw]       = useState(false);
+  const [genCode, setGenCode]     = useState("");
+  const [otpInput, setOtpInput]   = useState("");
+  const [err, setErr]             = useState("");
+  const [busy, setBusy]           = useState(false);
+
+  async function requestOtp() {
+    if (newPw.length < 8) { setErr("Password must be at least 8 characters"); return; }
+    if (newPw !== confirmPw) { setErr("Passwords do not match"); return; }
+    setBusy(true); setErr("");
+    try {
+      const d = await apiFetch("/admin/otp/generate", secret, {
+        method: "POST", body: JSON.stringify({ purpose: "password_change" }),
+      });
+      setGenCode(d.code as string);
+      setStep("otp");
+    } catch (e) { setErr(String(e)); }
+    setBusy(false);
+  }
+
+  async function confirmChange() {
+    if (!otpInput.trim()) { setErr("Enter the OTP code shown above"); return; }
+    setBusy(true); setErr("");
+    try {
+      await apiFetch("/admin/change-password", secret, {
+        method: "POST",
+        body: JSON.stringify({ newPassword: newPw, otpCode: otpInput.trim() }),
+      });
+      setStep("done");
+    } catch (e) { setErr(String(e)); }
+    setBusy(false);
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="w-4 h-4 text-emerald-400" />
+          <h3 className="text-white font-semibold text-sm">Change Admin Password</h3>
+        </div>
+        <p className="text-white/40 text-xs leading-relaxed">
+          An OTP is required to authorise the change. After success you will be signed out
+          and must log in again with the new password.
+        </p>
+
+        {step === "idle" && (
+          <button onClick={() => setStep("form")}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-sm hover:bg-emerald-500/20 transition-colors">
+            <Lock className="w-4 h-4" /> Change Password
+          </button>
+        )}
+
+        {step === "form" && (
+          <div className="space-y-3">
+            <div>
+              <label className="text-white/40 text-xs">New Password</label>
+              <div className="relative mt-1">
+                <input type={showPw ? "text" : "password"}
+                  value={newPw} onChange={e => setNewPw(e.target.value)}
+                  placeholder="Minimum 8 characters"
+                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 pr-10 text-white text-sm focus:outline-none focus:border-emerald-500/50" />
+                <button type="button" onClick={() => setShowPw(s => !s)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30 hover:text-white/60">
+                  {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="text-white/40 text-xs">Confirm Password</label>
+              <input type={showPw ? "text" : "password"}
+                value={confirmPw} onChange={e => setConfirmPw(e.target.value)}
+                placeholder="Re-enter password"
+                className="w-full mt-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-emerald-500/50" />
+            </div>
+            {err && <p className="text-red-400 text-xs">{err}</p>}
+            <div className="flex gap-2">
+              <button onClick={() => { setStep("idle"); setNewPw(""); setConfirmPw(""); setErr(""); }}
+                className="px-3 py-2 rounded-lg border border-white/10 text-white/50 text-sm hover:text-white/70 transition-colors">
+                Cancel
+              </button>
+              <button onClick={requestOtp} disabled={busy}
+                className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50">
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Lock className="w-3.5 h-3.5" /> Request OTP</>}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === "otp" && (
+          <div className="space-y-4">
+            <div className="bg-black/40 border border-emerald-500/20 rounded-xl p-4 text-center">
+              <p className="text-white/40 text-xs mb-2">One-time password-change code — valid for 5 minutes</p>
+              <p className="text-emerald-400 font-mono text-3xl font-bold tracking-[0.35em]">{genCode}</p>
+            </div>
+            <div>
+              <label className="text-white/40 text-xs">Enter OTP to confirm password change</label>
+              <input value={otpInput} onChange={e => setOtpInput(e.target.value)}
+                maxLength={6} placeholder="_ _ _ _ _ _"
+                className="w-full mt-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2.5 text-white text-center text-xl font-mono tracking-[0.5em] focus:outline-none focus:border-emerald-500/50" />
+            </div>
+            {err && <p className="text-red-400 text-xs">{err}</p>}
+            <div className="flex gap-2">
+              <button onClick={() => { setStep("form"); setOtpInput(""); setErr(""); }}
+                className="px-3 py-2 rounded-lg border border-white/10 text-white/50 text-sm hover:text-white/70 transition-colors">
+                Back
+              </button>
+              <button onClick={confirmChange} disabled={busy}
+                className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-sm flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50">
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <><CheckCircle2 className="w-3.5 h-3.5" /> Confirm Change</>}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {step === "done" && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-4 py-3">
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+              <div>
+                <p className="text-emerald-400 font-medium text-sm">Password changed successfully!</p>
+                <p className="text-white/50 text-xs">Sign in again with your new password to continue.</p>
+              </div>
+            </div>
+            <button onClick={onPasswordChanged}
+              className="w-full py-2 rounded-lg border border-white/10 text-white/60 text-sm hover:text-white/80 transition-colors flex items-center justify-center gap-2">
+              <LogOut className="w-3.5 h-3.5" /> Sign out now
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="bg-white/[0.02] border border-white/[0.04] rounded-xl p-4 space-y-2">
+        <p className="text-white/30 text-xs font-medium uppercase tracking-widest">Security notes</p>
+        <ul className="space-y-1 text-white/35 text-xs list-disc list-inside">
+          <li>New password is persisted as an override in the database</li>
+          <li>OTP requests are rate-limited — 5 per 15 minutes per IP</li>
+          <li>Every change attempt is permanently logged in the activity log</li>
+          <li>Codes expire after 5 minutes and are single-use</li>
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+// ─── Business Control Tab ────────────────────────────────────────────────────
+type BizSubTab = "plans" | "wallet" | "security";
+
+function BusinessTab({ secret, onPasswordChanged }: { secret: string; onPasswordChanged: () => void }) {
+  const [bizTab, setBizTab] = useState<BizSubTab>("plans");
+
+  const BIZ_TABS: { id: BizSubTab; label: string; icon: React.FC<{ className?: string }> }[] = [
+    { id: "plans",    label: "Plans",    icon: DollarSign  },
+    { id: "wallet",   label: "Wallet",   icon: TrendingUp  },
+    { id: "security", label: "Security", icon: ShieldCheck },
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-1 bg-white/[0.03] border border-white/[0.06] rounded-xl p-1">
+        {BIZ_TABS.map(({ id, label, icon: Icon }) => (
+          <button key={id} onClick={() => setBizTab(id)}
+            className={cn(
+              "flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-medium transition-colors",
+              bizTab === id ? "bg-amber-500/20 text-amber-400" : "text-white/40 hover:text-white/70",
+            )}>
+            <Icon className="w-3.5 h-3.5" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {bizTab === "plans"    && <PlansSection secret={secret} />}
+      {bizTab === "wallet"   && <WalletSection secret={secret} />}
+      {bizTab === "security" && <SecuritySection secret={secret} onPasswordChanged={onPasswordChanged} />}
     </div>
   );
 }
@@ -1360,7 +1734,7 @@ export default function GodMode() {
             transition={{ duration: 0.15 }}>
             {tab === "overview"  && <OverviewTab secret={secret} />}
             {tab === "content"   && <ContentEngineTab secret={secret} />}
-            {tab === "business"  && <BusinessTab secret={secret} />}
+            {tab === "business"  && <BusinessTab secret={secret} onPasswordChanged={() => { sessionStorage.removeItem(SS_KEY); window.location.reload(); }} />}
             {tab === "config"    && <GlobalConfigTab secret={secret} />}
             {tab === "users"     && <UsersTab secret={secret} />}
             {tab === "system"    && <SystemTab secret={secret} />}

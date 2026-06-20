@@ -14,17 +14,10 @@
 import { Router, type Request, type Response, type IRouter } from "express";
 import { pool } from "@workspace/db";
 import { logger } from "../lib/logger.js";
+import { requireAdmin, setAdminSecret } from "../lib/admin-secret.js";
+import { createOtp, verifyOtp } from "../lib/admin-otp.js";
 
 const router: IRouter = Router();
-
-function requireAdmin(req: Request, res: Response): boolean {
-  const secret = req.headers["x-admin-secret"] ?? "";
-  if (!secret || secret !== process.env["ADMIN_SECRET"]) {
-    res.status(401).json({ error: "Unauthorized" });
-    return false;
-  }
-  return true;
-}
 
 // ── GET /api/admin/plans ──────────────────────────────────────────────────────
 router.get("/admin/plans", async (req: Request, res: Response) => {
@@ -238,6 +231,51 @@ router.put("/admin/config", async (req: Request, res: Response) => {
   } catch (err) {
     logger.error({ err }, "PUT /admin/config failed");
     res.status(500).json({ error: "Failed to save config" });
+  }
+});
+
+// ── POST /api/admin/wallet/otp/generate — generate OTP (for god-mode panel) ──
+// Alias that generates an OTP for any purpose; admin must be authenticated.
+router.post("/admin/otp/generate", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const { purpose } = req.body as { purpose?: string };
+  if (!purpose?.trim()) {
+    res.status(400).json({ error: "purpose is required." });
+    return;
+  }
+  try {
+    const code = await createOtp(purpose.trim(), req.ip ?? undefined);
+    res.json({ code, expiresInSeconds: 300, message: "OTP generated. Valid for 5 minutes." });
+  } catch (err) {
+    logger.error({ err }, "POST /admin/otp/generate failed");
+    res.status(500).json({ error: "Failed to generate OTP." });
+  }
+});
+
+// ── POST /api/admin/change-password — OTP-gated password change ───────────
+router.post("/admin/change-password", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const { newPassword, otpCode } = req.body as { newPassword?: string; otpCode?: string };
+  if (!newPassword || newPassword.trim().length < 8) {
+    res.status(400).json({ error: "New password must be at least 8 characters." });
+    return;
+  }
+  if (!otpCode?.trim()) {
+    res.status(400).json({ error: "OTP code is required." });
+    return;
+  }
+  try {
+    const valid = await verifyOtp(otpCode.trim(), "password_change", req.ip ?? undefined);
+    if (!valid) {
+      res.status(401).json({ error: "Invalid or expired OTP." });
+      return;
+    }
+    await setAdminSecret(newPassword.trim());
+    logger.info("Admin password changed via OTP");
+    res.json({ ok: true, message: "Password changed. Please sign in again with your new password." });
+  } catch (err) {
+    logger.error({ err }, "POST /admin/change-password failed");
+    res.status(500).json({ error: "Failed to change password." });
   }
 });
 
