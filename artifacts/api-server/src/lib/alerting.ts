@@ -53,7 +53,10 @@ function levelEmoji(level: AlertLevel): string {
 function buildBody(p: AlertPayload): string {
   const emoji   = levelEmoji(p.level);
   const ts      = new Date().toISOString();
-  const host    = process.env["REPLIT_DEV_DOMAIN"] ?? "replit.app";
+  const host    = process.env["APP_DOMAIN"]
+    ?? process.env["REPLIT_DEV_DOMAIN"]
+    ?? process.env["REPLIT_DOMAINS"]?.split(",")[0]
+    ?? "localhost";
   const fieldTxt = p.fields
     ? Object.entries(p.fields).map(([k, v]) => `**${k}:** ${v}`).join("\n")
     : "";

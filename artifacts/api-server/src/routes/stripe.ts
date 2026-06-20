@@ -86,7 +86,9 @@ router.post("/stripe/create-checkout", async (req: Request, res: Response) => {
   const meta = PLAN_META[planId];
   if (!meta) { res.status(400).json({ error: `Unknown planId: ${planId}` }); return; }
 
-  const domain = process.env["REPLIT_DOMAINS"]?.split(",")[0] ?? "localhost";
+  const domain = process.env["APP_DOMAIN"]
+    ?? process.env["REPLIT_DOMAINS"]?.split(",")[0]
+    ?? "localhost";
   const origin = `https://${domain}/vip`;
 
   try {

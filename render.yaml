@@ -1,0 +1,76 @@
+# render.yaml — One-click deployment to Render.com (free tier)
+#
+# HOW TO USE:
+#   1. Push this repo to GitHub (or connect your Replit repo)
+#   2. Go to render.com → New → Blueprint
+#   3. Connect your GitHub repo — Render reads this file automatically
+#   4. Set the required environment variables listed below
+#
+# FREE TIER LIMITS:
+#   - Web service: 512 MB RAM, sleeps after 15 min of inactivity (cold start ~30s)
+#   - Static site: unlimited bandwidth, no sleep
+#   - PostgreSQL: free for 90 days, then $7/mo (use Supabase instead — it's free forever)
+#
+# ENVIRONMENT VARIABLES TO SET IN RENDER DASHBOARD:
+#   DATABASE_URL          — your Supabase or Neon PostgreSQL connection string
+#   SUPABASE_SERVICE_KEY  — your Supabase service role key
+#   YOUTUBE_API_KEY       — YouTube Data API v3 key
+#   SESSION_SECRET        — any long random string (e.g. 64 random hex chars)
+#   ADMIN_SECRET          — your admin panel password
+#   APP_DOMAIN            — your Render frontend domain (e.g. karor-app.onrender.com)
+#   STRIPE_SECRET_KEY     — (optional) only if using Stripe payments
+#   STRIPE_WEBHOOK_SECRET — (optional) only if using Stripe webhooks
+
+services:
+  # ── API Server (Express + Node.js) ──────────────────────────────────────────
+  - type: web
+    name: karor-api-server
+    runtime: node
+    region: oregon
+    plan: free
+    rootDir: artifacts/api-server
+    buildCommand: pnpm install --frozen-lockfile && pnpm run build
+    startCommand: node dist/index.cjs
+    healthCheckPath: /api/health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "8080"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: ADMIN_SECRET
+        sync: false
+      - key: APP_DOMAIN
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+
+  # ── Frontend (React + Vite — static site, never sleeps) ────────────────────
+  - type: web
+    name: karor-frontend
+    runtime: static
+    region: oregon
+    plan: free
+    rootDir: artifacts/karor-app
+    buildCommand: pnpm install --frozen-lockfile && pnpm run build
+    staticPublishPath: dist/public
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
+      - path: /*
+        name: Cache-Control
+        value: no-cache
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
