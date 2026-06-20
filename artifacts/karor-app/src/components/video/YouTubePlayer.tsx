@@ -60,6 +60,7 @@
 import {
   useEffect, useRef, useState, useCallback, useId,
 } from "react";
+import { useAudio } from "@/contexts/AudioContext";
 import { PlayerOverlay, type YTPlayerFull } from "./PlayerOverlay";
 import {
   detectBandwidth, detectBandwidthFast, detectQualitySync,
@@ -205,6 +206,20 @@ export function YouTubePlayer({ videoId, adDone = true, className, onEnded, vide
   const pendingPlayRef        = useRef(false);
   // Clears if PLAYING fires within 10 s of onReady — otherwise shows error UI
   const playTimeoutRef        = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // ── Master volume sync ────────────────────────────────────────────────────
+  // Sync global AudioContext volume → YT player volume whenever it changes.
+  // Boosted: 100% slider → 150 YT volume units (max 100, so effectively full).
+  // This does NOT touch mute state — the overlay controls mute independently.
+  const { effectiveVolume } = useAudio();
+  useEffect(() => {
+    const p = playerRef.current;
+    if (!p) return;
+    try {
+      const ytVol = Math.min(100, Math.round(effectiveVolume * 150));
+      p.setVolume(ytVol);
+    } catch { /* ok — player not ready yet */ }
+  }, [effectiveVolume]);
 
   // ── Helpers: resolve the best quality for current conditions ──────────────
 

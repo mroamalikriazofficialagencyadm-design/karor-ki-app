@@ -9,6 +9,7 @@
  */
 
 import { useState, useEffect, useRef, CSSProperties } from "react";
+import { playGameSound } from "@/contexts/AudioContext";
 import { Settings, Info, X, Smile, MessageCircle, RotateCcw, Gem } from "lucide-react";
 
 // ── Board geometry ─────────────────────────────────────────────────────────────
@@ -852,6 +853,7 @@ export function Ludo() {
     if (allDone(toks, cur)) {
       setWinner(cur); setPhase('over');
       setMsg(cur === 0 ? '🏆 You Win!' : `${PLAYER_META[cur].name} wins!`);
+      playGameSound('win');
       return;
     }
     if (extra) {
@@ -914,6 +916,7 @@ export function Ludo() {
       clearInterval(iv);
       const val = Math.ceil(Math.random()*6);
       setDice(val); setDispDice(val); setRolling(false);
+      playGameSound('roll');
       const idxs = tokens.map((t,i)=>({t,i})).filter(({t})=>t.player===0&&canMove(t,val)).map(({i})=>i);
       if (idxs.length === 0) {
         setMsg(`Rolled ${val} — no moves!`);

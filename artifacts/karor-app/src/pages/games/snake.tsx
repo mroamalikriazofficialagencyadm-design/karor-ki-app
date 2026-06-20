@@ -6,6 +6,7 @@
  */
 
 import { useState, useEffect, useRef, useCallback, CSSProperties } from "react";
+import { playGameSound } from "@/contexts/AudioContext";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -304,6 +305,7 @@ export function Snake() {
             statusRef.current = 'over';
             setStatus('over');
             setBest(b => Math.max(b, scoreRef.current));
+            playGameSound('die');
           } else {
             const ate = r === foodRef.current[0] && c === foodRef.current[1];
             const newSnake: Pt[] = ate
@@ -313,6 +315,7 @@ export function Snake() {
 
             if (ate) {
               foodRef.current = randFood(newSnake);
+              playGameSound('eat');
               const ns = scoreRef.current + 10;
               scoreRef.current = ns;
               const sp = Math.max(MIN_SPEED, INIT_SPEED - Math.floor(ns / 50) * 12);

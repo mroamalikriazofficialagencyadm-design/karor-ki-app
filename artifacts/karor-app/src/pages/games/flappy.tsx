@@ -3,6 +3,7 @@
  * Tap / click / Space to flap. No external deps.
  */
 import { useEffect, useRef, useCallback } from "react";
+import { playGameSound } from "@/contexts/AudioContext";
 
 const W = 320, H = 480;
 const BIRD_X = 65, BIRD_R = 15;
@@ -43,8 +44,10 @@ export function Flappy() {
     if (st.phase === "ready") {
       st.phase = "playing";
       st.birdVY = FLAP;
+      playGameSound('jump');
     } else {
       st.birdVY = FLAP;
+      playGameSound('jump');
     }
   }, []);
 
@@ -174,19 +177,20 @@ export function Flappy() {
         p.x -= PIPE_SPEED;
         if (!p.passed && p.x + PIPE_W < BIRD_X - BIRD_R) {
           p.passed = true; st.score++; st.best = Math.max(st.best, st.score);
+          playGameSound('score');
         }
       }
 
       // Ground / ceiling
       if (st.birdY + BIRD_R > H - GROUND_H || st.birdY - BIRD_R < 0) {
-        st.phase = "dead"; return;
+        st.phase = "dead"; playGameSound('die'); return;
       }
 
       // Pipe collision
       for (const p of st.pipes) {
         if (BIRD_X + BIRD_R - 3 > p.x + 4 && BIRD_X - BIRD_R + 3 < p.x + PIPE_W - 4) {
           if (st.birdY - BIRD_R + 4 < p.topH - 10 || st.birdY + BIRD_R - 4 > p.topH + PIPE_GAP + 10) {
-            st.phase = "dead"; return;
+            st.phase = "dead"; playGameSound('die'); return;
           }
         }
       }
