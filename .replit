@@ -40,8 +40,9 @@ externalPort = 3000
 
 [userenv.shared]
 VITE_SUPABASE_URL = "https://mtelhoriukwowyfqrduv.supabase.co"
-VITE_SUPABASE_ANON_KEY = "sb_publishable_4x6t_QiuiNJz0iSvcK0vwg_gJXvnZNM"
+VITE_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im10ZWxob3JpdWt3b3d5ZnFyZHV2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE2MzA3MTAsImV4cCI6MjA5NzIwNjcxMH0.tCu270pxTmqyyo-r8Oyyxh3zMJVYYScg_6kdE0frnws"
 ADMIN_SECRET = "karor-admin-2026"
+VITE_ADMIN_EMAIL = "mroamalikriazofficialagencyadm@gmail.com"
 
 [nix]
 channel = "stable-25_05"

@@ -21,9 +21,11 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
 
-const BASE   = (import.meta.env.BASE_URL as string).replace(/\/$/, "");
-const api    = (p: string) => `${BASE}/api${p}`;
-const SS_KEY = "karor_admin_secret";
+const BASE        = (import.meta.env.BASE_URL as string).replace(/\/$/, "");
+const api         = (p: string) => `${BASE}/api${p}`;
+const SS_KEY      = "karor_admin_secret";
+// Allowed admin Gmail — set via VITE_ADMIN_EMAIL env var (falls back to open if not set)
+const ADMIN_EMAIL = (import.meta.env["VITE_ADMIN_EMAIL"] as string | undefined)?.toLowerCase().trim() ?? "";
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 interface Plan {
@@ -257,6 +259,42 @@ function PasswordStep({
   );
 }
 
+// ─── Access Denied screen ──────────────────────────────────────────────────
+function AccessDenied({ email, onSignOut }: { email: string; onSignOut: () => void }) {
+  return (
+    <div className="space-y-5">
+      {/* Step 1 done — wrong account */}
+      <div className="flex items-center gap-3">
+        <div className="flex items-center justify-center w-6 h-6 rounded-full bg-red-500/20 border border-red-500/40">
+          <X className="w-3.5 h-3.5 text-red-400" />
+        </div>
+        <span className="text-red-400 text-sm font-medium">Access Denied</span>
+      </div>
+
+      <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-4 space-y-3">
+        <p className="text-red-400 text-xs font-semibold flex items-center gap-1.5">
+          <Ban className="w-3.5 h-3.5" />
+          Unauthorised Google Account
+        </p>
+        <p className="text-white/50 text-xs leading-relaxed">
+          You signed in as <span className="text-white/80 font-mono">{email}</span>, but this admin panel is restricted to the owner account only.
+        </p>
+        <p className="text-white/30 text-xs">
+          Please sign out and log in with the correct Google account.
+        </p>
+      </div>
+
+      <button
+        onClick={onSignOut}
+        className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-white/10 text-white/60 hover:text-white hover:border-white/30 text-sm transition-colors"
+      >
+        <LogOut className="w-4 h-4" />
+        Sign out and try again
+      </button>
+    </div>
+  );
+}
+
 // ─── Two-Step Auth Gate shell ───────────────────────────────────────────────
 function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
   const { userId, user } = useAuth();
@@ -266,18 +304,49 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
   const isGoogleUser = !!userId && authProvider === "google";
 
   const [userEmail, setUserEmail] = useState("");
+  const [emailChecked, setEmailChecked] = useState(false);
 
   useEffect(() => {
     if (isGoogleUser && supabase) {
       supabase.auth.getUser().then(({ data }) => {
-        setUserEmail(data.user?.email ?? "");
+        const email = data.user?.email ?? "";
+        setUserEmail(email);
+        setEmailChecked(true);
       });
+    } else if (!isGoogleUser) {
+      setEmailChecked(false);
+      setUserEmail("");
     }
   }, [isGoogleUser]);
+
+  // Email is allowed if no restriction is configured OR it matches exactly
+  const emailAllowed =
+    !ADMIN_EMAIL ||
+    (emailChecked && userEmail.toLowerCase().trim() === ADMIN_EMAIL);
 
   async function signOut() {
     await supabase?.auth.signOut();
     sessionStorage.removeItem(SS_KEY);
+    setUserEmail("");
+    setEmailChecked(false);
+  }
+
+  // Decide which panel to show
+  let panel: React.ReactNode;
+  if (!isGoogleUser) {
+    panel = <GoogleStep onDone={() => {}} />;
+  } else if (!emailChecked) {
+    // Brief loading while we fetch the email from Supabase
+    panel = (
+      <div className="flex items-center justify-center py-8 gap-2 text-white/40 text-sm">
+        <Loader2 className="w-4 h-4 animate-spin" />
+        Verifying identity…
+      </div>
+    );
+  } else if (!emailAllowed) {
+    panel = <AccessDenied email={userEmail} onSignOut={signOut} />;
+  } else {
+    panel = <PasswordStep userEmail={userEmail} onAuth={onAuth} onSignOut={signOut} />;
   }
 
   return (
@@ -296,8 +365,19 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
         <div className="bg-[#111]/90 backdrop-blur border border-white/10 rounded-2xl p-8 shadow-2xl space-y-6">
           {/* Header */}
           <div className="text-center space-y-2">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500/20 to-amber-600/10 border border-amber-500/20 flex items-center justify-center mx-auto">
-              <Zap className="w-7 h-7 text-amber-400" />
+            <div className={cn(
+              "w-14 h-14 rounded-2xl border flex items-center justify-center mx-auto transition-colors",
+              !isGoogleUser || !emailChecked
+                ? "bg-gradient-to-br from-amber-500/20 to-amber-600/10 border-amber-500/20"
+                : emailAllowed
+                  ? "bg-gradient-to-br from-emerald-500/20 to-emerald-600/10 border-emerald-500/20"
+                  : "bg-gradient-to-br from-red-500/20 to-red-600/10 border-red-500/20",
+            )}>
+              {emailAllowed && isGoogleUser
+                ? <ShieldCheck className="w-7 h-7 text-emerald-400" />
+                : !emailAllowed && isGoogleUser && emailChecked
+                  ? <Ban className="w-7 h-7 text-red-400" />
+                  : <Zap className="w-7 h-7 text-amber-400" />}
             </div>
             <div>
               <h1 className="text-white font-bold text-xl tracking-tight">God Mode</h1>
@@ -305,16 +385,26 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
             </div>
           </div>
 
-          {/* Steps */}
-          {!isGoogleUser
-            ? <GoogleStep onDone={() => {}} />
-            : <PasswordStep userEmail={userEmail} onAuth={onAuth} onSignOut={signOut} />}
+          {/* Active panel */}
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={!isGoogleUser ? "google" : !emailChecked ? "loading" : !emailAllowed ? "denied" : "password"}
+              initial={{ opacity: 0, x: 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -10 }}
+              transition={{ duration: 0.15 }}
+            >
+              {panel}
+            </motion.div>
+          </AnimatePresence>
         </div>
 
         {/* Security note */}
         <p className="text-center text-white/20 text-xs mt-4 flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-3 h-3" />
-          Two-factor protected · Google OAuth + Admin Password
+          {!emailAllowed && isGoogleUser && emailChecked
+            ? "Owner-only access · Unauthorised account blocked"
+            : "Two-factor protected · Google OAuth + Admin Password"}
         </p>
       </motion.div>
     </div>
