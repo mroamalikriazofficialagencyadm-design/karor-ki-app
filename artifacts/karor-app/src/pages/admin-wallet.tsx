@@ -1367,14 +1367,22 @@ function Dashboard({ secret }: { secret: string }) {
 
 // ── Main export ────────────────────────────────────────────────────────────────
 
-export default function AdminWalletPage() {
-  const [step,   setStep]   = useState<Step>("auth");
-  const [secret, setSecret] = useState<string>(() => sessionStorage.getItem(SS_KEY) ?? "");
+const OTP_TS_KEY  = "wallet_otp_ts";
+const OTP_TTL_MS  = 15 * 60 * 1000; // 15 minutes — matches rate-limit window
 
-  // If secret already in sessionStorage, skip to OTP step
-  useEffect(() => {
-    if (secret) setStep("otp");
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+/** Computes the correct initial step without re-triggering the OTP gate if the
+ *  admin already verified within the last 15 minutes (saves 2 rate-limit slots
+ *  per page navigation). */
+function initialStep(secret: string): Step {
+  if (!secret) return "auth";
+  const ts = Number(sessionStorage.getItem(OTP_TS_KEY) ?? 0);
+  if (ts && Date.now() - ts < OTP_TTL_MS) return "dashboard";
+  return "otp";
+}
+
+export default function AdminWalletPage() {
+  const [secret, setSecret] = useState<string>(() => sessionStorage.getItem(SS_KEY) ?? "");
+  const [step,   setStep]   = useState<Step>(() => initialStep(sessionStorage.getItem(SS_KEY) ?? ""));
 
   function handleAuth(s: string) {
     setSecret(s);
@@ -1382,6 +1390,7 @@ export default function AdminWalletPage() {
   }
 
   function handleOtpVerified() {
+    sessionStorage.setItem(OTP_TS_KEY, String(Date.now()));
     setStep("dashboard");
   }
 

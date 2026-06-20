@@ -23,6 +23,13 @@ import { alertServerStarted, alertMemoryPressure } from "./lib/alerting.js";
 
 const app: Express = express();
 
+// ── Trust proxy ───────────────────────────────────────────────────────────────
+// Replit routes all traffic through an internal reverse proxy.
+// Without this, req.ip resolves to the proxy's localhost address (::1) for
+// EVERY request, collapsing all clients into one shared rate-limit bucket.
+// Setting trust proxy makes Express read the real client IP from X-Forwarded-For.
+app.set("trust proxy", true);
+
 // ── Security headers ──────────────────────────────────────────────────────────
 // Applied before all other middleware so every response is covered.
 app.use((_req: Request, res: Response, next: NextFunction) => {

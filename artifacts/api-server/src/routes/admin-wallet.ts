@@ -33,7 +33,10 @@ const router = Router();
 
 const otpLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max:      5,
+  // 30 allows ~15 full generate+verify cycles per IP per window.
+  // The admin secret already gates these endpoints as a first factor,
+  // so a generous limit here is safe while preventing actual brute-force.
+  max:      30,
   message:  { error: "Too many OTP requests — try again in 15 minutes." },
   standardHeaders: "draft-7",
   legacyHeaders:   false,
