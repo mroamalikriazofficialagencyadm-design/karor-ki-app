@@ -1284,10 +1284,10 @@ export default function GodMode() {
   const [secret, setSecret]   = useState(() => sessionStorage.getItem(SS_KEY) ?? "");
   const [tab, setTab]         = useState<TabId>("overview");
 
-  // Both Google auth AND admin password must be present to show the dashboard
+  // Admin password present = fully authed (email + password were validated inside AuthGate)
   const authProvider  = user?.app_metadata?.["provider"] as string | undefined;
   const isGoogleUser  = !!userId && authProvider === "google";
-  const isFullyAuthed = isGoogleUser && !!secret;
+  const isFullyAuthed = !!secret;
 
   async function fullSignOut() {
     sessionStorage.removeItem(SS_KEY);
