@@ -2,6 +2,14 @@
  * Health Checker — polls registered server_configs rows, updates health status,
  * and fires auto-failover when the primary has 3 consecutive failures.
  *
+ * Scalability design:
+ *  • All server probes run in parallel (Promise.allSettled) — adding 100 servers
+ *    costs the same wall-clock time as adding 1.
+ *  • Exponential backoff: offline servers are probed less aggressively over time
+ *    to avoid log flooding when a node is intentionally down.
+ *  • Empty-URL servers are marked "unconfigured" — failures are NEVER incremented.
+ *  • Failover logic supports N primary/backup nodes — not limited to 2 servers.
+ *
  * Call `startHealthChecker()` once at server boot.
  * Call `runHealthChecks()` to trigger an immediate check (used by the admin API).
  */
@@ -14,6 +22,26 @@ const TIMEOUT_MS            = 5_000;      // 5 s per probe
 const DEGRADED_THRESHOLD_MS = 2_000;      // >2 s = degraded
 const FAILOVER_AFTER        = 3;          // consecutive failures before promotion
 
+// Exponential backoff: skip probing an offline server every N checks
+// Failure count → skip ratio (probe 1-in-N times)
+const BACKOFF_TABLE: Array<{ minFails: number; probeEvery: number }> = [
+  { minFails: 0,  probeEvery: 1  }, // always probe when healthy / first few failures
+  { minFails: 5,  probeEvery: 2  }, // probe every other check
+  { minFails: 20, probeEvery: 4  }, // probe every 4th check (~8 min)
+  { minFails: 60, probeEvery: 8  }, // probe every 8th check (~16 min)
+];
+
+/** How many global probe cycles have run — used for backoff modulo. */
+let _probeGeneration = 0;
+
+function shouldSkipDueToBackoff(consecutiveFails: number): boolean {
+  const rule = [...BACKOFF_TABLE]
+    .reverse()
+    .find(r => consecutiveFails >= r.minFails);
+  const every = rule?.probeEvery ?? 1;
+  return every > 1 && (_probeGeneration % every !== 0);
+}
+
 interface ServerRow {
   id:                  number;
   name:                string;
@@ -23,15 +51,16 @@ interface ServerRow {
   consecutive_failures: number;
 }
 
-// ── Single server probe ────────────────────────────────────────────────────────
+// ── Single server probe ─────────────────────────────────────────────────────
 
 export async function probeServer(url: string): Promise<{
-  status:        "online" | "degraded" | "offline";
+  status:         "online" | "degraded" | "offline" | "unconfigured";
   responseTimeMs: number;
-  error?:        string;
+  error?:         string;
 }> {
+  // Blank URL → unconfigured, never increment failures
   if (!url || url.trim() === "") {
-    return { status: "offline", responseTimeMs: 0, error: "No URL configured" };
+    return { status: "unconfigured" as const, responseTimeMs: 0, error: "No URL configured — set a backup URL in the Infrastructure panel" };
   }
 
   // Resolve relative paths against the local proxy
@@ -65,9 +94,11 @@ export async function probeServer(url: string): Promise<{
   }
 }
 
-// ── Check all servers + apply failover ────────────────────────────────────────
+// ── Check all servers in parallel + apply failover ─────────────────────────
 
 export async function runHealthChecks(): Promise<void> {
+  _probeGeneration++;
+
   let rows: ServerRow[];
   try {
     const result = await pool.query<ServerRow>(
@@ -81,14 +112,46 @@ export async function runHealthChecks(): Promise<void> {
   }
 
   const checkedAt = new Date().toISOString();
+
+  // ── Probe all servers in parallel ──────────────────────────────────────
+  const probeResults = await Promise.allSettled(
+    rows.map(async (server) => {
+      // Apply exponential backoff for long-offline servers
+      if (shouldSkipDueToBackoff(server.consecutive_failures)) {
+        logger.debug(
+          { server: server.name, consecutiveFails: server.consecutive_failures, gen: _probeGeneration },
+          "health-checker: skipping probe (backoff)",
+        );
+        return { server, skipped: true as const, status: null, responseTimeMs: 0, error: undefined };
+      }
+
+      const { status, responseTimeMs, error } = await probeServer(server.url);
+      return { server, skipped: false as const, status, responseTimeMs, error };
+    }),
+  );
+
   const updatedCache: ServerHealthEntry[] = [];
 
-  for (const server of rows) {
-    const { status, responseTimeMs, error } = await probeServer(server.url);
+  for (const result of probeResults) {
+    if (result.status !== "fulfilled") continue;
+    const { server, skipped, status, responseTimeMs } = result.value;
 
-    const newFailures = status === "offline"
+    if (skipped) {
+      // Keep existing cache entry unchanged
+      const existing = _serverCache.find(c => c.id === server.id);
+      if (existing) updatedCache.push(existing);
+      continue;
+    }
+
+    // "unconfigured" → never increment failures, store as "offline" in DB for compat
+    const isUnconfigured = status === "unconfigured";
+    const dbStatus       = isUnconfigured ? "offline" : (status ?? "offline");
+    const newFailures    = (status === "offline" && !isUnconfigured)
       ? server.consecutive_failures + 1
-      : 0;
+      : server.consecutive_failures; // don't reset on unconfigured, don't increment
+
+    // Only reset failures on genuinely online/degraded
+    const resetFailures = (status === "online" || status === "degraded") ? 0 : newFailures;
 
     try {
       await pool.query(
@@ -99,54 +162,57 @@ export async function runHealthChecks(): Promise<void> {
              last_check_at        = NOW(),
              updated_at           = NOW()
          WHERE id = $4`,
-        [status, responseTimeMs, newFailures, server.id],
+        [dbStatus, responseTimeMs, resetFailures, server.id],
       );
     } catch (e) {
-      logger.warn({ err: e, serverId: server.id }, "health-checker: update failed");
+      logger.warn({ err: e, serverId: server.id }, "health-checker: DB update failed");
     }
 
     logger.info(
-      { server: server.name, status, responseTimeMs, error },
+      { server: server.name, status, responseTimeMs, consecutiveFails: resetFailures },
       "health-checker: probe result",
     );
 
-    // Populate in-memory cache entry
     updatedCache.push({
       id:               server.id,
       name:             server.name,
       url:              server.url,
       role:             server.role,
       isActive:         server.is_active,
-      status,
-      responseTimeMs,
-      consecutiveFails: newFailures,
+      status:           isUnconfigured ? "unknown" : (status as ServerHealthEntry["status"] ?? "offline"),
+      responseTimeMs:   responseTimeMs ?? 0,
+      consecutiveFails: resetFailures,
       lastCheckedAt:    checkedAt,
     });
 
-    // ── Auto-failover ──────────────────────────────────────────────────────
+    // ── Auto-failover: trigger only for genuine offline (not unconfigured) ──
     if (
       server.role === "primary" &&
       server.is_active &&
-      newFailures >= FAILOVER_AFTER
+      status === "offline" &&
+      !isUnconfigured &&
+      resetFailures >= FAILOVER_AFTER
     ) {
       await triggerFailover(server, rows);
     }
   }
 
-  // Commit cache after all probes are done
   _serverCache   = updatedCache;
   _lastCheckedAt = checkedAt;
 }
 
-// ── Promote backup → active ───────────────────────────────────────────────────
+// ── Promote best backup → active (supports N-server topologies) ────────────
 
 async function triggerFailover(
   failedPrimary: ServerRow,
   allServers:    ServerRow[],
 ): Promise<void> {
-  const backup = allServers.find(
-    s => s.role === "backup" && s.id !== failedPrimary.id,
-  );
+  // Pick the backup with the fewest consecutive failures (best health)
+  const backups = allServers
+    .filter(s => s.role === "backup" && s.id !== failedPrimary.id)
+    .sort((a, b) => a.consecutive_failures - b.consecutive_failures);
+
+  const backup = backups[0];
 
   if (!backup) {
     logger.error({ primary: failedPrimary.name }, "health-checker: no backup to fail over to");
@@ -165,7 +231,6 @@ async function triggerFailover(
   );
 
   try {
-    // Deactivate primary, activate backup
     await pool.query(
       `UPDATE server_configs SET is_active = FALSE WHERE id = $1`,
       [failedPrimary.id],
@@ -187,7 +252,7 @@ async function triggerFailover(
   }
 }
 
-// ── In-memory status cache (for fast admin widget reads) ───────────────────────
+// ── In-memory status cache (for fast admin widget reads) ───────────────────
 
 export interface ServerHealthEntry {
   id:              number;
@@ -205,18 +270,20 @@ let _lastCheckedAt: string | null = null;
 let _serverCache:   ServerHealthEntry[] = [];
 
 export function getHealthCheckerStatus(): {
-  servers:        ServerHealthEntry[];
-  lastCheckedAt:  string | null;
-  intervalMs:     number;
+  servers:       ServerHealthEntry[];
+  lastCheckedAt: string | null;
+  intervalMs:    number;
+  probeGeneration: number;
 } {
   return {
-    servers:       _serverCache,
-    lastCheckedAt: _lastCheckedAt,
-    intervalMs:    CHECK_INTERVAL_MS,
+    servers:         _serverCache,
+    lastCheckedAt:   _lastCheckedAt,
+    intervalMs:      CHECK_INTERVAL_MS,
+    probeGeneration: _probeGeneration,
   };
 }
 
-// ── Start background scheduler ─────────────────────────────────────────────────
+// ── Start background scheduler ─────────────────────────────────────────────
 
 let _started = false;
 export function startHealthChecker(): void {
@@ -229,5 +296,8 @@ export function startHealthChecker(): void {
   // Then every CHECK_INTERVAL_MS
   setInterval(() => { void runHealthChecks(); }, CHECK_INTERVAL_MS);
 
-  logger.info({ intervalMs: CHECK_INTERVAL_MS }, "HealthMonitor: started — probing every 2 min with auto-failover");
+  logger.info(
+    { intervalMs: CHECK_INTERVAL_MS, backoffEnabled: true, parallelProbing: true },
+    "HealthMonitor: started — parallel probing every 2 min, exponential backoff, auto-failover",
+  );
 }
