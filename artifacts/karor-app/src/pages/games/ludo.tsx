@@ -894,6 +894,10 @@ export function Ludo() {
   function executeMove(gi: number, cur: P4, toks: Token[], val: number) {
     const fromSteps = toks[gi].steps;
     const next = applyMove(toks, gi, val);
+    // Detect capture: any opponent token that went from on-board (steps≥0) to yard (steps=-1)
+    const didCapture = toks.some((ot, i) => i !== gi && ot.steps >= 0 && next[i].steps === -1);
+    if (didCapture) playGameSound('capture');
+    else playGameSound('move');
     setTokens(next);
     setAnimSteps(prev => {
       const n = [...prev];
@@ -916,7 +920,7 @@ export function Ludo() {
       clearInterval(iv);
       const val = Math.ceil(Math.random()*6);
       setDice(val); setDispDice(val); setRolling(false);
-      playGameSound('roll');
+      playGameSound(val === 6 ? 'roll_six' : 'roll');
       const idxs = tokens.map((t,i)=>({t,i})).filter(({t})=>t.player===0&&canMove(t,val)).map(({i})=>i);
       if (idxs.length === 0) {
         setMsg(`Rolled ${val} — no moves!`);
