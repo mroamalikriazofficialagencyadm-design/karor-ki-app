@@ -17,12 +17,14 @@ const G2048Game   = lazy(() => import("./games/g2048").then(m   => ({ default: m
 const SnakeGame   = lazy(() => import("./games/snake").then(m   => ({ default: m.Snake     })));
 const FlappyGame  = lazy(() => import("./games/flappy").then(m  => ({ default: m.Flappy    })));
 const Connect4Game = lazy(() => import("./games/connect4").then(m => ({ default: m.Connect4 })));
+const TetrisGame   = lazy(() => import("./games/tetris").then(m  => ({ default: m.Tetris   })));
 
 type GameId =
-  | "ludo" | "candy" | "g2048" | "snake" | "flappy" | "connect4"
+  | "ludo" | "candy" | "g2048" | "snake" | "flappy" | "connect4" | "tetris"
   | "tictactoe" | "memory" | "numguess" | "scramble" | "math" | "simon"
   | "rps" | "hangman" | "higher" | "reaction" | "mole" | "trivia" | "mine" | "speedtap"
-  | "racing" | "breakout" | "pong";
+  | "racing" | "breakout" | "pong"
+  | "sliding" | "colorflood" | "dicepoker" | "emojiquiz" | "flagquiz" | "typingsprint" | "wordle";
 
 interface GameDef {
   id: GameId; title: string; desc: string; icon: string;
@@ -56,6 +58,16 @@ const GAME_LIST: GameDef[] = [
   { id: "trivia",    title: "Bollywood Quiz",        desc: "10 questions on Bollywood, Pakistan & cricket",        icon: "🎬", genre: "Knowledge", gradient: "from-fuchsia-500/15 to-purple-600/15",  border: "border-fuchsia-500/20",isNew: true },
   { id: "mine",      title: "Minesweeper",           desc: "Reveal the grid — avoid 5 hidden mines!",             icon: "💣", genre: "Strategy",  gradient: "from-slate-500/15 to-zinc-600/15",     border: "border-slate-500/20",  isNew: true },
   { id: "speedtap",  title: "Speed Tap",             desc: "Tap the circle before it vanishes — 20 seconds!",     icon: "👆", genre: "Arcade",    gradient: "from-violet-500/15 to-purple-600/15",  border: "border-violet-500/20", isNew: true },
+  // ── NEW Featured ──────────────────────────────────────────────────────────
+  { id: "tetris",     title: "Tetris",         desc: "Classic falling blocks — clear lines, level up, survive as long as you can!",   icon: "🟦", genre: "Arcade",   gradient: "from-cyan-500/20 to-indigo-600/20",    border: "border-cyan-500/25",   featured: true, isNew: true },
+  // ── NEW Casual ────────────────────────────────────────────────────────────
+  { id: "sliding",    title: "Sliding Puzzle",  desc: "Slide tiles into order — solve the 8-puzzle in fewest moves!",                 icon: "🔲", genre: "Puzzle",   gradient: "from-sky-500/15 to-cyan-600/15",       border: "border-sky-500/20",    isNew: true },
+  { id: "colorflood", title: "Color Flood",     desc: "Flood-fill the 6×6 grid with one colour in 20 moves or fewer!",               icon: "🌊", genre: "Puzzle",   gradient: "from-teal-500/15 to-emerald-600/15",   border: "border-teal-500/20",   isNew: true },
+  { id: "dicepoker",  title: "Dice Poker",      desc: "Roll 5 dice up to 3 times — score Yahtzee, Full House & more!",               icon: "🎲", genre: "Strategy", gradient: "from-amber-500/15 to-yellow-600/15",   border: "border-amber-500/20",  isNew: true },
+  { id: "emojiquiz",  title: "Emoji Quiz",      desc: "Guess the Bollywood movie from 3 emoji clues — 10 rounds!",                   icon: "🎬", genre: "Trivia",   gradient: "from-fuchsia-500/15 to-pink-600/15",   border: "border-fuchsia-500/20",isNew: true },
+  { id: "flagquiz",   title: "Flag Quiz",       desc: "Which country is that flag? Pick from 4 options — 10 questions!",             icon: "🏴", genre: "Knowledge",gradient: "from-blue-500/15 to-indigo-600/15",    border: "border-blue-500/20",   isNew: true },
+  { id: "typingsprint",title: "Typing Sprint",  desc: "Type the phrase as fast as you can — beat your WPM record!",                  icon: "⌨️", genre: "Skill",    gradient: "from-green-500/15 to-lime-600/15",     border: "border-green-500/20",  isNew: true },
+  { id: "wordle",     title: "Wordle",          desc: "Guess the 5-letter word in 6 tries — green = right spot, yellow = wrong spot",icon: "🟩", genre: "Word",     gradient: "from-emerald-500/15 to-green-600/15",  border: "border-emerald-500/20",isNew: true },
 ];
 
 // ── Tic Tac Toe ───────────────────────────────────────────────────────────────
@@ -1492,6 +1504,529 @@ const GameSpinner = () => (
   </div>
 );
 
+// ── Sliding Puzzle (8-puzzle 3×3) ─────────────────────────────────────────────
+function shuffle8(): number[] {
+  const t = [1,2,3,4,5,6,7,8,0];
+  for (let i = t.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [t[i], t[j]] = [t[j], t[i]];
+  }
+  // ensure solvable (count inversions; if odd, swap last two non-zero tiles)
+  let inv = 0;
+  for (let i = 0; i < 9; i++) for (let j = i + 1; j < 9; j++) if (t[i] && t[j] && t[i] > t[j]) inv++;
+  if (inv % 2 !== 0) { const a = t[6] === 0 ? 7 : 6; const b = a === 6 ? 7 : 6; [t[a], t[b]] = [t[b], t[a]]; }
+  return t;
+}
+
+function SlidingPuzzle() {
+  const [tiles, setTiles] = useState<number[]>(shuffle8);
+  const [moves, setMoves] = useState(0);
+  const solved = tiles.join("") === "123456780";
+
+  function tap(i: number) {
+    if (solved) return;
+    const blank = tiles.indexOf(0);
+    const adj = [i - 3, i + 3, i - 1, i + 1];
+    const okH = (n: number) => Math.floor(n / 3) === Math.floor(i / 3);
+    if (!adj.includes(blank)) return;
+    if (Math.abs(blank - i) === 1 && !okH(blank)) return;
+    const nt = [...tiles]; [nt[blank], nt[i]] = [nt[i], nt[blank]];
+    setTiles(nt); setMoves(m => m + 1);
+  }
+
+  return (
+    <div className="flex flex-col items-center gap-5">
+      <p className="text-white/50 text-sm">Moves: <b className="text-white">{moves}</b></p>
+      <div className="grid grid-cols-3 gap-2">
+        {tiles.map((v, i) => (
+          <button key={i} onClick={() => tap(i)} className={cn(
+            "w-20 h-20 rounded-xl border text-2xl font-black transition-all select-none",
+            v === 0
+              ? "bg-white/3 border-white/6 cursor-default"
+              : solved
+              ? "bg-emerald-500/20 border-emerald-500/40 text-white active:scale-95"
+              : "bg-white/8 border-white/15 text-white hover:bg-white/12 active:scale-95"
+          )}>{v !== 0 ? v : ""}</button>
+        ))}
+      </div>
+      {solved
+        ? <div className="text-center space-y-3"><p className="text-primary font-bold text-lg">🎉 Solved in {moves} moves!</p><button onClick={() => { setTiles(shuffle8()); setMoves(0); }} className="flex items-center gap-2 px-5 py-2.5 bg-primary text-black rounded-xl font-bold text-sm"><RotateCcw className="w-4 h-4" /> New Game</button></div>
+        : <button onClick={() => { setTiles(shuffle8()); setMoves(0); }} className="text-white/30 text-xs hover:text-white/50 transition-colors">Shuffle</button>
+      }
+    </div>
+  );
+}
+
+// ── Color Flood ───────────────────────────────────────────────────────────────
+const CF_COLORS = ["#EF4444","#3B82F6","#22C55E","#FBBF24","#A855F7","#F97316"];
+const CF_SIZE = 6;
+const MAX_FLOOD = 22;
+
+function makeFloodGrid(): number[][] {
+  return Array.from({ length: CF_SIZE }, () => Array.from({ length: CF_SIZE }, () => Math.floor(Math.random() * CF_COLORS.length)));
+}
+
+function floodFill(grid: number[][], color: number): number[][] {
+  const ng = grid.map(r => [...r]);
+  const start = ng[0][0];
+  if (start === color) return ng;
+  const q: [number, number][] = [[0, 0]];
+  const visited = new Set<string>();
+  while (q.length) {
+    const [r, c] = q.shift()!;
+    const key = `${r},${c}`;
+    if (visited.has(key) || r < 0 || r >= CF_SIZE || c < 0 || c >= CF_SIZE || ng[r][c] !== start) continue;
+    visited.add(key);
+    ng[r][c] = color;
+    q.push([r-1,c],[r+1,c],[r,c-1],[r,c+1]);
+  }
+  return ng;
+}
+
+function ColorFlood() {
+  const [grid, setGrid] = useState<number[][]>(makeFloodGrid);
+  const [moves, setMoves] = useState(0);
+  const won = grid.every(r => r.every(c => c === grid[0][0]));
+
+  function pick(color: number) {
+    if (won || moves >= MAX_FLOOD) return;
+    setGrid(g => floodFill(g, color));
+    setMoves(m => m + 1);
+  }
+
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <div className="flex gap-4 text-sm text-white/50">
+        <span>Moves: <b className="text-white">{moves}</b>/{MAX_FLOOD}</span>
+      </div>
+      <div className="border border-white/10 rounded-xl overflow-hidden" style={{ display: "grid", gridTemplateColumns: `repeat(${CF_SIZE}, 1fr)`, gap: 2, padding: 2, background: "rgba(255,255,255,0.05)" }}>
+        {grid.map((row, r) => row.map((col, c) => (
+          <div key={`${r}-${c}`} className="w-10 h-10 rounded-md transition-colors duration-150" style={{ background: CF_COLORS[col] }} />
+        )))}
+      </div>
+      <div className="flex gap-2">
+        {CF_COLORS.map((color, i) => (
+          <button key={i} onClick={() => pick(i)} className="w-10 h-10 rounded-xl border-2 border-white/20 hover:scale-110 active:scale-95 transition-transform" style={{ background: color }} />
+        ))}
+      </div>
+      {won && <div className="text-center space-y-3"><p className="text-primary font-bold">🎉 Flooded in {moves} moves!</p><button onClick={() => { setGrid(makeFloodGrid()); setMoves(0); }} className="flex items-center gap-2 px-5 py-2.5 bg-primary text-black rounded-xl font-bold text-sm"><RotateCcw className="w-4 h-4" /> New Game</button></div>}
+      {!won && moves >= MAX_FLOOD && <div className="text-center space-y-3"><p className="text-red-400 font-bold">Out of moves 😔</p><button onClick={() => { setGrid(makeFloodGrid()); setMoves(0); }} className="flex items-center gap-2 px-5 py-2.5 bg-primary text-black rounded-xl font-bold text-sm"><RotateCcw className="w-4 h-4" /> Try Again</button></div>}
+    </div>
+  );
+}
+
+// ── Dice Poker (Yahtzee-lite) ─────────────────────────────────────────────────
+function rollDie() { return Math.floor(Math.random() * 6) + 1; }
+const DIE_FACE = ["","⚀","⚁","⚂","⚃","⚄","⚅"];
+
+type Hand = "Yahtzee!" | "Four of a Kind" | "Full House" | "Three of a Kind" | "Two Pair" | "One Pair" | "High Card";
+
+function scoreHand(dice: number[]): { hand: Hand; pts: number } {
+  const counts: Record<number, number> = {};
+  dice.forEach(d => counts[d] = (counts[d] ?? 0) + 1);
+  const vals = Object.values(counts).sort((a, b) => b - a);
+  if (vals[0] === 5) return { hand: "Yahtzee!", pts: 500 };
+  if (vals[0] === 4) return { hand: "Four of a Kind", pts: 200 };
+  if (vals[0] === 3 && vals[1] === 2) return { hand: "Full House", pts: 150 };
+  if (vals[0] === 3) return { hand: "Three of a Kind", pts: 100 };
+  if (vals[0] === 2 && vals[1] === 2) return { hand: "Two Pair", pts: 50 };
+  if (vals[0] === 2) return { hand: "One Pair", pts: 20 };
+  return { hand: "High Card", pts: 5 };
+}
+
+function DicePoker() {
+  const [dice, setDice] = useState(() => Array.from({ length: 5 }, rollDie));
+  const [held, setHeld] = useState<boolean[]>(Array(5).fill(false));
+  const [rolls, setRolls] = useState(0);
+  const [total, setTotal] = useState(0);
+  const [rounds, setRounds] = useState(0);
+  const [result, setResult] = useState<{ hand: Hand; pts: number } | null>(null);
+
+  const MAX_ROUNDS = 5;
+  const done = rounds >= MAX_ROUNDS;
+
+  function roll() {
+    if (rolls >= 3 || done) return;
+    const nd = dice.map((d, i) => held[i] ? d : rollDie());
+    setDice(nd);
+    const nr = rolls + 1;
+    setRolls(nr);
+    if (nr === 3) {
+      const r = scoreHand(nd);
+      setResult(r);
+    }
+  }
+
+  function bank() {
+    if (!result || done) return;
+    setTotal(t => t + result.pts);
+    setRounds(r => r + 1);
+    if (rounds + 1 < MAX_ROUNDS) { setDice(Array.from({ length: 5 }, rollDie)); setHeld(Array(5).fill(false)); setRolls(0); setResult(null); }
+  }
+
+  function toggleHold(i: number) {
+    if (rolls === 0 || rolls === 3) return;
+    setHeld(h => h.map((v, j) => j === i ? !v : v));
+  }
+
+  return (
+    <div className="flex flex-col items-center gap-5">
+      <div className="flex gap-6 text-sm text-center">
+        <div><p className="text-white/35 text-[10px] uppercase tracking-wider">Total</p><p className="text-white font-black text-2xl">{total}</p></div>
+        <div><p className="text-white/35 text-[10px] uppercase tracking-wider">Round</p><p className="text-white font-black text-2xl">{Math.min(rounds + 1, MAX_ROUNDS)}/{MAX_ROUNDS}</p></div>
+        <div><p className="text-white/35 text-[10px] uppercase tracking-wider">Rolls</p><p className="text-white font-black text-2xl">{rolls}/3</p></div>
+      </div>
+      <div className="flex gap-3">
+        {dice.map((d, i) => (
+          <button key={i} onClick={() => toggleHold(i)} className={cn(
+            "w-14 h-14 rounded-xl border text-3xl transition-all select-none",
+            held[i] ? "bg-primary/20 border-primary/60 scale-105" : "bg-white/6 border-white/12 hover:bg-white/12 active:scale-95"
+          )}>{DIE_FACE[d]}</button>
+        ))}
+      </div>
+      {rolls > 0 && rolls < 3 && <p className="text-white/30 text-xs">Tap dice to hold them</p>}
+      {result && (
+        <div className="text-center space-y-3">
+          <p className="text-primary font-bold text-lg">{result.hand} <span className="text-white/60 text-sm">+{result.pts} pts</span></p>
+          <button onClick={bank} className="flex items-center gap-2 px-5 py-2.5 bg-primary text-black rounded-xl font-bold text-sm">
+            {done || rounds + 1 >= MAX_ROUNDS ? "Finish" : "Bank & Next Round"}
+          </button>
+        </div>
+      )}
+      {!result && !done && (
+        <button onClick={roll} disabled={rolls >= 3} className="px-6 py-3 bg-primary text-black rounded-xl font-bold text-sm disabled:opacity-40 active:scale-95 transition-all">
+          {rolls === 0 ? "Roll Dice" : `Re-roll (${3 - rolls} left)`}
+        </button>
+      )}
+      {done && (
+        <div className="text-center space-y-3">
+          <p className="text-white font-bold text-xl">Final Score: {total}</p>
+          <button onClick={() => { setDice(Array.from({length:5},rollDie)); setHeld(Array(5).fill(false)); setRolls(0); setTotal(0); setRounds(0); setResult(null); }}
+            className="flex items-center gap-2 px-5 py-2.5 bg-primary text-black rounded-xl font-bold text-sm">
+            <RotateCcw className="w-4 h-4" /> Play Again
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Emoji Quiz (Guess Bollywood movie) ────────────────────────────────────────
+const EMOJI_Q = [
+  { emojis: "💃🕺❤️",   answer: "DDLJ",        hint: "Dilwale Dulhania Le Jayenge" },
+  { emojis: "👊🔥🕶️",   answer: "PATHAAN",     hint: "Shah Rukh Khan action thriller" },
+  { emojis: "🐅🏕️🌿",   answer: "RRR",         hint: "Indian epic action drama" },
+  { emojis: "🚢❄️💏",   answer: "TITANIC",     hint: "DiCaprio on a sinking ship" },
+  { emojis: "🦁👑🌍",   answer: "LION KING",   hint: "Disney animated classic" },
+  { emojis: "🕷️🏙️🤸",  answer: "SPIDER-MAN",  hint: "Friendly neighbourhood hero" },
+  { emojis: "🏏🇮🇳🏆",  answer: "MS DHONI",    hint: "Biopic of India's captain" },
+  { emojis: "👻🏠😱",   answer: "CONJURING",   hint: "Horror haunted house film" },
+  { emojis: "🧙✨📖",   answer: "HARRY POTTER",hint: "Wizarding school adventure" },
+  { emojis: "🤖🌎💥",   answer: "TERMINATOR",  hint: "I'll be back" },
+];
+
+function EmojiQuiz() {
+  const [idx, setIdx] = useState(0);
+  const [input, setInput] = useState("");
+  const [feedback, setFeedback] = useState<""| "correct" | "wrong">("");
+  const [score, setScore] = useState(0);
+  const [done, setDone] = useState(false);
+
+  function check() {
+    if (!input.trim()) return;
+    const ok = input.trim().toUpperCase().replace(/[^A-Z0-9 ]/g,"") === EMOJI_Q[idx].answer;
+    setFeedback(ok ? "correct" : "wrong");
+    if (ok) setScore(s => s + 1);
+    setTimeout(() => {
+      setFeedback("");
+      setInput("");
+      if (idx + 1 >= EMOJI_Q.length) setDone(true);
+      else setIdx(i => i + 1);
+    }, 1000);
+  }
+
+  if (done) return (
+    <div className="text-center space-y-4">
+      <p className="text-4xl">🎬</p>
+      <p className="text-white font-black text-2xl">{score}/{EMOJI_Q.length}</p>
+      <p className="text-white/50 text-sm">{score >= 8 ? "Bollywood Expert!" : score >= 5 ? "Good Effort!" : "Keep Watching Films!"}</p>
+      <button onClick={() => { setIdx(0); setScore(0); setInput(""); setDone(false); setFeedback(""); }}
+        className="flex items-center gap-2 px-5 py-2.5 bg-primary text-black rounded-xl font-bold text-sm mx-auto">
+        <RotateCcw className="w-4 h-4" /> Play Again
+      </button>
+    </div>
+  );
+
+  const q = EMOJI_Q[idx];
+  return (
+    <div className="flex flex-col gap-5 w-full max-w-xs mx-auto">
+      <div className="flex justify-between text-xs text-white/40">
+        <span>Q {idx + 1}/{EMOJI_Q.length}</span><span>Score: {score}</span>
+      </div>
+      <div className="text-center py-4 bg-white/4 rounded-2xl border border-white/8">
+        <p className="text-5xl mb-2">{q.emojis}</p>
+        <p className="text-white/25 text-xs">{q.hint}</p>
+      </div>
+      <div className={cn("flex gap-2", feedback === "correct" && "opacity-0 pointer-events-none")}>
+        <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === "Enter" && check()}
+          placeholder="Movie / show name…"
+          className={cn("flex-1 bg-white/6 border rounded-xl px-4 py-2.5 text-white placeholder-white/30 text-sm outline-none",
+            feedback === "wrong" ? "border-red-500/60" : "border-white/12 focus:border-primary/50")} />
+        <button onClick={check} className="px-4 py-2.5 bg-primary text-black rounded-xl font-bold text-sm">Go</button>
+      </div>
+      {feedback === "correct" && <p className="text-center text-emerald-400 font-bold animate-bounce">✅ Correct!</p>}
+      {feedback === "wrong" && <p className="text-center text-red-400 text-sm">❌ It was: <b>{q.answer}</b></p>}
+    </div>
+  );
+}
+
+// ── Flag Quiz ─────────────────────────────────────────────────────────────────
+const FLAGS = [
+  { flag:"🇵🇰", name:"Pakistan",      opts:["India","Pakistan","Bangladesh","Nepal"] },
+  { flag:"🇮🇳", name:"India",         opts:["Pakistan","Sri Lanka","India","Bhutan"] },
+  { flag:"🇺🇸", name:"United States", opts:["Canada","UK","United States","Australia"] },
+  { flag:"🇯🇵", name:"Japan",         opts:["China","South Korea","Japan","Vietnam"] },
+  { flag:"🇧🇷", name:"Brazil",        opts:["Argentina","Brazil","Colombia","Chile"] },
+  { flag:"🇫🇷", name:"France",        opts:["Germany","France","Italy","Spain"] },
+  { flag:"🇸🇦", name:"Saudi Arabia",  opts:["UAE","Iran","Saudi Arabia","Kuwait"] },
+  { flag:"🇨🇳", name:"China",         opts:["Japan","China","Taiwan","South Korea"] },
+  { flag:"🇬🇧", name:"United Kingdom",opts:["Ireland","United Kingdom","Scotland","Australia"] },
+  { flag:"🇹🇷", name:"Turkey",        opts:["Greece","Turkey","Azerbaijan","Egypt"] },
+];
+
+function FlagQuiz() {
+  const [idx, setIdx] = useState(0);
+  const [picked, setPicked] = useState<string | null>(null);
+  const [score, setScore] = useState(0);
+  const [done, setDone] = useState(false);
+
+  function pick(opt: string) {
+    if (picked) return;
+    setPicked(opt);
+    if (opt === FLAGS[idx].name) setScore(s => s + 1);
+    setTimeout(() => {
+      setPicked(null);
+      if (idx + 1 >= FLAGS.length) setDone(true);
+      else setIdx(i => i + 1);
+    }, 900);
+  }
+
+  if (done) return (
+    <div className="text-center space-y-4">
+      <p className="text-4xl">🌍</p>
+      <p className="text-white font-black text-2xl">{score}/{FLAGS.length}</p>
+      <p className="text-white/50 text-sm">{score >= 9 ? "Geography Master!" : score >= 6 ? "World Traveller!" : "Time to explore the globe!"}</p>
+      <button onClick={() => { setIdx(0); setScore(0); setPicked(null); setDone(false); }} className="flex items-center gap-2 px-5 py-2.5 bg-primary text-black rounded-xl font-bold text-sm mx-auto"><RotateCcw className="w-4 h-4" /> Play Again</button>
+    </div>
+  );
+
+  const q = FLAGS[idx];
+  return (
+    <div className="flex flex-col items-center gap-5">
+      <div className="flex justify-between w-full max-w-xs text-xs text-white/40">
+        <span>Q {idx + 1}/{FLAGS.length}</span><span>Score: {score}</span>
+      </div>
+      <div className="text-8xl py-4">{q.flag}</div>
+      <div className="grid grid-cols-2 gap-2 w-full max-w-xs">
+        {q.opts.map(opt => {
+          const isCorrect = opt === q.name;
+          const isPicked = picked === opt;
+          return (
+            <button key={opt} onClick={() => pick(opt)} className={cn(
+              "py-3 px-4 rounded-xl border text-sm font-semibold transition-all",
+              !picked ? "bg-white/6 border-white/12 text-white hover:bg-white/12 active:scale-95"
+                : isCorrect ? "bg-emerald-500/25 border-emerald-500/50 text-emerald-300"
+                : isPicked ? "bg-red-500/25 border-red-500/50 text-red-300"
+                : "bg-white/3 border-white/8 text-white/40"
+            )}>{opt}</button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ── Typing Sprint ─────────────────────────────────────────────────────────────
+const PHRASES = [
+  "The quick brown fox jumps over the lazy dog",
+  "Pakistan zindabad and long live cricket",
+  "Life is like a box of chocolates",
+  "To be or not to be that is the question",
+  "All that glitters is not gold",
+];
+
+function TypingSprint() {
+  const [phraseIdx, setPhraseIdx] = useState(0);
+  const [input, setInput] = useState("");
+  const [start, setStart] = useState<number | null>(null);
+  const [results, setResults] = useState<{ wpm: number; acc: number }[]>([]);
+  const [done, setDone] = useState(false);
+  const phrase = PHRASES[phraseIdx];
+
+  function onType(val: string) {
+    if (!start) setStart(Date.now());
+    setInput(val);
+    if (val === phrase) {
+      const elapsed = (Date.now() - (start ?? Date.now())) / 1000 / 60;
+      const wpm = Math.round(phrase.split(" ").length / elapsed);
+      const correct = [...val].filter((c, i) => c === phrase[i]).length;
+      const acc = Math.round((correct / phrase.length) * 100);
+      setResults(r => [...r, { wpm, acc }]);
+      setTimeout(() => {
+        setInput(""); setStart(null);
+        if (phraseIdx + 1 >= PHRASES.length) setDone(true);
+        else setPhraseIdx(p => p + 1);
+      }, 600);
+    }
+  }
+
+  if (done) {
+    const avgWpm = Math.round(results.reduce((s, r) => s + r.wpm, 0) / results.length);
+    const avgAcc = Math.round(results.reduce((s, r) => s + r.acc, 0) / results.length);
+    return (
+      <div className="text-center space-y-4">
+        <p className="text-4xl">⌨️</p>
+        <p className="text-white font-black text-3xl">{avgWpm} <span className="text-white/40 text-lg font-normal">WPM</span></p>
+        <p className="text-white/50 text-sm">Accuracy: {avgAcc}%</p>
+        <button onClick={() => { setPhraseIdx(0); setInput(""); setStart(null); setResults([]); setDone(false); }} className="flex items-center gap-2 px-5 py-2.5 bg-primary text-black rounded-xl font-bold text-sm mx-auto"><RotateCcw className="w-4 h-4" /> Play Again</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4 w-full max-w-xs mx-auto">
+      <div className="flex justify-between text-xs text-white/40">
+        <span>Phrase {phraseIdx + 1}/{PHRASES.length}</span>
+        {start && <span>{Math.round((Date.now() - start) / 1000)}s</span>}
+      </div>
+      <div className="p-4 rounded-2xl bg-white/4 border border-white/8 text-sm leading-relaxed">
+        {[...phrase].map((ch, i) => {
+          const typed = input[i];
+          return <span key={i} className={typed === undefined ? "text-white/40" : typed === ch ? "text-emerald-400" : "text-red-400 bg-red-500/15 rounded"}>{ch}</span>;
+        })}
+      </div>
+      <textarea
+        value={input}
+        onChange={e => onType(e.target.value)}
+        rows={2}
+        placeholder="Start typing here…"
+        className="w-full bg-white/6 border border-white/12 rounded-xl px-4 py-3 text-white placeholder-white/30 text-sm outline-none focus:border-primary/50 resize-none"
+        autoFocus
+      />
+      <p className="text-white/25 text-xs text-center">Type the phrase above exactly as shown</p>
+    </div>
+  );
+}
+
+// ── Wordle ─────────────────────────────────────────────────────────────────────
+const WORDLE_WORDS = ["CRANE","FLAME","GHOST","PIANO","BRAVE","CHESS","LIGHT","STONE","MUSIC","TIGER",
+  "OCEAN","SMILE","NIGHT","EARTH","DANCE","BLADE","CLOUD","FROST","GRACE","SPORT"];
+
+type WCell = { letter: string; state: "empty" | "absent" | "present" | "correct" };
+
+function makeWordleRow(): WCell[] { return Array.from({ length: 5 }, () => ({ letter: "", state: "empty" })); }
+
+function evalGuess(guess: string, answer: string): WCell[] {
+  const result: WCell[] = guess.split("").map(l => ({ letter: l, state: "absent" as const }));
+  const pool = answer.split("");
+  result.forEach((c, i) => { if (c.letter === pool[i]) { c.state = "correct"; pool[i] = ""; } });
+  result.forEach((c, i) => {
+    if (c.state !== "correct") {
+      const pi = pool.indexOf(c.letter);
+      if (pi !== -1) { c.state = "present"; pool[pi] = ""; }
+    }
+  });
+  return result;
+}
+
+function Wordle() {
+  const [answer] = useState(() => WORDLE_WORDS[Math.floor(Math.random() * WORDLE_WORDS.length)]);
+  const [rows, setRows] = useState<WCell[][]>([makeWordleRow()]);
+  const [current, setCurrent] = useState("");
+  const [gameOver, setGameOver] = useState<"won" | "lost" | null>(null);
+
+  function submit() {
+    if (current.length !== 5 || gameOver) return;
+    const evaluated = evalGuess(current, answer);
+    const newRows = [...rows.slice(0, -1), evaluated];
+    const won = evaluated.every(c => c.state === "correct");
+    const lost = !won && newRows.length === 6;
+    if (!won && !lost) newRows.push(makeWordleRow());
+    setRows(newRows);
+    setCurrent("");
+    if (won) setGameOver("won");
+    else if (lost) setGameOver("lost");
+  }
+
+  function type(key: string) {
+    if (gameOver) return;
+    if (key === "ENTER") { submit(); return; }
+    if (key === "⌫") { setCurrent(c => c.slice(0, -1)); return; }
+    if (current.length < 5) setCurrent(c => c + key);
+  }
+
+  const KEYS = [["Q","W","E","R","T","Y","U","I","O","P"],["A","S","D","F","G","H","J","K","L"],["ENTER","Z","X","C","V","B","N","M","⌫"]];
+  const usedKeys: Record<string, "correct"|"present"|"absent"> = {};
+  rows.forEach(r => r.forEach(c => { if (c.state !== "empty" && !usedKeys[c.letter]) usedKeys[c.letter] = c.state; }));
+
+  const displayRows = [...rows];
+  while (displayRows.length < 6) displayRows.push(makeWordleRow());
+
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <div className="flex flex-col gap-1.5">
+        {displayRows.map((row, ri) => {
+          const isActive = ri === rows.length - 1 && !gameOver;
+          return (
+            <div key={ri} className="flex gap-1.5">
+              {row.map((cell, ci) => {
+                const letter = isActive && ci < current.length ? current[ci] : cell.letter;
+                const bg = cell.state === "correct" ? "bg-emerald-600 border-emerald-500"
+                  : cell.state === "present" ? "bg-amber-600 border-amber-500"
+                  : cell.state === "absent" ? "bg-white/15 border-white/20"
+                  : letter ? "bg-white/8 border-white/30" : "bg-white/4 border-white/12";
+                return (
+                  <div key={ci} className={cn("w-11 h-11 rounded-lg border-2 flex items-center justify-center text-white font-black text-base transition-all", bg)}>
+                    {letter}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+
+      {gameOver && (
+        <div className="text-center space-y-1">
+          {gameOver === "won" ? <p className="text-primary font-bold">🎉 You got it!</p> : <p className="text-red-400 font-bold">Answer: {answer}</p>}
+          <button onClick={() => window.location.reload()} className="text-xs text-white/40 hover:text-white/60 underline">New Word</button>
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1 w-full max-w-xs">
+        {KEYS.map((row, ri) => (
+          <div key={ri} className="flex gap-1 justify-center">
+            {row.map(k => {
+              const st = usedKeys[k];
+              return (
+                <button key={k} onClick={() => type(k)} className={cn(
+                  "rounded-lg py-3 font-bold text-xs transition-all active:scale-90 select-none",
+                  k.length > 1 ? "px-2 flex-1 max-w-[52px]" : "w-8",
+                  st === "correct" ? "bg-emerald-600 text-white"
+                    : st === "present" ? "bg-amber-600 text-white"
+                    : st === "absent" ? "bg-white/10 text-white/40"
+                    : "bg-white/15 text-white hover:bg-white/25"
+                )}>{k}</button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── Game Renderer ──────────────────────────────────────────────────────────────
 function GameRenderer({ id }: { id: GameId }) {
   switch (id) {
     case "ludo":      return <Suspense fallback={<GameSpinner />}><LudoGame /></Suspense>;
@@ -1514,9 +2049,17 @@ function GameRenderer({ id }: { id: GameId }) {
     case "trivia":    return <Trivia />;
     case "mine":      return <Minesweeper />;
     case "speedtap":  return <SpeedTap />;
-    case "racing":    return <CarRacing />;
-    case "breakout":  return <BrickBreaker />;
-    case "pong":      return <Pong />;
+    case "racing":      return <CarRacing />;
+    case "breakout":    return <BrickBreaker />;
+    case "pong":        return <Pong />;
+    case "tetris":      return <Suspense fallback={<GameSpinner />}><TetrisGame /></Suspense>;
+    case "sliding":     return <SlidingPuzzle />;
+    case "colorflood":  return <ColorFlood />;
+    case "dicepoker":   return <DicePoker />;
+    case "emojiquiz":   return <EmojiQuiz />;
+    case "flagquiz":    return <FlagQuiz />;
+    case "typingsprint":return <TypingSprint />;
+    case "wordle":      return <Wordle />;
   }
 }
 
@@ -1526,7 +2069,7 @@ export default function Games() {
   const gameDef = GAME_LIST.find(g => g.id === active);
 
   const isCanvasGame = active === "ludo" || active === "candy" || active === "flappy"
-    || active === "racing" || active === "breakout" || active === "pong";
+    || active === "racing" || active === "breakout" || active === "pong" || active === "tetris";
 
   if (active) return (
     <div className="min-h-screen bg-background text-white flex flex-col">
@@ -1572,7 +2115,7 @@ export default function Games() {
           <Gamepad2 className="w-6 h-6 text-primary" />
           <h1 className="text-xl font-bold tracking-tight">Game Hub</h1>
         </div>
-        <p className="text-white/35 text-sm">23 instant games — play now, no download needed</p>
+        <p className="text-white/35 text-sm">31 instant games — play now, no download needed</p>
       </div>
 
       {/* Featured row */}
