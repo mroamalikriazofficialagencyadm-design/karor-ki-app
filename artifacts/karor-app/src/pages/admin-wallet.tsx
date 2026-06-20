@@ -90,7 +90,7 @@ interface ActivityEntry {
 
 type DashTab = "overview" | "transactions" | "withdrawals" | "payout" | "activity";
 type WithdrawStep = "amount" | "verify" | "otp" | "confirm" | "done";
-type Step = "auth" | "otp" | "dashboard";
+type Step = "auth" | "dashboard";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -216,136 +216,7 @@ function AuthGate({ onAuth }: { onAuth: (secret: string) => void }) {
   );
 }
 
-// ── OTP Gate ───────────────────────────────────────────────────────────────────
 
-function OtpGate({ secret, onVerified }: { secret: string; onVerified: () => void }) {
-  const [otpCode,    setOtpCode]    = useState("");
-  const [generated,  setGenerated]  = useState(false);
-  const [liveCode,   setLiveCode]   = useState<string | null>(null);
-  const [countdown,  setCountdown]  = useState(0);
-  const [error,      setError]      = useState("");
-  const [busy,       setBusy]       = useState(false);
-
-  const headers = { "Content-Type": "application/json", "X-Admin-Secret": secret };
-
-  async function generateOtp() {
-    setBusy(true); setError("");
-    try {
-      const r = await fetch(api("/admin/wallet/otp"), {
-        method: "POST", headers,
-        body: JSON.stringify({ purpose: "login" }),
-      });
-      const d = await r.json() as { code?: string; error?: string };
-      if (!r.ok) { setError(d.error ?? "Failed to generate OTP"); return; }
-      setLiveCode(d.code ?? null);
-      setGenerated(true);
-      setCountdown(300);
-    } catch {
-      setError("Network error.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  useEffect(() => {
-    if (countdown <= 0) return;
-    const t = setInterval(() => setCountdown(c => c <= 1 ? 0 : c - 1), 1000);
-    return () => clearInterval(t);
-  }, [countdown]);
-
-  async function verify(e: React.FormEvent) {
-    e.preventDefault();
-    if (otpCode.length !== 6) return;
-    setBusy(true); setError("");
-    try {
-      const r = await fetch(api("/admin/wallet/otp/verify"), {
-        method: "POST", headers,
-        body: JSON.stringify({ code: otpCode, purpose: "login" }),
-      });
-      const d = await r.json() as { verified?: boolean; error?: string };
-      if (!r.ok || !d.verified) { setError("Invalid or expired OTP."); return; }
-      onVerified();
-    } catch {
-      setError("Network error.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-4">
-      <motion.div
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-sm"
-      >
-        <div className="rounded-2xl overflow-hidden border border-white/10 p-8"
-          style={{ background: "linear-gradient(135deg, #0a1020 0%, #0d1a10 100%)" }}>
-          <div className="flex items-center justify-center mb-6">
-            <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center">
-              <KeyRound className="w-8 h-8 text-emerald-400" />
-            </div>
-          </div>
-          <h2 className="text-xl font-black text-white text-center mb-1">2-Factor Authentication</h2>
-          <p className="text-white/40 text-xs text-center mb-8">Generate and enter your one-time security code</p>
-
-          {!generated ? (
-            <div className="space-y-4">
-              <div className="rounded-xl bg-blue-500/8 border border-blue-500/20 p-4 text-xs text-blue-200 leading-relaxed">
-                <Info className="w-4 h-4 inline mr-1.5" />
-                Click the button below to generate a 6-digit OTP. The code will appear on screen and expire in <strong>5 minutes</strong>.
-              </div>
-              <button onClick={generateOtp} disabled={busy}
-                className="w-full py-3 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-40"
-                style={{ background: "linear-gradient(135deg, #10b981, #059669)" }}>
-                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Smartphone className="w-4 h-4" />}
-                {busy ? "Generating..." : "Generate OTP"}
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {liveCode && (
-                <div className="rounded-xl bg-yellow-500/10 border border-yellow-500/30 p-4">
-                  <p className="text-yellow-400 text-[10px] font-bold tracking-widest uppercase mb-2 text-center">Your OTP Code</p>
-                  <p className="text-yellow-300 text-4xl font-black tracking-[0.25em] text-center">{liveCode}</p>
-                  <p className="text-yellow-600 text-[10px] text-center mt-2">
-                    Expires in {Math.floor(countdown / 60)}:{String(countdown % 60).padStart(2, "0")}
-                  </p>
-                </div>
-              )}
-              <form onSubmit={verify} className="space-y-3">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  placeholder="Enter 6-digit code"
-                  value={otpCode}
-                  onChange={e => setOtpCode(e.target.value.replace(/\D/g, ""))}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-center text-2xl font-bold tracking-[0.3em] placeholder-white/20 focus:outline-none focus:border-emerald-500/50 transition-all"
-                />
-                {error && (
-                  <p className="text-red-400 text-xs flex items-center gap-1.5">
-                    <XCircle className="w-3.5 h-3.5" /> {error}
-                  </p>
-                )}
-                <button type="submit" disabled={busy || otpCode.length !== 6}
-                  className="w-full py-3 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-40"
-                  style={{ background: "linear-gradient(135deg, #10b981, #059669)" }}>
-                  {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-                  {busy ? "Verifying..." : "Verify & Enter"}
-                </button>
-                <button type="button" onClick={() => { setGenerated(false); setOtpCode(""); setLiveCode(null); }}
-                  className="w-full py-2.5 rounded-xl text-xs text-white/40 hover:text-white/60 border border-white/8 transition-colors">
-                  Generate new code
-                </button>
-              </form>
-            </div>
-          )}
-        </div>
-      </motion.div>
-    </div>
-  );
-}
 
 // ── Withdrawal Wizard ─────────────────────────────────────────────────────────
 
@@ -1367,30 +1238,12 @@ function Dashboard({ secret }: { secret: string }) {
 
 // ── Main export ────────────────────────────────────────────────────────────────
 
-const OTP_TS_KEY  = "wallet_otp_ts";
-const OTP_TTL_MS  = 15 * 60 * 1000; // 15 minutes — matches rate-limit window
-
-/** Computes the correct initial step without re-triggering the OTP gate if the
- *  admin already verified within the last 15 minutes (saves 2 rate-limit slots
- *  per page navigation). */
-function initialStep(secret: string): Step {
-  if (!secret) return "auth";
-  const ts = Number(sessionStorage.getItem(OTP_TS_KEY) ?? 0);
-  if (ts && Date.now() - ts < OTP_TTL_MS) return "dashboard";
-  return "otp";
-}
-
 export default function AdminWalletPage() {
   const [secret, setSecret] = useState<string>(() => sessionStorage.getItem(SS_KEY) ?? "");
-  const [step,   setStep]   = useState<Step>(() => initialStep(sessionStorage.getItem(SS_KEY) ?? ""));
+  const [step,   setStep]   = useState<Step>(() => sessionStorage.getItem(SS_KEY) ? "dashboard" : "auth");
 
   function handleAuth(s: string) {
     setSecret(s);
-    setStep("otp");
-  }
-
-  function handleOtpVerified() {
-    sessionStorage.setItem(OTP_TS_KEY, String(Date.now()));
     setStep("dashboard");
   }
 
@@ -1399,11 +1252,6 @@ export default function AdminWalletPage() {
       {step === "auth" && (
         <motion.div key="auth" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
           <AuthGate onAuth={handleAuth} />
-        </motion.div>
-      )}
-      {step === "otp" && (
-        <motion.div key="otp" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-          <OtpGate secret={secret} onVerified={handleOtpVerified} />
         </motion.div>
       )}
       {step === "dashboard" && (
