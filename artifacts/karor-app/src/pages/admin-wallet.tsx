@@ -20,8 +20,8 @@ import {
   Lock, Shield, Wallet, TrendingUp, ArrowDownToLine, CreditCard, Activity,
   Plus, Trash2, Eye, EyeOff, RefreshCw, AlertTriangle, CheckCircle2, XCircle,
   ChevronRight, Copy, Bitcoin, Building2, Globe2, Loader2, X,
-  Clock, Users, DollarSign, BarChart3, Crown, KeyRound, ShieldCheck,
-  Smartphone, Banknote, AlertCircle, Info,
+  Clock, Users, DollarSign, BarChart3, Crown, ShieldCheck,
+  Banknote, AlertCircle, Info,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -89,7 +89,7 @@ interface ActivityEntry {
 }
 
 type DashTab = "overview" | "transactions" | "withdrawals" | "payout" | "activity";
-type WithdrawStep = "amount" | "verify" | "otp" | "confirm" | "done";
+type WithdrawStep = "amount" | "verify" | "confirm" | "done";
 type Step = "auth" | "dashboard";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -234,37 +234,10 @@ function WithdrawModal({
   const [selectedMethod, setSelectedMethod] = useState<number | null>(methods.find(m => m.isDefault)?.id ?? null);
   const [notes,          setNotes]          = useState("");
   const [captchaVerified, setCaptchaVerified] = useState(false);
-  const [otpCode,        setOtpCode]        = useState("");
-  const [liveOtp,        setLiveOtp]        = useState<string | null>(null);
-  const [otpCountdown,   setOtpCountdown]   = useState(0);
   const [busy,           setBusy]           = useState(false);
   const [error,          setError]          = useState("");
 
   const headers = { "Content-Type": "application/json", "X-Admin-Secret": secret };
-
-  useEffect(() => {
-    if (otpCountdown <= 0) return;
-    const t = setInterval(() => setOtpCountdown(c => c <= 1 ? 0 : c - 1), 1000);
-    return () => clearInterval(t);
-  }, [otpCountdown]);
-
-  async function generateOtp() {
-    setBusy(true); setError("");
-    try {
-      const r = await fetch(api("/admin/wallet/otp"), {
-        method: "POST", headers,
-        body: JSON.stringify({ purpose: "withdrawal" }),
-      });
-      const d = await r.json() as { code?: string; error?: string };
-      if (!r.ok) { setError(d.error ?? "OTP generation failed"); return; }
-      setLiveOtp(d.code ?? null);
-      setOtpCountdown(300);
-    } catch {
-      setError("Network error.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function submit() {
     setBusy(true); setError("");
@@ -274,7 +247,6 @@ function WithdrawModal({
         body: JSON.stringify({
           amountUsd:      Number(amount),
           payoutMethodId: selectedMethod,
-          otpCode,
           notes:          notes || undefined,
           recaptchaToken: captchaVerified ? "human-verified" : undefined,
         }),
@@ -293,12 +265,11 @@ function WithdrawModal({
   const STEPS: Record<WithdrawStep, string> = {
     amount:  "Amount",
     verify:  "Verify Human",
-    otp:     "2FA Code",
     confirm: "Confirm",
     done:    "Done",
   };
 
-  const stepList: WithdrawStep[] = ["amount", "verify", "otp", "confirm"];
+  const stepList: WithdrawStep[] = ["amount", "verify", "confirm"];
   const stepIdx = stepList.indexOf(step);
 
   return (
@@ -443,7 +414,7 @@ function WithdrawModal({
                     className="flex-1 py-3 rounded-xl font-semibold text-sm text-white/50 border border-white/10 hover:border-white/20 transition-colors">
                     Back
                   </button>
-                  <button onClick={() => setStep("otp")} disabled={!captchaVerified}
+                  <button onClick={() => setStep("confirm")} disabled={!captchaVerified}
                     className="flex-1 py-3 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-30"
                     style={{ background: "linear-gradient(135deg, #f59e0b, #d97706)" }}>
                     Continue <ChevronRight className="w-4 h-4" />
@@ -452,56 +423,7 @@ function WithdrawModal({
               </motion.div>
             )}
 
-            {/* ── Step 3: OTP ────────────────────────────────────────────── */}
-            {step === "otp" && (
-              <motion.div key="otp" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-4">
-                <div className="text-center">
-                  <div className="w-16 h-16 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center mx-auto mb-4">
-                    <KeyRound className="w-8 h-8 text-indigo-400" />
-                  </div>
-                  <h4 className="text-white font-bold mb-1">Two-Factor Authentication</h4>
-                  <p className="text-white/40 text-xs">Generate and enter a one-time withdrawal code</p>
-                </div>
-
-                {!liveOtp ? (
-                  <button onClick={generateOtp} disabled={busy}
-                    className="w-full py-3.5 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 bg-white/8 border border-white/15 hover:bg-white/12 transition-all disabled:opacity-40">
-                    {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
-                    {busy ? "Generating..." : "Generate OTP Code"}
-                  </button>
-                ) : (
-                  <div className="rounded-xl bg-yellow-500/10 border border-yellow-500/30 p-4 text-center">
-                    <p className="text-yellow-400 text-[10px] font-bold tracking-widest uppercase mb-1">Withdrawal OTP</p>
-                    <p className="text-yellow-300 text-3xl font-black tracking-[0.25em]">{liveOtp}</p>
-                    <p className="text-yellow-600 text-[10px] mt-1">
-                      Expires in {Math.floor(otpCountdown / 60)}:{String(otpCountdown % 60).padStart(2, "0")}
-                    </p>
-                  </div>
-                )}
-
-                <input
-                  type="text" inputMode="numeric" maxLength={6}
-                  placeholder="Enter 6-digit code"
-                  value={otpCode}
-                  onChange={e => setOtpCode(e.target.value.replace(/\D/g, ""))}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-center text-xl font-bold tracking-[0.3em] placeholder-white/20 focus:outline-none focus:border-indigo-500/50 transition-all"
-                />
-
-                <div className="flex gap-3">
-                  <button onClick={() => setStep("verify")}
-                    className="flex-1 py-3 rounded-xl font-semibold text-sm text-white/50 border border-white/10 hover:border-white/20 transition-colors">
-                    Back
-                  </button>
-                  <button onClick={() => setStep("confirm")} disabled={otpCode.length !== 6}
-                    className="flex-1 py-3 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-30"
-                    style={{ background: "linear-gradient(135deg, #6366f1, #4f46e5)" }}>
-                    Continue <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </motion.div>
-            )}
-
-            {/* ── Step 4: Confirm ────────────────────────────────────────── */}
+            {/* ── Step 3: Confirm ────────────────────────────────────────── */}
             {step === "confirm" && (
               <motion.div key="confirm" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-5">
                 <div className="rounded-xl border border-white/10 bg-white/3 p-4 space-y-3">
@@ -510,7 +432,6 @@ function WithdrawModal({
                     ["Amount",        usd(amount)],
                     ["Payout Method", methods.find(m => m.id === selectedMethod)?.label ?? "—"],
                     ["Human Verified", captchaVerified ? "✅ Yes" : "❌ No"],
-                    ["2FA Code",       `${otpCode.slice(0, 3)}•••`],
                     ...(notes ? [["Notes", notes]] : []),
                   ].map(([k, v]) => (
                     <div key={k} className="flex items-center justify-between">
@@ -532,7 +453,7 @@ function WithdrawModal({
                 )}
 
                 <div className="flex gap-3">
-                  <button onClick={() => setStep("otp")}
+                  <button onClick={() => setStep("verify")}
                     className="flex-1 py-3 rounded-xl font-semibold text-sm text-white/50 border border-white/10 hover:border-white/20 transition-colors">
                     Back
                   </button>
@@ -582,32 +503,11 @@ function AddPayoutModal({ secret, onClose, onAdded }: {
   const [bankAcct,  setBankAcct]  = useState("");
   const [bankSwift, setBankSwift] = useState("");
   const [isDefault, setIsDefault] = useState(false);
-  const [otpCode,   setOtpCode]   = useState("");
-  const [liveOtp,   setLiveOtp]   = useState<string | null>(null);
-  const [otpCountdown, setOtpCountdown] = useState(0);
   const [busy,      setBusy]      = useState(false);
   const [error,     setError]     = useState("");
   const [captchaOk, setCaptchaOk] = useState(false);
 
   const headers = { "Content-Type": "application/json", "X-Admin-Secret": secret };
-
-  useEffect(() => {
-    if (otpCountdown <= 0) return;
-    const t = setInterval(() => setOtpCountdown(c => c <= 1 ? 0 : c - 1), 1000);
-    return () => clearInterval(t);
-  }, [otpCountdown]);
-
-  async function genOtp() {
-    setBusy(true);
-    const r = await fetch(api("/admin/wallet/otp"), {
-      method: "POST", headers,
-      body: JSON.stringify({ purpose: "payout_change" }),
-    });
-    const d = await r.json() as { code?: string };
-    setLiveOtp(d.code ?? null);
-    setOtpCountdown(300);
-    setBusy(false);
-  }
 
   const isCrypto = type.startsWith("crypto_");
 
@@ -617,13 +517,13 @@ function AddPayoutModal({ secret, onClose, onAdded }: {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!label || !otpCode) return;
+    if (!label) return;
     setBusy(true); setError("");
     try {
       const r = await fetch(api("/admin/wallet/payout"), {
         method: "POST", headers,
         body: JSON.stringify({
-          type, label, details, isDefault, otpCode,
+          type, label, details, isDefault,
           recaptchaToken: captchaOk ? "human-verified" : undefined,
         }),
       });
@@ -729,29 +629,7 @@ function AddPayoutModal({ secret, onClose, onAdded }: {
               </div>
             </div>
 
-            {/* OTP */}
-            <div className="space-y-2">
-              {!liveOtp ? (
-                <button type="button" onClick={genOtp} disabled={busy}
-                  className="w-full py-2.5 rounded-xl text-xs font-semibold text-white/60 border border-white/10 hover:border-white/20 flex items-center justify-center gap-2 transition-all">
-                  {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <KeyRound className="w-3.5 h-3.5" />}
-                  Generate OTP
-                </button>
-              ) : (
-                <div className="rounded-xl bg-yellow-500/10 border border-yellow-500/30 p-3 text-center">
-                  <p className="text-yellow-300 text-2xl font-black tracking-[0.2em]">{liveOtp}</p>
-                  <p className="text-yellow-600 text-[9px] mt-1">
-                    Expires {Math.floor(otpCountdown / 60)}:{String(otpCountdown % 60).padStart(2, "0")}
-                  </p>
-                </div>
-              )}
-              <input type="text" inputMode="numeric" maxLength={6}
-                placeholder="Enter OTP code"
-                value={otpCode} onChange={e => setOtpCode(e.target.value.replace(/\D/g, ""))}
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-center text-xl font-bold tracking-[0.2em] placeholder-white/20 focus:outline-none focus:border-yellow-500/40 transition-all" />
-            </div>
-
-            <button type="submit" disabled={busy || !label || otpCode.length !== 6 || !captchaOk}
+            <button type="submit" disabled={busy || !label || !captchaOk}
               className="w-full py-3.5 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-30"
               style={{ background: "linear-gradient(135deg, #f59e0b, #d97706)" }}>
               {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
@@ -1001,7 +879,6 @@ function Dashboard({ secret }: { secret: string }) {
                 </p>
                 {[
                   { label: "Admin Secret",       status: true,  note: "Configured via ADMIN_SECRET" },
-                  { label: "OTP Authentication", status: true,  note: "6-digit, 5-min TTL, single-use" },
                   { label: "AES-256 Encryption", status: true,  note: "All payout data encrypted at rest" },
                   { label: "Activity Logging",   status: true,  note: "Every action recorded" },
                   { label: "Google reCAPTCHA",   status: !!import.meta.env.VITE_RECAPTCHA_SITE_KEY, note: import.meta.env.VITE_RECAPTCHA_SITE_KEY ? "Active" : "Set VITE_RECAPTCHA_SITE_KEY to activate" },
