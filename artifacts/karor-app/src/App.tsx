@@ -5,6 +5,7 @@
  * The browser only downloads the current route's code, keeping
  * the initial bundle tiny (< 35 KB gzipped for the shell).
  */
+import "@/lib/app-watchdog";
 import { lazy, Suspense } from "react";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

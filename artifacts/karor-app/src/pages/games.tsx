@@ -2094,6 +2094,7 @@ export default function Games() {
     <div
       className="fixed inset-0 z-10 bg-background text-white flex flex-col"
       style={{ contain: "strict" }}
+      data-watchdog-game="1"
     >
       {/* Header — fixed height, no sticky needed inside a locked frame */}
       <div className="flex-shrink-0 bg-background/95 backdrop-blur border-b border-white/8 px-4 py-3 flex items-center gap-3">
@@ -2132,6 +2133,7 @@ export default function Games() {
           style={{ contain: "layout style" }}
         >
           <ErrorBoundary
+            autoResetMs={8_000}
             fallback={(reset) => (
               <div className="flex flex-col items-center justify-center h-full gap-5 text-center px-6 py-12">
                 <div className="text-5xl">😵</div>

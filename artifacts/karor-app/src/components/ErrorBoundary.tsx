@@ -14,13 +14,18 @@
  * (Play Store / AdMob compliant — no internal stack traces in production).
  * In development, the full error + stack are shown for debugging.
  */
-import { Component, type ReactNode, type ErrorInfo } from "react";
+import { Component, type ReactNode, type ErrorInfo, useState, useEffect } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 
 interface Props {
-  children:  ReactNode;
+  children:     ReactNode;
   /** Custom fallback — rendered instead of the default error screen */
-  fallback?: (reset: () => void, error: Error) => ReactNode;
+  fallback?:    (reset: () => void, error: Error) => ReactNode;
+  /**
+   * If set, the boundary auto-resets after this many ms.
+   * A small countdown is shown so the user knows recovery is in progress.
+   */
+  autoResetMs?: number;
 }
 
 interface State {
@@ -28,7 +33,25 @@ interface State {
   error:    Error | null;
 }
 
+function AutoResetCountdown({ ms, onReset }: { ms: number; onReset: () => void }) {
+  const [secs, setSecs] = useState(Math.ceil(ms / 1000));
+
+  useEffect(() => {
+    const resetTimer    = setTimeout(onReset, ms);
+    const countInterval = setInterval(() => setSecs((s) => Math.max(0, s - 1)), 1_000);
+    return () => { clearTimeout(resetTimer); clearInterval(countInterval); };
+  }, [ms, onReset]);
+
+  return (
+    <span className="text-white/35 text-xs mt-1 block">
+      Auto-recovering in {secs}s…
+    </span>
+  );
+}
+
 export class ErrorBoundary extends Component<Props, State> {
+  private _resetTimer: ReturnType<typeof setTimeout> | null = null;
+
   constructor(props: Props) {
     super(props);
     this.state = { hasError: false, error: null };
@@ -39,18 +62,21 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    // In production, send to your error monitoring service here
-    // e.g. Sentry.captureException(error, { extra: info });
     console.error("[ErrorBoundary] Caught crash:", error, info.componentStack);
   }
 
+  componentWillUnmount() {
+    if (this._resetTimer) clearTimeout(this._resetTimer);
+  }
+
   reset = () => {
+    if (this._resetTimer) { clearTimeout(this._resetTimer); this._resetTimer = null; }
     this.setState({ hasError: false, error: null });
   };
 
   render() {
     const { hasError, error } = this.state;
-    const { children, fallback } = this.props;
+    const { children, fallback, autoResetMs } = this.props;
 
     if (!hasError) return children;
 
@@ -67,19 +93,23 @@ export class ErrorBoundary extends Component<Props, State> {
         <h2 className="text-xl font-bold text-white mb-2">
           Something went wrong
         </h2>
-        <p className="text-sm text-white/50 mb-6 max-w-sm leading-relaxed">
+        <p className="text-sm text-white/50 mb-4 max-w-sm leading-relaxed">
           This section crashed unexpectedly. Your progress and data are safe.
         </p>
 
+        {autoResetMs && (
+          <AutoResetCountdown ms={autoResetMs} onReset={this.reset} />
+        )}
+
         {isDev && error && (
-          <pre className="mb-6 px-4 py-3 rounded-lg bg-white/5 border border-white/10 text-left text-[11px] text-red-300 font-mono max-w-full overflow-auto whitespace-pre-wrap max-h-48">
+          <pre className="my-4 px-4 py-3 rounded-lg bg-white/5 border border-white/10 text-left text-[11px] text-red-300 font-mono max-w-full overflow-auto whitespace-pre-wrap max-h-48">
             {error.message}
           </pre>
         )}
 
         <button
           onClick={this.reset}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-black font-semibold text-sm hover:bg-primary/90 transition-colors"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-black font-semibold text-sm hover:bg-primary/90 transition-colors mt-4"
         >
           <RefreshCw className="w-4 h-4" />
           Try Again

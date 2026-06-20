@@ -12,6 +12,7 @@
  *   - Link patrol bot auto-swaps to next feed within seconds if primary drops
  */
 import { useState, useEffect, useRef, useCallback } from "react";
+import { useVideoWatchdog } from "@/hooks/useVideoWatchdog";
 import { motion, AnimatePresence } from "framer-motion";
 import { Tv2, X, ChevronRight, Signal, Loader2, AlertCircle, RefreshCw } from "lucide-react";
 import { Link } from "wouter";
@@ -94,6 +95,13 @@ function PKPlayer({ channel, onClose }: { channel: ChannelDetail; onClose: () =>
       setLoading(false);
     }
   }, [feedIdx, feeds.length]);
+
+  // Stall watchdog — if HLS currentTime stops advancing for 5s while playing,
+  // silently switch to the next feed without showing any error to the user.
+  useVideoWatchdog(videoRef, {
+    onStall:  nextFeed,
+    enabled:  !errored && !loading && !!feed?.streamUrl,
+  });
 
   // HLS.js for HLS feeds
   useEffect(() => {

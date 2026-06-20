@@ -6,6 +6,7 @@
  * Dead links are auto-removed by the 24/7 validator. No manual curation needed.
  */
 import { useState, useEffect, useRef, useCallback } from "react";
+import { useVideoWatchdog } from "@/hooks/useVideoWatchdog";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Tv2, Wifi, Globe2, Search, RefreshCw, Radio,
@@ -216,6 +217,16 @@ function TvPlayer({ channel, onClose }: { channel: Channel; onClose: () => void 
   const videoRef = useRef<HTMLVideoElement>(null);
   const [error, setError]     = useState(false);
   const [loading, setLoading] = useState(true);
+
+  // Stall recovery — if the video stops advancing for 5s, attempt a silent reload.
+  const onStallRecover = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.load();
+    video.play().catch(() => {});
+  }, []);
+
+  useVideoWatchdog(videoRef, { onStall: onStallRecover, enabled: !error && !loading });
 
   useEffect(() => {
     const video = videoRef.current;
