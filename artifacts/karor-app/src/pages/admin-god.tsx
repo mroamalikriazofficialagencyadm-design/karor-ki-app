@@ -389,12 +389,12 @@ function OverviewTab({ secret }: { secret: string }) {
       try {
         const d = await apiFetch("/admin/stats", secret);
         setStats({
-          totalUsers:          d.totalUsers ?? d.users ?? 0,
-          totalRevenue:        d.totalRevenue ?? d.revenue ?? 0,
-          activeSubscriptions: d.activeSubscriptions ?? d.subscribers ?? 0,
-          totalContent:        d.totalContent ?? d.content ?? 0,
-          botHealth:           d.botHealth ?? "OK",
-          serverUptime:        d.serverUptime ?? "–",
+          totalUsers:          d.users?.total          ?? d.totalUsers  ?? 0,
+          totalRevenue:        d.wallet?.totalEarnings ?? d.totalRevenue ?? 0,
+          activeSubscriptions: d.users?.activeSubscriptions ?? d.activeSubscriptions ?? 0,
+          totalContent:        d.totalContent          ?? d.content      ?? 0,
+          botHealth:           d.bots?.active !== undefined ? `${d.bots.active} active` : (d.botHealth ?? "OK"),
+          serverUptime:        d.server?.uptimeHuman   ?? d.serverUptime ?? "–",
         });
       } catch { /* ok */ }
       setLoading(false);
