@@ -1,10 +1,13 @@
 /**
- * Trading & Investment Insights Routes
+ * Trading & Investment Insights Routes — PREMIUM TIER
+ *
+ * All routes require an active VIP subscription (402 otherwise).
  *
  * GET /api/trading/markets   — Top 20 coins by market cap (CoinGecko, 60s cache)
  * GET /api/trading/trending  — Trending coins by search volume (5min cache)
  * GET /api/trading/brokers   — Licensed broker referral links (env-var affiliate codes)
  * GET /api/trading/guides    — In-app educational trading guides (static)
+ * GET /api/trading/guides/:id — Full guide HTML content
  *
  * Policy compliance:
  *   • No financial advice — all endpoints return informational data only.
@@ -14,13 +17,14 @@
  */
 import { Router, type IRouter } from "express";
 import { fetchMarkets, fetchTrending, getBrokers, getGuides } from "../lib/trading.js";
+import { requireVIP } from "../lib/require-vip.js";
 
 const router: IRouter = Router();
 
-// ── GET /api/trading/markets ───────────────────────────────────────────────────
+// ── GET /api/trading/markets — PREMIUM ────────────────────────────────────────
 // Top 20 coins by market cap with 24h price changes.
 // Cached 60s — respects CoinGecko free tier rate limits.
-router.get("/trading/markets", async (req, res) => {
+router.get("/trading/markets", requireVIP, async (req, res) => {
   try {
     const coins = await fetchMarkets();
     res.json({ coins, count: coins.length, source: "CoinGecko", cached: true });
@@ -30,9 +34,9 @@ router.get("/trading/markets", async (req, res) => {
   }
 });
 
-// ── GET /api/trading/trending ──────────────────────────────────────────────────
+// ── GET /api/trading/trending — PREMIUM ───────────────────────────────────────
 // Top trending coins by search volume on CoinGecko (last 24h).
-router.get("/trading/trending", async (req, res) => {
+router.get("/trading/trending", requireVIP, async (req, res) => {
   try {
     const coins = await fetchTrending();
     res.json({ coins, count: coins.length });
@@ -42,27 +46,25 @@ router.get("/trading/trending", async (req, res) => {
   }
 });
 
-// ── GET /api/trading/brokers ───────────────────────────────────────────────────
+// ── GET /api/trading/brokers — PREMIUM ────────────────────────────────────────
 // Licensed broker referral data with affiliate URLs built from env vars.
-// Static data — affiliate URLs change only if env vars change.
-router.get("/trading/brokers", (_req, res) => {
+router.get("/trading/brokers", requireVIP, (_req, res) => {
   const brokers = getBrokers();
   res.json({ brokers, count: brokers.length });
 });
 
-// ── GET /api/trading/guides ────────────────────────────────────────────────────
+// ── GET /api/trading/guides — PREMIUM ─────────────────────────────────────────
 // Educational trading guides (in-app HTML content).
-// Returns all guides with their inline HTML content for in-app rendering.
-router.get("/trading/guides", (_req, res) => {
+router.get("/trading/guides", requireVIP, (_req, res) => {
   const guides = getGuides();
   // Strip full HTML content from list view — only send it for individual guides
   const list = guides.map(({ content: _, ...g }) => g);
   res.json({ guides: list, count: list.length });
 });
 
-// ── GET /api/trading/guides/:id ────────────────────────────────────────────────
+// ── GET /api/trading/guides/:id — PREMIUM ─────────────────────────────────────
 // Returns full guide content (HTML) for in-app WebView rendering.
-router.get("/trading/guides/:id", (req, res) => {
+router.get("/trading/guides/:id", requireVIP, (req, res) => {
   const guides = getGuides();
   const guide  = guides.find(g => g.id === req.params["id"]);
   if (!guide) {

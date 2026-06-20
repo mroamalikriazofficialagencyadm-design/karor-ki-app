@@ -1,16 +1,19 @@
 /**
  * UGC Routes — /ugc/*
  *
- * POST /ugc/upload          — submit video metadata for moderation
- * GET  /ugc/uploads         — list user's uploads
- * POST /ugc/live/start      — start a live session
- * POST /ugc/live/end        — end a live session
- * GET  /ugc/live/sessions   — list active sessions
- * POST /ugc/live/gift       — send a virtual gift
- * POST /ugc/live/chat       — send a chat message
- * GET  /ugc/live/:id/events — poll events (gifts + chat + viewers)
- * GET  /ugc/moderation/status — patrol bot + system stats
- * GET  /ugc/gifts/catalog   — available gifts
+ * PREMIUM (require active subscription — server compute on every request):
+ *   POST /ugc/upload          — submit video metadata for AI moderation
+ *   POST /ugc/live/start      — start a live session (in-memory state + DB write)
+ *   POST /ugc/live/end        — end a live session
+ *   POST /ugc/live/gift       — send a virtual gift (DB write)
+ *   POST /ugc/live/chat       — send a chat message (in-memory state)
+ *
+ * FREE (read-only browsing — zero server cost):
+ *   GET  /ugc/uploads         — list public uploads (DB read, no compute)
+ *   GET  /ugc/live/sessions   — list active streams (in-memory read)
+ *   GET  /ugc/live/:id/events — poll stream events (in-memory read)
+ *   GET  /ugc/moderation/status — public transparency (static + 1 DB read)
+ *   GET  /ugc/gifts/catalog   — available gift types (static list)
  */
 import { Router } from "express";
 import { nanoid } from "nanoid";
@@ -23,11 +26,13 @@ import {
   addGift, addChatMessage, getSessionEvents,
   GIFT_CATALOG, type GiftType,
 } from "../lib/ugc-store.js";
+import { requireVIP } from "../lib/require-vip.js";
 
 const router = Router();
 
-// ── POST /ugc/upload ──────────────────────────────────────────────────────────
-router.post("/ugc/upload", async (req, res) => {
+// ── POST /ugc/upload — PREMIUM ────────────────────────────────────────────────
+// AI moderation runs on every upload → server compute cost → VIP only.
+router.post("/ugc/upload", requireVIP, async (req, res) => {
   const {
     userId = "anonymous",
     title,
@@ -96,8 +101,9 @@ router.get("/ugc/uploads", async (req, res) => {
   res.json({ uploads });
 });
 
-// ── POST /ugc/live/start ──────────────────────────────────────────────────────
-router.post("/ugc/live/start", async (req, res) => {
+// ── POST /ugc/live/start — PREMIUM ───────────────────────────────────────────
+// Creates in-memory session state + DB write + moderation check → VIP only.
+router.post("/ugc/live/start", requireVIP, async (req, res) => {
   const { userId = "anonymous", title, category = "general", regionCode = "US", thumbnailUrl } = req.body;
   if (!title) { res.status(400).json({ error: "title is required" }); return; }
 
@@ -131,8 +137,8 @@ router.post("/ugc/live/start", async (req, res) => {
   res.json({ sessionId, state });
 });
 
-// ── POST /ugc/live/end ────────────────────────────────────────────────────────
-router.post("/ugc/live/end", async (req, res) => {
+// ── POST /ugc/live/end — PREMIUM ─────────────────────────────────────────────
+router.post("/ugc/live/end", requireVIP, async (req, res) => {
   const { sessionId, userId } = req.body;
   if (!sessionId) { res.status(400).json({ error: "sessionId required" }); return; }
 
@@ -150,8 +156,9 @@ router.get("/ugc/live/sessions", async (_req, res) => {
   res.json({ sessions: active, count: active.length });
 });
 
-// ── POST /ugc/live/gift ───────────────────────────────────────────────────────
-router.post("/ugc/live/gift", async (req, res) => {
+// ── POST /ugc/live/gift — PREMIUM ────────────────────────────────────────────
+// Virtual economy DB write → VIP only.
+router.post("/ugc/live/gift", requireVIP, async (req, res) => {
   const {
     sessionId,
     senderId   = "viewer",
@@ -185,8 +192,9 @@ router.post("/ugc/live/gift", async (req, res) => {
   res.json({ gift });
 });
 
-// ── POST /ugc/live/chat ───────────────────────────────────────────────────────
-router.post("/ugc/live/chat", async (req, res) => {
+// ── POST /ugc/live/chat — PREMIUM ────────────────────────────────────────────
+// Real-time in-memory state write → VIP only.
+router.post("/ugc/live/chat", requireVIP, async (req, res) => {
   const { sessionId, senderId = "viewer", senderName = "Anonymous", text } = req.body;
   if (!sessionId || !text) { res.status(400).json({ error: "sessionId and text required" }); return; }
 

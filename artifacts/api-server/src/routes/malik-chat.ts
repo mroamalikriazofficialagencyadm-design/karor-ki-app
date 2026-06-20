@@ -1,5 +1,9 @@
 /**
- * Malik Chat REST API Routes
+ * Malik Chat REST API Routes — PREMIUM TIER
+ *
+ * All routes require an active VIP subscription (402 otherwise).
+ * E2EE messaging is a resource-heavy feature: every message = a DB write,
+ * and room history = DB reads per user. Gated to prevent free-tier abuse.
  *
  * GET  /api/malik/rooms                        — list user's rooms
  * POST /api/malik/rooms                        — create room
@@ -21,11 +25,12 @@ import {
 } from "@workspace/db/schema";
 import { eq, and, desc } from "drizzle-orm";
 import { nanoid } from "nanoid";
+import { requireVIP } from "../lib/require-vip.js";
 
 const router: IRouter = Router();
 
-// ── GET /api/malik/rooms?userId=xxx ───────────────────────────────────────────
-router.get("/malik/rooms", async (req, res) => {
+// ── GET /api/malik/rooms?userId=xxx — PREMIUM ─────────────────────────────────
+router.get("/malik/rooms", requireVIP, async (req, res) => {
   const userId = String(req.query["userId"] ?? "").trim();
   if (!userId) { res.status(400).json({ error: "userId required" }); return; }
 
@@ -60,8 +65,8 @@ router.get("/malik/rooms", async (req, res) => {
   }
 });
 
-// ── POST /api/malik/rooms ─────────────────────────────────────────────────────
-router.post("/malik/rooms", async (req, res) => {
+// ── POST /api/malik/rooms — PREMIUM ───────────────────────────────────────────
+router.post("/malik/rooms", requireVIP, async (req, res) => {
   const { creatorId, creatorName, creatorPublicKey, peerId, peerName, peerPublicKey, type, name } = req.body as {
     creatorId: string; creatorName: string; creatorPublicKey: string;
     peerId?: string;   peerName?: string;   peerPublicKey?: string;
@@ -116,8 +121,8 @@ router.post("/malik/rooms", async (req, res) => {
   }
 });
 
-// ── GET /api/malik/rooms/:roomId/messages?cursor=xxx&limit=50 ─────────────────
-router.get("/malik/rooms/:roomId/messages", async (req, res) => {
+// ── GET /api/malik/rooms/:roomId/messages — PREMIUM ───────────────────────────
+router.get("/malik/rooms/:roomId/messages", requireVIP, async (req, res) => {
   const { roomId } = req.params as { roomId: string };
   const limit = Math.min(Number(req.query["limit"] ?? 50), 100);
 
@@ -136,9 +141,9 @@ router.get("/malik/rooms/:roomId/messages", async (req, res) => {
   }
 });
 
-// ── POST /api/malik/rooms/:roomId/messages ────────────────────────────────────
+// ── POST /api/malik/rooms/:roomId/messages — PREMIUM ──────────────────────────
 // Accepts only ciphertext + IV — server never sees plaintext.
-router.post("/malik/rooms/:roomId/messages", async (req, res) => {
+router.post("/malik/rooms/:roomId/messages", requireVIP, async (req, res) => {
   const { roomId } = req.params as { roomId: string };
   const { senderId, encryptedContent, iv } = req.body as {
     senderId?: string; encryptedContent?: string; iv?: string;
@@ -161,8 +166,8 @@ router.post("/malik/rooms/:roomId/messages", async (req, res) => {
   }
 });
 
-// ── GET /api/malik/users/key?userId=xxx&roomId=xxx ────────────────────────────
-router.get("/malik/users/key", async (req, res) => {
+// ── GET /api/malik/users/key — PREMIUM ────────────────────────────────────────
+router.get("/malik/users/key", requireVIP, async (req, res) => {
   const userId = String(req.query["userId"] ?? "");
   const roomId = String(req.query["roomId"] ?? "");
   if (!userId || !roomId) { res.status(400).json({ error: "userId + roomId required" }); return; }
@@ -177,9 +182,9 @@ router.get("/malik/users/key", async (req, res) => {
   res.json({ userId, publicKey: member.publicKey });
 });
 
-// ── PUT /api/malik/users/key ──────────────────────────────────────────────────
+// ── PUT /api/malik/users/key — PREMIUM ────────────────────────────────────────
 // Update a user's public key in all their rooms (key rotation).
-router.put("/malik/users/key", async (req, res) => {
+router.put("/malik/users/key", requireVIP, async (req, res) => {
   const { userId, roomId, publicKey } = req.body as {
     userId?: string; roomId?: string; publicKey?: string;
   };

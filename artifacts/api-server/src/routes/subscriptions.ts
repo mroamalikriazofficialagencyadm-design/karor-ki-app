@@ -21,6 +21,7 @@ import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { userSubscriptions, SUBSCRIPTION_PLANS } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
+import { invalidateVipCache } from "../lib/require-vip.js";
 
 const router: IRouter = Router();
 
@@ -125,6 +126,8 @@ router.post("/subscriptions/grant", async (req, res) => {
         },
       });
 
+    // Bust the VIP cache so the user gets access immediately (no 60s wait)
+    invalidateVipCache(userId);
     res.json({ success: true, userId, planId, expiresAt });
   } catch (err) {
     req.log.error({ err }, "subscriptions/grant failed");
@@ -143,6 +146,8 @@ router.post("/subscriptions/cancel", async (req, res) => {
       .set({ status: "cancelled", updatedAt: new Date() })
       .where(eq(userSubscriptions.userId, userId));
 
+    // Bust the VIP cache so access is revoked immediately (no 60s wait)
+    invalidateVipCache(userId);
     res.json({ success: true });
   } catch (err) {
     req.log.error({ err }, "subscriptions/cancel failed");
