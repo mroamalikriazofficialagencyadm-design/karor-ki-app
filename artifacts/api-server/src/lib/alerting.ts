@@ -264,6 +264,54 @@ export function alertUnhandledRejection(reason: string): void {
   });
 }
 
+export function alertServerFailureStreak(serverName: string, failures: number): void {
+  void fireAlert({
+    level:   "CRITICAL",
+    key:     `server:failure-streak:${serverName}`,
+    title:   `Server Failure Streak — ${serverName}`,
+    message: `"${serverName}" has failed ${failures} consecutive health checks in a row. ` +
+             `Auto-failover will activate if a backup server is available. ` +
+             `Check the Infrastructure panel for details.`,
+    fields:  {
+      Server:               serverName,
+      "Consecutive Fails":  failures,
+      "Failover Threshold": failures,
+      Time:                 new Date().toISOString(),
+    },
+  });
+}
+
+export function alertServerRecovered(serverName: string, offlineSec: number): void {
+  void fireAlert({
+    level:   "INFO",
+    key:     `server:recovered:${serverName}`,
+    title:   `Server Back Online — ${serverName}`,
+    message: `"${serverName}" is responding again after being unreachable for ~${offlineSec}s. ` +
+             `Consecutive failure counter has been reset. Normal monitoring resumed.`,
+    fields:  {
+      Server:        serverName,
+      "Offline (s)": offlineSec,
+      Time:          new Date().toISOString(),
+    },
+  });
+}
+
+export function alertHighResourceUsage(serverName: string, cpuPct: number, ramPct: number): void {
+  void fireAlert({
+    level:   "WARNING",
+    key:     `server:high-resources:${serverName}`,
+    title:   `High Resource Usage — ${serverName}`,
+    message: `"${serverName}" is under heavy load (CPU: ${cpuPct}%, RAM: ${ramPct}%). ` +
+             `Server has been automatically marked as degraded. ` +
+             `The load balancer will prefer backup servers until resources recover below 80%.`,
+    fields:  {
+      Server:  serverName,
+      "CPU %": cpuPct,
+      "RAM %": ramPct,
+    },
+  });
+}
+
 export function alertMemoryPressure(heapUsedMB: number, heapTotalMB: number): void {
   const pct = Math.round((heapUsedMB / heapTotalMB) * 100);
   void fireAlert({

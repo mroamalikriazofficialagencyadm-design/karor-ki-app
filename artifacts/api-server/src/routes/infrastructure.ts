@@ -18,7 +18,8 @@
  */
 import { Router, type Request, type Response, type IRouter } from "express";
 import { pool } from "@workspace/db";
-import { runHealthChecks, probeServer } from "../lib/health-checker.js";
+import { runHealthChecks, probeServer, getHealthCheckerStatus } from "../lib/health-checker.js";
+import { getOrchestratorStatus } from "../lib/server-orchestrator.js";
 import { getAdminSecret } from "../lib/admin-secret.js";
 
 const router: IRouter = Router();
@@ -301,6 +302,18 @@ router.put("/admin/infrastructure/routing", async (req: Request, res: Response) 
     req.log.error({ err }, "infrastructure/routing PUT failed");
     res.status(500).json({ error: "Failed to save routing config" });
   }
+});
+
+// ── GET /api/admin/infrastructure/orchestrator — load-balancer status ────────
+router.get("/admin/infrastructure/orchestrator", (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  res.json(getOrchestratorStatus());
+});
+
+// ── GET /api/admin/infrastructure/health-cache — in-memory cache with CPU/RAM ─
+router.get("/admin/infrastructure/health-cache", (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  res.json(getHealthCheckerStatus());
 });
 
 // ── GET /api/admin/infrastructure/stats — per-server traffic & revenue ────────

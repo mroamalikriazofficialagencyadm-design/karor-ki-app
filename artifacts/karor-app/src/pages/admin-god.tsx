@@ -1684,6 +1684,19 @@ interface ManagedServer {
   capacity: number; priority: number; total_requests: number; revenue_usd: string;
   created_at: string;
 }
+interface ServerCacheEntry {
+  id: number; name: string; role: string; isActive: boolean;
+  status: string; responseTimeMs: number; consecutiveFails: number;
+  lastCheckedAt: string | null;
+  cpuPercent?: number; ramPercent?: number; hasPendingRetry?: boolean;
+}
+interface OrchestratorStatus {
+  selectedServer: ServerCacheEntry | null; reason: string;
+  overloaded: string[]; pendingRecovery: string[];
+  onlineCount: number; degradedCount: number; offlineCount: number;
+  totalServers: number; lastCheckedAt: string | null; probeGeneration: number;
+  autoFailoverEnabled: boolean;
+}
 interface RoutingCfg {
   strategy: string; auto_failover: boolean;
   traffic_threshold: number; cost_optimization: boolean; notes: string;
@@ -1949,19 +1962,45 @@ function ServerInventorySection({ secret }: { secret: string }) {
 }
 
 // ─── Health Monitor Section ───────────────────────────────────────────────────
+function ResourceBar({ label, pct }: { label: string; pct: number | undefined }) {
+  if (pct == null) return null;
+  const color = pct < 60 ? "bg-emerald-500" : pct < 80 ? "bg-amber-400" : "bg-red-500";
+  return (
+    <div className="mt-1.5">
+      <div className="flex justify-between text-[10px] text-white/30 mb-0.5">
+        <span>{label}</span>
+        <span className={pct >= 80 ? "text-red-400 font-semibold" : ""}>{pct}%</span>
+      </div>
+      <div className="w-full h-1 bg-white/10 rounded-full">
+        <div className={cn("h-1 rounded-full transition-all", color)} style={{ width: `${Math.min(100, pct)}%` }} />
+      </div>
+    </div>
+  );
+}
+
 function ServerHealthSection({ secret }: { secret: string }) {
-  const [servers, setServers] = useState<ManagedServer[]>([]);
-  const [checking, setChecking] = useState(false);
-  const [probing, setProbing]   = useState<number | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [servers,       setServers]   = useState<ManagedServer[]>([]);
+  const [cache,         setCache]     = useState<ServerCacheEntry[]>([]);
+  const [orchestrator,  setOrch]      = useState<OrchestratorStatus | null>(null);
+  const [checking,      setChecking]  = useState(false);
+  const [probing,       setProbing]   = useState<number | null>(null);
+  const [msg,           setMsg]       = useState<{ ok: boolean; text: string } | null>(null);
 
   const flash = (ok: boolean, text: string) => { setMsg({ ok, text }); setTimeout(() => setMsg(null), 4000); };
 
   async function load() {
     try {
-      const r = await fetch(api("/admin/infrastructure/servers"), { headers: { "X-Admin-Secret": secret } });
-      const d = await r.json() as { servers: ManagedServer[] };
-      setServers(d.servers ?? []);
+      const [r1, r2, r3] = await Promise.all([
+        fetch(api("/admin/infrastructure/servers"),     { headers: { "X-Admin-Secret": secret } }),
+        fetch(api("/admin/infrastructure/health-cache"),{ headers: { "X-Admin-Secret": secret } }),
+        fetch(api("/admin/infrastructure/orchestrator"),{ headers: { "X-Admin-Secret": secret } }),
+      ]);
+      const d1 = await r1.json() as { servers: ManagedServer[] };
+      const d2 = await r2.json() as { servers: ServerCacheEntry[] };
+      const d3 = await r3.json() as OrchestratorStatus;
+      setServers(d1.servers ?? []);
+      setCache(d2.servers ?? []);
+      setOrch(d3);
     } catch { /* ignore */ }
   }
 
@@ -1972,6 +2011,7 @@ function ServerHealthSection({ secret }: { secret: string }) {
       const d = await r.json() as { servers: ManagedServer[]; ok: boolean };
       if (d.servers) setServers(d.servers);
       flash(true, "Health check complete");
+      void load();
     } catch { flash(false, "Health check failed"); }
     finally { setChecking(false); }
   }
@@ -1989,13 +2029,15 @@ function ServerHealthSection({ secret }: { secret: string }) {
 
   useEffect(() => { void load(); const t = setInterval(() => void load(), 10_000); return () => clearInterval(t); }, []);
 
+  const cacheMap = new Map(cache.map(c => [c.id, c]));
+
   const latencyBar = (ms: number | null) => {
     if (ms == null) return null;
-    const pct = Math.min(100, (ms / 3000) * 100);
+    const pct   = Math.min(100, (ms / 3000) * 100);
     const color = ms < 500 ? "bg-emerald-500" : ms < 2000 ? "bg-amber-400" : "bg-red-500";
     return (
-      <div className="mt-2">
-        <div className="flex justify-between text-[10px] text-white/30 mb-1"><span>Latency</span><span>{ms} ms</span></div>
+      <div className="mt-1.5">
+        <div className="flex justify-between text-[10px] text-white/30 mb-0.5"><span>Latency</span><span>{ms} ms</span></div>
         <div className="w-full h-1 bg-white/10 rounded-full"><div className={cn("h-1 rounded-full", color)} style={{ width: `${pct}%` }} /></div>
       </div>
     );
@@ -2004,10 +2046,76 @@ function ServerHealthSection({ secret }: { secret: string }) {
   return (
     <div className="space-y-4">
       {msg && (
-        <div className={cn("flex items-center gap-2 p-3 rounded-xl text-sm border", msg.ok ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400" : "bg-red-500/10 border-red-500/20 text-red-400")}>
+        <div className={cn("flex items-center gap-2 p-3 rounded-xl text-sm border",
+          msg.ok ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400" : "bg-red-500/10 border-red-500/20 text-red-400")}>
           {msg.ok ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />} {msg.text}
         </div>
       )}
+
+      {/* ── Orchestrator status strip ─────────────────────────────────── */}
+      {orchestrator && (
+        <div className="bg-white/[0.03] border border-white/[0.06] rounded-2xl p-4">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-white/50 text-xs font-medium uppercase tracking-widest">Orchestrator · Load Balancer</p>
+            <div className="flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span className="text-emerald-400 text-[10px] font-medium">Auto-Failover ON</span>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-3">
+            <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-2.5 text-center">
+              <p className="text-emerald-400 text-lg font-bold">{orchestrator.onlineCount}</p>
+              <p className="text-white/30 text-[10px]">Online</p>
+            </div>
+            <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-2.5 text-center">
+              <p className="text-amber-400 text-lg font-bold">{orchestrator.degradedCount}</p>
+              <p className="text-white/30 text-[10px]">Degraded</p>
+            </div>
+            <div className="bg-red-500/10 border border-red-500/20 rounded-xl p-2.5 text-center">
+              <p className="text-red-400 text-lg font-bold">{orchestrator.offlineCount}</p>
+              <p className="text-white/30 text-[10px]">Offline</p>
+            </div>
+            <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-2.5 text-center">
+              <p className="text-white text-lg font-bold">{orchestrator.totalServers}</p>
+              <p className="text-white/30 text-[10px]">Total</p>
+            </div>
+          </div>
+          {orchestrator.selectedServer && (
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-white/30">Routing to:</span>
+              <span className="flex items-center gap-1.5 px-2 py-0.5 bg-emerald-500/10 border border-emerald-500/20 rounded-full text-emerald-400 font-medium">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                {orchestrator.selectedServer.name}
+              </span>
+              <span className="text-white/20">—</span>
+              <span className="text-white/30">{orchestrator.reason}</span>
+            </div>
+          )}
+          {!orchestrator.selectedServer && (
+            <p className="text-red-400 text-xs flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5" /> No healthy servers — all traffic may be failing
+            </p>
+          )}
+          {orchestrator.overloaded.length > 0 && (
+            <p className="text-amber-400 text-xs mt-2 flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5" />
+              Overloaded (CPU/RAM &gt; 80%): {orchestrator.overloaded.join(", ")}
+            </p>
+          )}
+          {orchestrator.pendingRecovery.length > 0 && (
+            <p className="text-sky-400 text-xs mt-1.5 flex items-center gap-1.5">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              Auto-recovery re-probe in 30 s: {orchestrator.pendingRecovery.join(", ")}
+            </p>
+          )}
+          {orchestrator.lastCheckedAt && (
+            <p className="text-white/20 text-[10px] mt-2">
+              Probe #{orchestrator.probeGeneration} · last at {new Date(orchestrator.lastCheckedAt).toLocaleTimeString()}
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="flex items-center justify-between">
         <p className="text-white/40 text-xs font-medium uppercase tracking-widest">Live Health · auto-refreshes every 10 s</p>
         <button onClick={() => void checkAll()} disabled={checking}
@@ -2016,37 +2124,72 @@ function ServerHealthSection({ secret }: { secret: string }) {
           Check All
         </button>
       </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {servers.map(s => (
-          <div key={s.id} className="bg-white/[0.03] border border-white/[0.06] rounded-2xl p-4">
-            <div className="flex items-start justify-between gap-2 mb-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className={cn("w-2 h-2 rounded-full flex-shrink-0", statusDot(s.health_status))} />
-                  <span className="text-white text-sm font-semibold truncate">{s.name}</span>
+        {servers.map(s => {
+          const cached        = cacheMap.get(s.id);
+          const isSelected    = orchestrator?.selectedServer?.id === s.id;
+          const isOverloaded  = orchestrator?.overloaded.includes(s.name);
+          const hasPendingRty = cached?.hasPendingRetry ?? false;
+
+          return (
+            <div key={s.id} className={cn(
+              "bg-white/[0.03] border rounded-2xl p-4 transition-all",
+              isSelected ? "border-emerald-500/30 ring-1 ring-emerald-500/20" : "border-white/[0.06]",
+            )}>
+              <div className="flex items-start justify-between gap-2 mb-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className={cn("w-2 h-2 rounded-full flex-shrink-0", statusDot(s.health_status))} />
+                    <span className="text-white text-sm font-semibold truncate">{s.name}</span>
+                    {isSelected && (
+                      <span className="flex items-center gap-1 px-1.5 py-0.5 bg-emerald-500/10 border border-emerald-500/20 rounded-full text-emerald-400 text-[9px] font-semibold">
+                        <Zap className="w-2.5 h-2.5" /> ACTIVE
+                      </span>
+                    )}
+                    {isOverloaded && (
+                      <span className="flex items-center gap-1 px-1.5 py-0.5 bg-red-500/10 border border-red-500/20 rounded-full text-red-400 text-[9px] font-semibold">
+                        ⚠ OVERLOAD
+                      </span>
+                    )}
+                    {hasPendingRty && (
+                      <span className="flex items-center gap-1 px-1.5 py-0.5 bg-sky-500/10 border border-sky-500/20 rounded-full text-sky-400 text-[9px] font-semibold">
+                        <Loader2 className="w-2.5 h-2.5 animate-spin" /> RETRYING
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-white/30 text-xs mt-0.5">{s.provider || s.role} · {s.type}</p>
                 </div>
-                <p className="text-white/30 text-xs mt-0.5">{s.provider || s.role} · {s.type}</p>
+                <button onClick={() => void probe(s.id)} disabled={probing === s.id}
+                  className="flex-shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-white/40 hover:text-white border border-white/[0.08] hover:border-white/20 transition-colors disabled:opacity-50">
+                  {probing === s.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Activity className="w-3 h-3" />} Probe
+                </button>
               </div>
-              <button onClick={() => void probe(s.id)} disabled={probing === s.id}
-                className="flex-shrink-0 flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] text-white/40 hover:text-white border border-white/[0.08] hover:border-white/20 transition-colors disabled:opacity-50">
-                {probing === s.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Activity className="w-3 h-3" />} Probe
-              </button>
+              {statusLabel(s.health_status)}
+              {latencyBar(s.response_time_ms)}
+              <ResourceBar label="CPU" pct={cached?.cpuPercent} />
+              <ResourceBar label="RAM" pct={cached?.ramPercent} />
+              {s.consecutive_failures > 0 && (
+                <p className={cn(
+                  "text-xs mt-2 flex items-center gap-1",
+                  s.consecutive_failures >= 3 ? "text-red-400 font-semibold" : "text-amber-400",
+                )}>
+                  <AlertCircle className="w-3 h-3" />
+                  {s.consecutive_failures} consecutive failure{s.consecutive_failures !== 1 ? "s" : ""}
+                  {s.consecutive_failures >= 3 && " — alert fired"}
+                </p>
+              )}
+              {s.last_check_at && (
+                <p className="text-white/20 text-[10px] mt-1.5">Last checked {new Date(s.last_check_at).toLocaleTimeString()}</p>
+              )}
+              <div className="mt-2 flex items-center gap-1.5">
+                <span className={cn("w-1.5 h-1.5 rounded-full", s.is_active ? "bg-emerald-400" : "bg-white/20")} />
+                <span className="text-white/30 text-[10px]">{s.is_active ? "Active" : "Inactive"}</span>
+                <span className="text-white/20 text-[10px] ml-auto">Cap: {s.capacity.toLocaleString()}</span>
+              </div>
             </div>
-            {statusLabel(s.health_status)}
-            {latencyBar(s.response_time_ms)}
-            {s.consecutive_failures > 0 && (
-              <p className="text-red-400 text-xs mt-2 flex items-center gap-1"><AlertCircle className="w-3 h-3" /> {s.consecutive_failures} consecutive failures</p>
-            )}
-            {s.last_check_at && (
-              <p className="text-white/20 text-[10px] mt-2">Last checked {new Date(s.last_check_at).toLocaleTimeString()}</p>
-            )}
-            <div className="mt-2 flex items-center gap-1.5">
-              <span className={cn("w-1.5 h-1.5 rounded-full", s.is_active ? "bg-emerald-400" : "bg-white/20")} />
-              <span className="text-white/30 text-[10px]">{s.is_active ? "Active" : "Inactive"}</span>
-              <span className="text-white/20 text-[10px] ml-auto">Cap: {s.capacity.toLocaleString()}</span>
-            </div>
-          </div>
-        ))}
+          );
+        })}
         {servers.length === 0 && (
           <div className="col-span-3 text-center py-12 text-white/30">
             <Activity className="w-8 h-8 mx-auto mb-3 opacity-20" />
