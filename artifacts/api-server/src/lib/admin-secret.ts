@@ -49,6 +49,11 @@ export async function setAdminSecret(newSecret: string): Promise<void> {
   _expiry  = Date.now() + CACHE_TTL;
 }
 
+/** Returns whether the active secret comes from DB override or env var. */
+export function getAdminSecretSource(): "database" | "env" {
+  return (_cached && _cached.trim().length > 0) ? "database" : "env";
+}
+
 /** Drop-in synchronous requireAdmin guard — uses cached secret. */
 export function requireAdmin(req: Request, res: Response): boolean {
   const submitted = String(req.headers["x-admin-secret"] ?? "");

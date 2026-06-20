@@ -1122,6 +1122,22 @@ function SecuritySection({ secret, onPasswordChanged }: { secret: string; onPass
   const [err, setErr]             = useState("");
   const [busy, setBusy]           = useState(false);
 
+  const [currentPw, setCurrentPw]         = useState<string | null>(null);
+  const [currentPwSrc, setCurrentPwSrc]   = useState<"database" | "env">("env");
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [checkBusy, setCheckBusy]         = useState(false);
+
+  async function checkPassword() {
+    setCheckBusy(true);
+    try {
+      const d = await apiFetch("/admin/current-password", secret);
+      setCurrentPw(d.password as string);
+      setCurrentPwSrc((d.source as "database" | "env") ?? "env");
+      setShowCurrentPw(true);
+    } catch (e) { toast(String(e), false); }
+    setCheckBusy(false);
+  }
+
   async function requestOtp() {
     if (newPw.length < 8) { setErr("Password must be at least 8 characters"); return; }
     if (newPw !== confirmPw) { setErr("Passwords do not match"); return; }
@@ -1151,6 +1167,54 @@ function SecuritySection({ secret, onPasswordChanged }: { secret: string; onPass
 
   return (
     <div className="space-y-5">
+
+      {/* ── Check Current Password card ─────────────────────────────────── */}
+      <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <Eye className="w-4 h-4 text-blue-400" />
+          <h3 className="text-white font-semibold text-sm">Check Current Password</h3>
+        </div>
+        <p className="text-white/40 text-xs">Reveal the active admin password — useful if you changed it and need a reminder.</p>
+
+        {currentPw === null ? (
+          <button onClick={checkPassword} disabled={checkBusy}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-400 text-sm hover:bg-blue-500/20 transition-colors disabled:opacity-50">
+            {checkBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />}
+            {checkBusy ? "Fetching…" : "Show Password"}
+          </button>
+        ) : (
+          <div className="space-y-3">
+            <div className="relative">
+              <div className={cn(
+                "w-full bg-black/40 border border-blue-500/20 rounded-lg px-4 py-3 font-mono text-sm transition-all",
+                showCurrentPw ? "text-white" : "text-transparent select-none blur-sm",
+              )}>
+                {currentPw}
+              </div>
+              <button onClick={() => setShowCurrentPw(s => !s)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white/70 transition-colors">
+                {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className={cn(
+                "text-xs px-2 py-0.5 rounded-full",
+                currentPwSrc === "database"
+                  ? "bg-emerald-500/15 text-emerald-400"
+                  : "bg-white/5 text-white/40",
+              )}>
+                {currentPwSrc === "database" ? "Saved in database" : "From environment variable"}
+              </span>
+              <button onClick={() => { setCurrentPw(null); setShowCurrentPw(false); }}
+                className="text-xs text-white/30 hover:text-white/50 transition-colors">
+                Hide
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── Change Admin Password card ───────────────────────────────────── */}
       <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-5 space-y-4">
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-emerald-400" />

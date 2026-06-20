@@ -14,7 +14,7 @@
 import { Router, type Request, type Response, type IRouter } from "express";
 import { pool } from "@workspace/db";
 import { logger } from "../lib/logger.js";
-import { requireAdmin, setAdminSecret } from "../lib/admin-secret.js";
+import { requireAdmin, setAdminSecret, getAdminSecret, getAdminSecretSource } from "../lib/admin-secret.js";
 import { createOtp, verifyOtp } from "../lib/admin-otp.js";
 
 const router: IRouter = Router();
@@ -232,6 +232,12 @@ router.put("/admin/config", async (req: Request, res: Response) => {
     logger.error({ err }, "PUT /admin/config failed");
     res.status(500).json({ error: "Failed to save config" });
   }
+});
+
+// ── GET /api/admin/current-password — reveal active admin secret ─────────────
+router.get("/admin/current-password", (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  res.json({ password: getAdminSecret(), source: getAdminSecretSource() });
 });
 
 // ── POST /api/admin/wallet/otp/generate — generate OTP (for god-mode panel) ──
