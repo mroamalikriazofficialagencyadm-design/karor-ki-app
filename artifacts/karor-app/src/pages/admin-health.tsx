@@ -9,7 +9,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Activity, Cpu, Database, HardDrive, Zap, RefreshCw,
   Lock, CheckCircle2, AlertTriangle, XCircle, Clock,
-  BarChart2, Server, Shield,
+  BarChart2, Server, Shield, DollarSign, TrendingUp, Film, Users,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +37,17 @@ interface HealthStatus {
   };
   cpu: { percent: number; cores: number };
   time: string;
+}
+
+interface ResourceLimits {
+  database:  { sizeMB: number; freeLimitMB: number; percentUsed: number; rows: { mediaLibrary: number; profiles: number; botRunLog: number } };
+  memory:    { usedMB: number; freeLimitMB: number; percentUsed: number };
+  youtube:   { dailyLimitUnits: number; estimatedUsedToday: number; percentUsed: number; runsToday: number; itemsAddedToday: number };
+  content:   { total: number; drama: number; movie: number; clip: number };
+  alerts:    Array<{ level: "info" | "warning" | "critical"; resource: string; message: string; estimatedCost: string }>;
+  overallLevel: "green" | "yellow" | "red";
+  estimatedMonthlyCost: string;
+  checkedAt: string;
 }
 
 interface SelfHealingStatus {
@@ -120,6 +131,7 @@ export default function AdminHealth() {
   const [authed, setAuthed]   = useState(false);
   const [health, setHealth]   = useState<HealthStatus | null>(null);
   const [healer, setHealer]   = useState<SelfHealingStatus | null>(null);
+  const [limits, setLimits]   = useState<ResourceLimits | null>(null);
   const [error,  setError]    = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [lastAt,  setLastAt]  = useState<Date | null>(null);
@@ -131,12 +143,14 @@ export default function AdminHealth() {
     setError(null);
     try {
       const headers = { "x-admin-secret": sec };
-      const [h, sh] = await Promise.all([
-        fetch(api("/health/status"),       { headers }).then(r => r.json()),
-        fetch(api("/health/self-healing"), { headers }).then(r => r.json()),
+      const [h, sh, rl] = await Promise.all([
+        fetch(api("/health/status"),          { headers }).then(r => r.json()),
+        fetch(api("/health/self-healing"),    { headers }).then(r => r.json()),
+        fetch(api("/admin/resource-limits"),  { headers }).then(r => r.json()).catch(() => null),
       ]);
       setHealth(h);
       setHealer(sh);
+      if (rl && !rl.error) setLimits(rl as ResourceLimits);
       setLastAt(new Date());
       setTick(5);
     } catch (e) {
@@ -483,6 +497,141 @@ export default function AdminHealth() {
             </div>
           </Section>
         )}
+
+        {/* ── Cost & Capacity Monitor ───────────────────────────────────────── */}
+        <Section title="Cost & Capacity Monitor" icon={<DollarSign className="w-4 h-4" />}>
+          {limits ? (
+            <div className="space-y-4">
+
+              {/* Overall status banner */}
+              <div className={cn(
+                "rounded-xl border px-5 py-4 flex items-start gap-3",
+                limits.overallLevel === "red"    ? "border-red-500/30 bg-red-500/[0.06]"
+                : limits.overallLevel === "yellow" ? "border-yellow-500/30 bg-yellow-500/[0.06]"
+                : "border-green-500/30 bg-green-500/[0.06]"
+              )}>
+                {limits.overallLevel === "red"    ? <XCircle className="w-5 h-5 text-red-400 flex-shrink-0 mt-0.5" />
+                : limits.overallLevel === "yellow" ? <AlertTriangle className="w-5 h-5 text-yellow-400 flex-shrink-0 mt-0.5" />
+                : <CheckCircle2 className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />}
+                <div>
+                  <p className={cn("font-semibold text-sm",
+                    limits.overallLevel === "red" ? "text-red-300" : limits.overallLevel === "yellow" ? "text-yellow-300" : "text-green-300"
+                  )}>
+                    {limits.overallLevel === "red" ? "Action Required" : limits.overallLevel === "yellow" ? "Plan Ahead" : "All Free — $0/month"}
+                  </p>
+                  <p className="text-white/50 text-xs mt-0.5">{limits.estimatedMonthlyCost}</p>
+                </div>
+              </div>
+
+              {/* Resource gauges */}
+              <div className="rounded-xl border border-white/8 bg-white/[0.02] p-4 space-y-4">
+                <p className="text-xs font-semibold text-white/40 uppercase tracking-wider">Free-Tier Usage</p>
+
+                <GaugeBar
+                  value={limits.database.sizeMB}
+                  max={limits.database.freeLimitMB}
+                  label={`Database (${limits.database.sizeMB} MB / ${limits.database.freeLimitMB} MB free)`}
+                  unit=" MB"
+                  warn={70} danger={90}
+                />
+                <GaugeBar
+                  value={limits.memory.usedMB}
+                  max={limits.memory.freeLimitMB}
+                  label={`Server RAM (${limits.memory.usedMB} MB / ${limits.memory.freeLimitMB} MB free)`}
+                  unit=" MB"
+                  warn={70} danger={90}
+                />
+                <GaugeBar
+                  value={limits.youtube.estimatedUsedToday}
+                  max={limits.youtube.dailyLimitUnits}
+                  label={`YouTube API quota today (~${limits.youtube.estimatedUsedToday.toLocaleString()} / ${limits.youtube.dailyLimitUnits.toLocaleString()} units)`}
+                  unit=" units"
+                  warn={70} danger={90}
+                />
+              </div>
+
+              {/* Content & users snapshot */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { icon: <Film className="w-3.5 h-3.5" />,     label: "Videos",  value: limits.content.total.toLocaleString() },
+                  { icon: <TrendingUp className="w-3.5 h-3.5" />, label: "Dramas", value: limits.content.drama.toLocaleString() },
+                  { icon: <HardDrive className="w-3.5 h-3.5" />,  label: "Movies", value: limits.content.movie.toLocaleString() },
+                  { icon: <Users className="w-3.5 h-3.5" />,    label: "Users",   value: limits.database.rows.profiles.toLocaleString() },
+                ].map(({ icon, label, value }) => (
+                  <div key={label} className="rounded-xl border border-white/8 bg-white/[0.02] p-3 text-center space-y-1">
+                    <div className="flex justify-center text-white/30">{icon}</div>
+                    <p className="text-white font-bold font-mono text-lg">{value}</p>
+                    <p className="text-white/40 text-xs">{label}</p>
+                  </div>
+                ))}
+              </div>
+
+              {/* Active alerts */}
+              {limits.alerts.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-white/40 uppercase tracking-wider">Active Cost Alerts</p>
+                  {limits.alerts.map((a, i) => (
+                    <div key={i} className={cn(
+                      "rounded-xl border p-3.5 flex items-start gap-3 text-sm",
+                      a.level === "critical" ? "border-red-500/25 bg-red-500/[0.05]"
+                      : "border-yellow-500/25 bg-yellow-500/[0.05]"
+                    )}>
+                      {a.level === "critical"
+                        ? <XCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+                        : <AlertTriangle className="w-4 h-4 text-yellow-400 flex-shrink-0 mt-0.5" />}
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold text-white/80 text-xs">{a.resource}</p>
+                        <p className="text-white/50 text-xs mt-0.5 leading-relaxed">{a.message}</p>
+                      </div>
+                      <div className="flex-shrink-0 text-right">
+                        <p className="text-xs text-white/30">Upgrade cost</p>
+                        <p className={cn("text-xs font-mono font-semibold",
+                          a.level === "critical" ? "text-red-400" : "text-yellow-400"
+                        )}>{a.estimatedCost}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 text-xs text-green-400/70 bg-green-500/[0.04] border border-green-500/15 rounded-xl px-4 py-3">
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                  <span>All resources within free-tier limits. No cost action needed.</span>
+                </div>
+              )}
+
+              {/* Cost roadmap */}
+              <div className="rounded-xl border border-white/8 bg-white/[0.02] p-4 space-y-3">
+                <p className="text-xs font-semibold text-white/40 uppercase tracking-wider">Cost Roadmap — Pay Only When You Earn</p>
+                <div className="space-y-2.5 text-xs">
+                  {[
+                    { phase: "0–500 users",    cost: "$0/mo",    note: "Fully free. Current infrastructure handles this comfortably." },
+                    { phase: "500–5k users",   cost: "$0–7/mo",  note: "May need Render Starter ($7/mo) if memory spikes." },
+                    { phase: "5k–50k users",   cost: "$25–50/mo", note: "Supabase Pro ($25/mo) + Render Starter ($7/mo). Covered by ~50 VIP subscriptions." },
+                    { phase: "50k–1M users",   cost: "$50–200/mo", note: "CDN (Cloudflare free) + read replicas. Revenue easily covers this at scale." },
+                  ].map(({ phase, cost, note }) => (
+                    <div key={phase} className="flex items-start gap-3">
+                      <div className="w-24 flex-shrink-0">
+                        <span className="text-white/60 font-semibold">{phase}</span>
+                      </div>
+                      <div className="w-20 flex-shrink-0">
+                        <span className="text-primary font-mono font-semibold">{cost}</span>
+                      </div>
+                      <p className="text-white/35 flex-1 leading-relaxed">{note}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <p className="text-white/20 text-xs text-right">
+                Checked: {new Date(limits.checkedAt).toLocaleTimeString()} · Auto-refreshes every 5s
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-white/8 bg-white/[0.02] p-6 text-center text-white/30 text-sm">
+              Loading cost data…
+            </div>
+          )}
+        </Section>
 
         {/* ── Capacity Assessment ───────────────────────────────────────────── */}
         <Section title="Capacity Assessment" icon={<Activity className="w-4 h-4" />}>

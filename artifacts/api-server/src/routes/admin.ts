@@ -593,6 +593,86 @@ router.get("/admin/users/:id/status", async (req: Request, res: Response) => {
   }
 });
 
+// ── GET /api/admin/resource-limits ───────────────────────────────────────────
+router.get("/admin/resource-limits", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    // DB size
+    const dbRes   = await pool.query("SELECT pg_database_size(current_database()) AS bytes");
+    const dbBytes = Number(dbRes.rows[0]?.bytes ?? 0);
+    const dbMB    = parseFloat((dbBytes / 1_048_576).toFixed(2));
+    const dbPct   = Math.round((dbMB / 500) * 100);
+
+    // Row counts + content breakdown
+    let mediaRows = 0, profileRows = 0, botLogRows = 0;
+    let drama = 0, movie = 0, clip = 0;
+    let runsToday = 0, itemsToday = 0;
+    try {
+      const [mRes, pRes, bRes, typeRes, todayRes] = await Promise.all([
+        pool.query("SELECT COUNT(*) AS cnt FROM media_library WHERE is_active = true"),
+        pool.query("SELECT COUNT(*) AS cnt FROM profiles"),
+        pool.query("SELECT COUNT(*) AS cnt FROM bot_run_log"),
+        pool.query("SELECT section, COUNT(*) AS cnt FROM media_library WHERE is_active = true GROUP BY section"),
+        pool.query("SELECT COUNT(*) AS runs, COALESCE(SUM(items_added),0) AS items FROM bot_run_log WHERE ran_at >= NOW() - INTERVAL '24 hours'"),
+      ]);
+      mediaRows   = Number(mRes.rows[0]?.cnt ?? 0);
+      profileRows = Number(pRes.rows[0]?.cnt ?? 0);
+      botLogRows  = Number(bRes.rows[0]?.cnt ?? 0);
+      runsToday   = Number(todayRes.rows[0]?.runs  ?? 0);
+      itemsToday  = Number(todayRes.rows[0]?.items ?? 0);
+      for (const row of typeRes.rows) {
+        if      (row.section === "drama") drama = Number(row.cnt);
+        else if (row.section === "movie") movie = Number(row.cnt);
+        else if (row.section === "clip")  clip  = Number(row.cnt);
+      }
+    } catch { /* non-fatal */ }
+
+    // Memory
+    const mem    = process.memoryUsage();
+    const memMB  = parseFloat((mem.rss / 1_048_576).toFixed(1));
+    const memPct = Math.round((memMB / 512) * 100);
+
+    // YouTube quota estimate: each bot run fires ~30 search queries (100 units each) + 1 unit/item
+    const estQuota  = Math.min(10000, runsToday * 30 * 100 + itemsToday);
+    const quotaPct  = Math.round((estQuota / 10000) * 100);
+
+    // Build alerts
+    type AlertLevel = "info" | "warning" | "critical";
+    const alerts: Array<{ level: AlertLevel; resource: string; message: string; estimatedCost: string }> = [];
+
+    if (dbPct >= 90)   alerts.push({ level: "critical", resource: "Database",          message: `${dbMB} MB used — ${dbPct}% of 500 MB free limit. Upgrade now.`,            estimatedCost: "$25/mo — Supabase Pro" });
+    else if (dbPct >= 70) alerts.push({ level: "warning",  resource: "Database",       message: `${dbMB} MB used — ${dbPct}% of 500 MB. Plan for upgrade soon.`,              estimatedCost: "$25/mo if needed" });
+
+    if (memPct >= 90)  alerts.push({ level: "critical", resource: "Server Memory",      message: `${memMB} MB RSS — ${memPct}% of 512 MB. Risk of OOM crash.`,               estimatedCost: "$7–$20/mo for upgrade" });
+    else if (memPct >= 70) alerts.push({ level: "warning", resource: "Server Memory",  message: `${memMB} MB RSS — ${memPct}% of 512 MB. Monitor closely.`,                  estimatedCost: "$7–$20/mo if needed" });
+
+    if (quotaPct >= 90)  alerts.push({ level: "critical", resource: "YouTube Quota",   message: `~${estQuota} of 10,000 units used today. Searches may fail.`,                estimatedCost: "Free — register 2nd API project" });
+    else if (quotaPct >= 70) alerts.push({ level: "warning", resource: "YouTube Quota",message: `~${estQuota} of 10,000 units used today. Approaching limit.`,               estimatedCost: "Free — register 2nd API project" });
+
+    const overallLevel = alerts.some(a => a.level === "critical") ? "red"
+      : alerts.some(a => a.level === "warning") ? "yellow" : "green";
+
+    const estimatedMonthlyCost =
+      overallLevel === "red"    ? "$7–$50/mo (upgrade needed now)"
+      : overallLevel === "yellow" ? "$0 now · budget $25–$50/mo when revenue starts"
+      : "$0/mo — fully within free tier";
+
+    res.json({
+      database:  { sizeMB: dbMB, freeLimitMB: 500, percentUsed: dbPct, rows: { mediaLibrary: mediaRows, profiles: profileRows, botRunLog: botLogRows } },
+      memory:    { usedMB: memMB, freeLimitMB: 512, percentUsed: memPct },
+      youtube:   { dailyLimitUnits: 10000, estimatedUsedToday: estQuota, percentUsed: quotaPct, runsToday, itemsAddedToday: itemsToday },
+      content:   { total: mediaRows, drama, movie, clip },
+      alerts,
+      overallLevel,
+      estimatedMonthlyCost,
+      checkedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    req.log.error({ err }, "admin/resource-limits failed");
+    res.status(500).json({ error: "Failed to check resource limits" });
+  }
+});
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function formatUptime(seconds: number): string {

@@ -3,6 +3,7 @@ import { logger } from "./lib/logger";
 import { pool } from "@workspace/db";
 import { createMalikWsServer } from "./lib/malik-ws.js";
 import { startYouTubeFetcher }  from "./lib/youtube-fetcher.js";
+import { startResourceMonitor } from "./lib/resource-monitor.js";
 import { startHealthChecker }  from "./lib/health-checker.js";
 import { alertServerCrash, alertUnhandledRejection } from "./lib/alerting.js";
 import { refreshSecretCache } from "./lib/admin-secret.js";
@@ -40,6 +41,9 @@ startYouTubeFetcher();
 
 // Start the server health checker (probes server_configs every 60s, auto-failover)
 startHealthChecker();
+
+// Start the resource monitor (checks DB size + RAM against free-tier limits every 60 min)
+startResourceMonitor();
 
 // ── Graceful shutdown ─────────────────────────────────────────────────────────
 // Handles SIGTERM (container stop, rolling deployment, load-balancer drain).
