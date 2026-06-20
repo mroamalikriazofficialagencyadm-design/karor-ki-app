@@ -31,6 +31,7 @@ interface ChannelDef {
 }
 
 const DRAMA_CHANNELS: ChannelDef[] = [
+  // ── username-based (legacy, still works for most channels) ─────────────────
   { name: "ARY Digital HD",          user: "ARYDigitalHD",         country: "PK", language: "ur", type: "drama" },
   { name: "HUM TV",                  user: "HUMTV",                country: "PK", language: "ur", type: "drama" },
   { name: "HAR PAL GEO",             user: "HarPalGeo",            country: "PK", language: "ur", type: "drama" },
@@ -44,14 +45,22 @@ const DRAMA_CHANNELS: ChannelDef[] = [
   { name: "Aaj Entertainment",       user: "AajEntertainmentTV",   country: "PK", language: "ur", type: "drama" },
   { name: "Urdu1",                   user: "Urdu1TV",              country: "PK", language: "ur", type: "drama" },
   { name: "Channel 7",               user: "Channel7PK",           country: "PK", language: "ur", type: "drama" },
-  // Channel ID-based (more reliable for channels that migrated to @handles)
+  { name: "ARY Zindagi",             user: "ARYZindagi",           country: "PK", language: "ur", type: "drama" },
+  { name: "HUM 2",                   user: "HUM2Official",         country: "PK", language: "ur", type: "drama" },
+  { name: "Roze TV",                 user: "RozeTVpk",             country: "PK", language: "ur", type: "drama" },
+  { name: "Samaa TV Entertainment",  user: "SAMAATelevision",      country: "PK", language: "ur", type: "drama" },
+  { name: "Abb Tak",                 user: "AbbTak",               country: "PK", language: "ur", type: "drama" },
+  { name: "PTV Home",                user: "PakistanTelevision",   country: "PK", language: "ur", type: "drama" },
+  // ── Channel ID-based (more reliable for channels that migrated to @handles) ─
   { name: "ARY Digital",             id: "UCqECaJ8Gagnn7ywil_8is7Q", country: "PK", language: "ur", type: "drama" },
   { name: "HUM TV (ID)",             id: "UCqjjVNkbW0JHFLdKITfbKEQ", country: "PK", language: "ur", type: "drama" },
   { name: "HAR PAL GEO (ID)",        id: "UCt7fwAhXDy3oNFTAzF2o8Hg", country: "PK", language: "ur", type: "drama" },
   { name: "Geo TV",                  id: "UCfqF6AQjbWjcWNIXNbmhZcQ", country: "PK", language: "ur", type: "drama" },
+  { name: "HUM Masala",              id: "UCnl5F8DLx2RlPBDJMXMoThQ", country: "PK", language: "ur", type: "drama" },
 ];
 
 const MOVIE_CHANNELS: ChannelDef[] = [
+  // ── username-based ─────────────────────────────────────────────────────────
   { name: "Goldmines Telefilms",     user: "GoldminesTelefilms",   country: "IN", language: "hi", type: "movie" },
   { name: "Shemaroo Movies",         user: "ShemarooEnt",          country: "IN", language: "hi", type: "movie" },
   { name: "BollyPictures",           user: "BollyPictures",        country: "IN", language: "hi", type: "movie" },
@@ -60,8 +69,16 @@ const MOVIE_CHANNELS: ChannelDef[] = [
   { name: "Eros Now",                user: "erosnow",              country: "IN", language: "hi", type: "movie" },
   { name: "Planet Marathi",          user: "PlanetMarathi",        country: "IN", language: "hi", type: "movie" },
   { name: "Shemaroo Filmi Gaane",    user: "ShemarooFilmiGaane",   country: "IN", language: "hi", type: "movie" },
-  // Channel ID-based
+  { name: "Tips Films",              user: "TIPSfilms",            country: "IN", language: "hi", type: "movie" },
+  { name: "B4U Movies",              user: "B4UMovies",            country: "IN", language: "hi", type: "movie" },
+  { name: "Pen Movies",              user: "PenMovies",            country: "IN", language: "hi", type: "movie" },
+  { name: "Excel Movies",            user: "excelmovies",          country: "IN", language: "hi", type: "movie" },
+  { name: "Zee Studios",             user: "ZeeStudios",           country: "IN", language: "hi", type: "movie" },
+  { name: "Ultra Bollywood",         user: "UltraBollywood",       country: "IN", language: "hi", type: "movie" },
+  { name: "Dharmatic Entertainment", user: "DharmaticEntertainment",country:"IN", language: "hi", type: "movie" },
+  // ── Channel ID-based ───────────────────────────────────────────────────────
   { name: "Goldmines (ID)",          id: "UCyR01z4T_LlHTe-MbC5JXFA", country: "IN", language: "hi", type: "movie" },
+  { name: "YRF Films",               id: "UCVAFWnGs6F4n1HzEgW8VgIw", country: "IN", language: "hi", type: "movie" },
 ];
 
 // ── XML parsing ────────────────────────────────────────────────────────────────

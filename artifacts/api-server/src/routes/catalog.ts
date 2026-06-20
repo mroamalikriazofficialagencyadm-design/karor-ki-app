@@ -119,11 +119,12 @@ router.get("/catalog", async (req: Request, res: Response) => {
   const genre    = typeof req.query["genre"]    === "string" ? req.query["genre"]    : null;
   const q        = typeof req.query["q"]        === "string" ? req.query["q"]        : null;
   const source   = typeof req.query["source"]   === "string" ? req.query["source"]   : null;
+  const sort     = typeof req.query["sort"]     === "string" ? req.query["sort"]     : "new";
   const offset   = Math.max(0, parseInt(String(req.query["offset"] ?? "0"), 10));
   const limit    = Math.min(100, Math.max(1, parseInt(String(req.query["limit"] ?? "24"), 10)));
 
   const validTypes   = ["movie", "drama", "clip", "live"];
-  const validSources = ["tmdb", "pool", "admin", "archive"];
+  const validSources = ["tmdb", "pool", "admin", "archive", "yt-rss", "yt-scraper"];
 
   try {
     const conditions = [eq(mediaLibrary.isActive, true)];
@@ -141,6 +142,11 @@ router.get("/catalog", async (req: Request, res: Response) => {
         sql`${mediaLibrary.seriesStatus} IS NULL`,
       )!,
     );
+
+    // Determine sort order: "new" = newest first (default), "random" = randomised
+    const orderClause = sort === "random"
+      ? sql`RANDOM()`
+      : desc(mediaLibrary.createdAt);
 
     const [items, [countRow]] = await Promise.all([
       db.select({
@@ -163,7 +169,7 @@ router.get("/catalog", async (req: Request, res: Response) => {
       })
         .from(mediaLibrary)
         .where(and(...conditions))
-        .orderBy(desc(mediaLibrary.createdAt))
+        .orderBy(orderClause)
         .limit(limit)
         .offset(offset),
       db.select({ total: sql<number>`count(*)::int` })

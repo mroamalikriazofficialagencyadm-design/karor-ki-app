@@ -338,7 +338,7 @@ export async function seedContent(opts: { force?: boolean } = {}): Promise<{ dra
 }
 
 /** Quick seed — runs only if media_library is sparse (< threshold per type). */
-export async function autoSeedIfSparse(threshold = 200): Promise<void> {
+export async function autoSeedIfSparse(threshold = 100): Promise<void> {
   if (!hasKey()) return;
   try {
     const counts = await db
@@ -348,13 +348,18 @@ export async function autoSeedIfSparse(threshold = 200): Promise<void> {
 
     const dramaCount = counts.find(r => r.type === "drama")?.cnt ?? 0;
     const movieCount = counts.find(r => r.type === "movie")?.cnt ?? 0;
+    const total      = dramaCount + movieCount;
 
-    if (dramaCount >= threshold && movieCount >= threshold) {
-      logger.info({ dramaCount, movieCount, threshold }, "autoSeed: library is sufficiently populated — skipping");
+    // Only seed when the COMBINED library is critically sparse.
+    // Checking each type independently caused repeated quota burns when
+    // one type (e.g. movies) is below 200 even though the other (dramas)
+    // has hundreds of items — the 3-window fetcher will fill the gap daily.
+    if (total >= threshold) {
+      logger.info({ dramaCount, movieCount, total, threshold }, "autoSeed: library sufficiently populated — skipping");
       return;
     }
 
-    logger.info({ dramaCount, movieCount, threshold }, "autoSeed: sparse library — triggering seed");
+    logger.info({ dramaCount, movieCount, total, threshold }, "autoSeed: sparse library — triggering seed");
     void seedContent();
   } catch (err) {
     logger.warn({ err }, "autoSeed: check failed");

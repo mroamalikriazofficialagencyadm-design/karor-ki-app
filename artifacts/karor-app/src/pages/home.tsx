@@ -319,17 +319,19 @@ const GRID_CLASS =
 
 function CatalogTabSection({
   type,
+  sort,
   isActive,
   onPlay,
 }: {
   type?:     string;
+  sort?:     "new" | "random";
   isActive:  boolean;
   onPlay:    (item: CatalogItem) => void;
 }) {
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   const { data, isLoading, isFetchingNextPage, hasNextPage, fetchNextPage } =
-    useInfiniteCatalog({ type, limit: 24 });
+    useInfiniteCatalog({ type, sort, limit: 24 });
 
   const allItems = useMemo(() => {
     const seen = new Set<number>();
@@ -603,23 +605,29 @@ export default function Home() {
 
         {/* ── Content grid per active pill ── */}
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          {/* Trending — freshest dramas, newest-first */}
           <TabsContent value="trending" className="mt-0 outline-none">
-            <CatalogTabSection type="drama"  isActive={activeTab === "trending"} onPlay={handlePlay} />
+            <CatalogTabSection type="drama"    sort="new"    isActive={activeTab === "trending"} onPlay={handlePlay} />
           </TabsContent>
+          {/* New — ALL types mixed, newest additions across the whole library */}
           <TabsContent value="new" className="mt-0 outline-none">
-            <CatalogTabSection type="drama"  isActive={activeTab === "new"}      onPlay={handlePlay} />
+            <CatalogTabSection type={undefined} sort="new"   isActive={activeTab === "new"}      onPlay={handlePlay} />
           </TabsContent>
+          {/* Popular — randomised mix so every visit feels fresh */}
           <TabsContent value="popular" className="mt-0 outline-none">
-            <CatalogTabSection type={undefined} isActive={activeTab === "popular"} onPlay={handlePlay} />
+            <CatalogTabSection type={undefined} sort="random" isActive={activeTab === "popular"} onPlay={handlePlay} />
           </TabsContent>
+          {/* Dramas — full PK drama library, newest first */}
           <TabsContent value="dramas" className="mt-0 outline-none">
-            <CatalogTabSection type="drama"  isActive={activeTab === "dramas"}   onPlay={handlePlay} />
+            <CatalogTabSection type="drama"    sort="new"    isActive={activeTab === "dramas"}   onPlay={handlePlay} />
           </TabsContent>
+          {/* Movies — full movie library, newest first */}
           <TabsContent value="movies" className="mt-0 outline-none">
-            <CatalogTabSection type="movie"  isActive={activeTab === "movies"}   onPlay={handlePlay} />
+            <CatalogTabSection type="movie"    sort="new"    isActive={activeTab === "movies"}   onPlay={handlePlay} />
           </TabsContent>
+          {/* Reels — clip library */}
           <TabsContent value="reels" className="mt-0 outline-none">
-            <CatalogTabSection type="clip"   isActive={activeTab === "reels"}    onPlay={handlePlay} />
+            <CatalogTabSection type="clip"     sort="new"    isActive={activeTab === "reels"}    onPlay={handlePlay} />
           </TabsContent>
         </Tabs>
       </section>

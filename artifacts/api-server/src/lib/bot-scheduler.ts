@@ -66,6 +66,7 @@ interface BotEntry {
 // Media bots (local content pools, no API quota): run every 2 minutes for
 // real-time freshness. API-dependent bots have longer intervals to protect quota.
 const TWO_MINUTES   = 2  * 60 * 1000;
+const TWO_HOURS     = 2  * 60 * 60 * 1000;
 const THIRTY_MINS   = 30 * 60 * 1000;
 const SIXTY_MINS    = 60 * 60 * 1000;
 const SIX_HOURS     = 6  * 60 * 60 * 1000;
@@ -77,7 +78,7 @@ const BOTS: Record<string, BotEntry> = {
   live:       { section:"live",        intervalMs: TWO_MINUTES,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   tmdb:       { section:"tmdb",        intervalMs: THIRTY_MINS,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   archive:    { section:"archive",     intervalMs: THIRTY_MINS,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  "yt-rss":   { section:"yt-rss",      intervalMs: SIX_HOURS,    lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  "yt-rss":   { section:"yt-rss",      intervalMs: TWO_HOURS,    lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   "yt-scraper":{ section:"yt-scraper", intervalMs: SIXTY_MINS,   lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
   pruner:     { section:"pruner",      intervalMs: 24 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
 };
@@ -160,7 +161,7 @@ async function seedFromDb(): Promise<void> {
 export function startBotScheduler(): void {
   if (started) return;
   started = true;
-  logger.info("BotScheduler: starting — Movie(2m) Drama(2m) Clip(2m) Live(2m) TMDB(30m) Archive(30m) YtRSS(6h) YtScraper(60m) Pruner(24h)");
+  logger.info("BotScheduler: starting — Movie(2m) Drama(2m) Clip(2m) Live(2m) TMDB(30m) Archive(30m) YtRSS(2h) YtScraper(60m) Pruner(24h)");
 
   // Seed in-memory timestamps from DB before scheduling
   void seedFromDb().then(() => {
@@ -221,7 +222,7 @@ export interface BotStatus {
 export function getBotSchedulerStatus(): BotStatus[] {
   const labels: Record<string, string> = {
     movie:"Every 2m", drama:"Every 2m", clip:"Every 2m", live:"Every 2m",
-    tmdb:"Every 30m", archive:"Every 30m", "yt-rss":"Every 6h", "yt-scraper":"Every 60m", pruner:"Every 24h",
+    tmdb:"Every 30m", archive:"Every 30m", "yt-rss":"Every 2h", "yt-scraper":"Every 60m", pruner:"Every 24h",
   };
   return Object.entries(BOTS).map(([key, b]) => ({
     section:      b.section,

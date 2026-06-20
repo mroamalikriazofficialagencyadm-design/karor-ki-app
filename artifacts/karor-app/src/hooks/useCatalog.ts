@@ -52,6 +52,7 @@ export interface CatalogFilters {
   genre?:    string;
   q?:        string;
   source?:   string;
+  sort?:     "new" | "random";
   limit?:    number;
 }
 
@@ -74,6 +75,7 @@ async function fetchCatalog(filters: CatalogFilters, offset: number): Promise<Ca
   if (filters.genre)    params.set("genre",    filters.genre);
   if (filters.q)        params.set("q",        filters.q);
   if (filters.source)   params.set("source",   filters.source);
+  if (filters.sort)     params.set("sort",     filters.sort);
   params.set("limit",  String(filters.limit ?? 24));
   params.set("offset", String(offset));
 

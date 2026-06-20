@@ -32,8 +32,12 @@ const YT_API_BASE = "https://www.googleapis.com/youtube/v3";
 const getApiKey   = () => process.env["YOUTUBE_API_KEY"] ?? "";
 
 // ── Quota budget ──────────────────────────────────────────────────────────────
+// 10,000 units/day split across 3 windows (3,000 each, 1,000 buffer for searches).
+// Window 0 (08:30 UTC) — trending phase + queries slice A (South Indian / Bollywood stars)
+// Window 1 (14:00 UTC) — queries slice B (genres / Hollywood dubbed / PK films + dramas)
+// Window 2 (20:30 UTC) — queries slice C (Tamil/Telugu / classics / docs / intl)
 
-const QUOTA_LIMIT        = 9_500;
+const QUOTA_LIMIT        = 3_000;   // per window — 3 × 3,000 = 9,000/day (1,000 search buffer)
 const TRENDING_UNIT_COST = 1;
 const SEARCH_UNIT_COST   = 101;
 
@@ -460,7 +464,18 @@ export interface FetchRunResult {
   durationMs: number;
 }
 
-export async function runYoutubeFetch(): Promise<FetchRunResult> {
+// ── Per-window query slices ────────────────────────────────────────────────────
+// Divide SEARCH_QUERIES into 3 roughly equal buckets so each 3,000-unit window
+// covers a different content category rather than repeating the same queries.
+function getWindowQueries(windowIndex: 0 | 1 | 2): Array<{ q: string; region: string }> {
+  const total  = SEARCH_QUERIES.length;
+  const size   = Math.ceil(total / 3);
+  const start  = windowIndex * size;
+  const end    = Math.min(start + size, total);
+  return SEARCH_QUERIES.slice(start, end);
+}
+
+export async function runYoutubeFetch(windowIndex: 0 | 1 | 2 = 0): Promise<FetchRunResult> {
   const apiKey  = getApiKey();
   const startMs = Date.now();
 
@@ -473,10 +488,15 @@ export async function runYoutubeFetch(): Promise<FetchRunResult> {
     return { total: 0, saved: 0, purged: 0, skipped: 0, errors: 0, quotaUsed: 0, durationMs: 0 };
   }
 
-  // ── Pre-run: purge short-form junk ────────────────────────────────────────
-  logger.info("Pre-run: purging short-form junk from movies table…");
-  const purged = await purgeShorts();
-  logger.info({ purged }, "Junk purge complete");
+  const windowQueries = getWindowQueries(windowIndex);
+
+  // ── Pre-run: purge short-form junk (window 0 only to avoid repeated work) ─
+  let purged = 0;
+  if (windowIndex === 0) {
+    logger.info("Pre-run: purging short-form junk from movies table…");
+    purged = await purgeShorts();
+    logger.info({ purged }, "Junk purge complete");
+  }
 
   let quotaUsed    = 0;
   let totalFetched = 0;
@@ -486,22 +506,26 @@ export async function runYoutubeFetch(): Promise<FetchRunResult> {
 
   logger.info(
     {
-      regions:      REGIONS.length,
-      categories:   CATEGORIES.length,
-      searchQueries: SEARCH_QUERIES.length,
-      quotaLimit:   QUOTA_LIMIT,
+      windowIndex,
+      windowQueries:  windowQueries.length,
+      totalQueries:   SEARCH_QUERIES.length,
+      quotaLimit:     QUOTA_LIMIT,
       minDurationMin: MIN_DURATION_SECONDS / 60,
-      gates:        "duration≥60min + movieTitle + channelBlacklist + nsfw",
+      runTrendingPhase: windowIndex === 0,
     },
-    "YouTube full-quota sweep started (full-movie mode)"
+    `YouTube quota sweep started — window ${windowIndex}`
   );
 
   // ══════════════════════════════════════════════════════════════════════════
-  // PHASE 1 — Film & Animation trending
+  // PHASE 1 — Film & Animation trending (window 0 only)
   // contentDetails included (free) → duration filter applied locally
   // ══════════════════════════════════════════════════════════════════════════
 
-  phase1: for (const region of REGIONS) {
+  if (windowIndex !== 0) {
+    logger.info("Phase 1 (trending) skipped — not window 0");
+  }
+
+  phase1: for (const region of (windowIndex === 0 ? REGIONS : [])) {
     const regionRows: Record<string, unknown>[] = [];
     let regionSkipped = 0;
 
@@ -553,7 +577,7 @@ export async function runYoutubeFetch(): Promise<FetchRunResult> {
   // PHASE 2 — "Full Movie" targeted search (videoDuration=long)
   // ══════════════════════════════════════════════════════════════════════════
 
-  for (const { q, region } of SEARCH_QUERIES) {
+  for (const { q, region } of windowQueries) {
     if (quotaUsed + SEARCH_UNIT_COST > QUOTA_LIMIT) {
       logger.info({ quotaUsed }, "Quota limit reached — stopping Phase 2");
       break;
@@ -608,43 +632,53 @@ export async function runYoutubeFetch(): Promise<FetchRunResult> {
 
 let _running = false;
 
-async function safeFetch(label: string): Promise<void> {
+async function safeFetch(label: string, windowIndex: 0 | 1 | 2 = 0): Promise<void> {
   if (_running) {
     logger.info(`YouTube fetcher already running — skipping ${label} trigger`);
     return;
   }
   _running = true;
-  try { await runYoutubeFetch(); }
+  try { await runYoutubeFetch(windowIndex); }
   catch (err) { logger.error({ err }, `YouTube fetch failed (${label})`); }
   finally { _running = false; }
 }
 
 /**
- * Start the daily YouTube content fetcher.
- * - Startup run: 60 seconds after boot
- * - Daily run:   02:00 UTC
+ * Start the 3-window YouTube content fetcher.
+ *
+ * YouTube quota resets at midnight Pacific (~08:00 UTC).
+ * We split the 10,000-unit daily budget into 3 × 3,000-unit windows:
+ *
+ *   Window 0 — 08:30 UTC  Phase 1 trending + queries slice A
+ *   Window 1 — 14:00 UTC  queries slice B
+ *   Window 2 — 20:30 UTC  queries slice C
+ *
+ * This keeps the first ~29 search queries from each bucket running daily,
+ * covering all 88 queries across the 3 windows without exceeding quota.
  */
 export function startYouTubeFetcher(): void {
-  // NOTE: No startup sweep — quota resets at midnight Pacific.
-  // Running on every restart burns the full daily 9,500-unit budget immediately,
-  // leaving nothing for user searches and the content seeder.
-  // The daily 2AM UTC run is the only sweep that fires.
+  interface WindowDef { windowIndex: 0 | 1 | 2; utcHour: number; utcMin: number; }
+  const WINDOWS: WindowDef[] = [
+    { windowIndex: 0, utcHour:  8, utcMin: 30 },
+    { windowIndex: 1, utcHour: 14, utcMin:  0 },
+    { windowIndex: 2, utcHour: 20, utcMin: 30 },
+  ];
 
-  function scheduleNext(): void {
+  function scheduleWindow(w: WindowDef): void {
     const now  = new Date();
     const next = new Date(now);
-    next.setUTCHours(2, 0, 0, 0);
+    next.setUTCHours(w.utcHour, w.utcMin, 0, 0);
     if (next <= now) next.setUTCDate(next.getUTCDate() + 1);
     const msUntil = next.getTime() - now.getTime();
     logger.info(
-      { nextRunAt: next.toISOString(), hoursUntil: Math.round(msUntil / 3_600_000) },
-      "YouTube fetcher next daily run scheduled"
+      { window: w.windowIndex, nextRunAt: next.toISOString(), hoursUntil: +(msUntil / 3_600_000).toFixed(1) },
+      "YouTube fetcher window scheduled"
     );
     setTimeout(() => {
-      void safeFetch("daily-2am-utc");
-      scheduleNext();
+      void safeFetch(`window-${w.windowIndex}-utc${w.utcHour}h${w.utcMin}`, w.windowIndex);
+      scheduleWindow(w);      // reschedule for same time tomorrow
     }, msUntil).unref();
   }
 
-  scheduleNext();
+  for (const w of WINDOWS) scheduleWindow(w);
 }
