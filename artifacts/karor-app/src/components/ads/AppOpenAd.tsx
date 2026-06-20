@@ -13,6 +13,10 @@
 import { useEffect, useState, useCallback } from "react";
 import { X } from "lucide-react";
 import { APP_OPEN_SEC, AD_UNITS, pickAdCreative, type AdCreative } from "@/lib/admob";
+import { useSubscription } from "@/context/SubscriptionContext";
+
+/** Paths that suppress the App Open Ad (same list as AdMobContext bypass paths). */
+const OPEN_AD_BYPASS_PATHS = ["/admin", "/login", "/auth", "/legal", "/vip", "/profile", "/security"];
 
 const SESSION_KEY = "karor_app_open_shown";
 
@@ -22,14 +26,20 @@ export function AppOpenAd() {
   const [canSkip,     setCanSkip]     = useState(false);
   const [interactive, setInteractive] = useState(false);
   const [creative,    setCreative]    = useState<AdCreative | null>(null);
+  const { features } = useSubscription();
 
-  // Only show once per browser session
+  // Only show once per browser session — never on admin/auth/policy paths, never for VIP
   useEffect(() => {
-    if (sessionStorage.getItem(SESSION_KEY)) return;
+    const path = window.location.pathname;
+    const isExemptPath = OPEN_AD_BYPASS_PATHS.some(p => path === p || path.startsWith(p + "/"));
+    if (sessionStorage.getItem(SESSION_KEY) || isExemptPath || features.hasAdFree) {
+      sessionStorage.setItem(SESSION_KEY, "1");
+      return;
+    }
     sessionStorage.setItem(SESSION_KEY, "1");
     setCreative(pickAdCreative());
     setVisible(true);
-  }, []);
+  }, [features.hasAdFree]);
 
   // 1-second interaction guard (policy: no accidental taps on load)
   useEffect(() => {

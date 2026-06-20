@@ -673,6 +673,157 @@ router.get("/admin/resource-limits", async (req: Request, res: Response) => {
   }
 });
 
+// ── GET /api/admin/billing/summary ───────────────────────────────────────────
+router.get("/admin/billing/summary", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    // DB size
+    const dbRes   = await pool.query("SELECT pg_database_size(current_database()) AS bytes");
+    const dbBytes = Number(dbRes.rows[0]?.bytes ?? 0);
+    const dbMB    = parseFloat((dbBytes / 1_048_576).toFixed(2));
+    const dbPct   = Math.round((dbMB / 500) * 100);
+
+    // Memory
+    const mem    = process.memoryUsage();
+    const memMB  = parseFloat((mem.rss / 1_048_576).toFixed(1));
+    const memPct = Math.round((memMB / 512) * 100);
+
+    // YouTube quota estimate
+    let runsToday = 0, itemsToday = 0;
+    try {
+      const todayRes = await pool.query(
+        `SELECT COUNT(*) AS runs, COALESCE(SUM(items_added),0) AS items
+         FROM bot_run_log WHERE ran_at >= NOW() - INTERVAL '24 hours'`,
+      );
+      runsToday  = Number(todayRes.rows[0]?.runs  ?? 0);
+      itemsToday = Number(todayRes.rows[0]?.items ?? 0);
+    } catch { /* non-fatal */ }
+    const estQuota = Math.min(10000, runsToday * 30 * 100 + itemsToday);
+    const quotaPct = Math.round((estQuota / 10000) * 100);
+
+    // Stripe revenue this month from wallet_transactions
+    const now        = new Date();
+    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+    let revenueThisMonth = 0, revenueAllTime = 0, txCountThisMonth = 0;
+    try {
+      const [revMonth, revAll] = await Promise.all([
+        pool.query(
+          `SELECT COALESCE(SUM(amount_usd),0) AS total, COUNT(*) AS cnt
+           FROM wallet_transactions WHERE type = 'subscription' AND created_at >= $1`,
+          [monthStart],
+        ),
+        pool.query(
+          `SELECT COALESCE(SUM(amount_usd),0) AS total
+           FROM wallet_transactions WHERE type = 'subscription'`,
+        ),
+      ]);
+      revenueThisMonth = parseFloat(String(revMonth.rows[0]?.total ?? 0));
+      txCountThisMonth = Number(revMonth.rows[0]?.cnt ?? 0);
+      revenueAllTime   = parseFloat(String(revAll.rows[0]?.total ?? 0));
+    } catch { /* non-fatal — table may not have subscription rows yet */ }
+    const stripeFeesEstimate = parseFloat(
+      (revenueThisMonth * 0.029 + txCountThisMonth * 0.30).toFixed(2),
+    );
+
+    // Server stats
+    type ServerRow = { id: number; name: string; provider: string; type: string; role: string; is_active: boolean; health_status: string; total_requests: string; revenue_usd: string; response_time_ms: number | null; capacity: number; last_check_at: string | null };
+    let serverStats: ServerRow[] = [];
+    try {
+      const r = await pool.query(
+        `SELECT id, name, provider, type, role, is_active, health_status,
+                total_requests, revenue_usd, response_time_ms, capacity, last_check_at
+         FROM server_configs ORDER BY total_requests DESC`,
+      );
+      serverStats = r.rows as ServerRow[];
+    } catch { /* non-fatal */ }
+
+    // Build service definitions
+    const month = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+
+    const services = [
+      {
+        id: "replit", name: "Replit Hosting", provider: "Replit",
+        plan: "Free / Core", costUsd: 0,
+        status: memPct >= 90 ? "critical" : memPct >= 70 ? "warning" : "free",
+        usagePercent: memPct, usageLabel: `${memMB} MB / 512 MB RAM`,
+        link: "https://replit.com/pricing",
+        notes: "App hosting + code environment. Upgrade to Hacker ($7/mo) or Pro ($20/mo) for more RAM & CPU.",
+        payCta: "Upgrade Plan",
+      },
+      {
+        id: "supabase", name: "Supabase Database", provider: "Supabase",
+        plan: "Free", costUsd: 0,
+        status: dbPct >= 90 ? "critical" : dbPct >= 70 ? "warning" : "free",
+        usagePercent: dbPct, usageLabel: `${dbMB} MB / 500 MB`,
+        link: "https://supabase.com/pricing",
+        notes: "PostgreSQL database. Free: 500 MB storage, 50K MAU. Pro plan $25/mo for 8 GB DB.",
+        payCta: "Upgrade to Pro",
+      },
+      {
+        id: "youtube", name: "YouTube Data API v3", provider: "Google",
+        plan: "Free (10K units/day)", costUsd: 0,
+        status: quotaPct >= 90 ? "critical" : quotaPct >= 70 ? "warning" : "free",
+        usagePercent: quotaPct, usageLabel: `~${estQuota.toLocaleString()} / 10,000 units today`,
+        link: "https://console.cloud.google.com/apis/api/youtube.googleapis.com/quotas",
+        notes: "Content search & video metadata. Quota resets daily at midnight PST. Register a 2nd project if needed.",
+        payCta: "View Quotas",
+      },
+      {
+        id: "stripe", name: "Stripe Payments", provider: "Stripe",
+        plan: "Pay-as-you-go", costUsd: stripeFeesEstimate,
+        status: stripeFeesEstimate > 0 ? "paid" : "free",
+        usagePercent: null, usageLabel: `${txCountThisMonth} transactions this month`,
+        link: "https://dashboard.stripe.com/billing",
+        notes: "2.9% + $0.30 per transaction. No monthly fee. Fees auto-deducted from payouts.",
+        payCta: "Stripe Dashboard",
+      },
+      {
+        id: "admob", name: "Google AdMob", provider: "Google",
+        plan: "Revenue Share", costUsd: 0, status: "free",
+        usagePercent: null, usageLabel: "Google keeps 32% of ad revenue",
+        link: "https://admob.google.com/home/",
+        notes: "No upfront cost. Monthly payout when $100 threshold is reached. VIP users are ad-free.",
+        payCta: "AdMob Console",
+      },
+      {
+        id: "firebase", name: "Firebase Auth", provider: "Google",
+        plan: "Free (Spark)", costUsd: 0, status: "free",
+        usagePercent: null, usageLabel: "Phone OTP via HMAC + WhatsApp/SMS fallback",
+        link: "https://firebase.google.com/pricing",
+        notes: "Email/social auth unlimited on free plan. Phone OTP handled server-side via HMAC tokens.",
+        payCta: "Firebase Console",
+      },
+    ];
+
+    const totalCostThisMonth = parseFloat(
+      services.reduce((s, svc) => s + (svc.costUsd ?? 0), 0).toFixed(2),
+    );
+
+    res.json({
+      month,
+      services,
+      revenue: {
+        thisMonth:          revenueThisMonth,
+        allTime:            revenueAllTime,
+        transactionCount:   txCountThisMonth,
+        stripeFeesEstimate,
+        netThisMonth:       parseFloat((revenueThisMonth - stripeFeesEstimate).toFixed(2)),
+      },
+      serverStats,
+      resources: {
+        database: { sizeMB: dbMB, percentUsed: dbPct },
+        memory:   { usedMB: memMB, percentUsed: memPct },
+        youtube:  { estimatedUsedToday: estQuota, percentUsed: quotaPct, runsToday, itemsAddedToday: itemsToday },
+      },
+      totalCostThisMonth,
+      checkedAt: now.toISOString(),
+    });
+  } catch (err) {
+    req.log.error({ err }, "admin/billing/summary failed");
+    res.status(500).json({ error: "Failed to fetch billing summary" });
+  }
+});
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function formatUptime(seconds: number): string {

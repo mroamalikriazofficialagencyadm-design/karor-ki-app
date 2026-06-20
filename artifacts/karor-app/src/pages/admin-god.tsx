@@ -422,6 +422,7 @@ function OverviewTab({ secret }: { secret: string }) {
           { href: "/admin/bots",           label: "Bot Manager",      icon: Bot,         color: "text-amber-400" },
           { href: "/admin/health",         label: "Health Monitor",   icon: Activity,    color: "text-rose-400" },
           { href: "/admin/users",          label: "User Management",  icon: Users,       color: "text-cyan-400" },
+          { href: "/admin/billing",        label: "Server Billing",   icon: TrendingUp,  color: "text-emerald-400" },
         ].map(({ href, label, icon: Icon, color }) => (
           <a key={href} href={href}
             className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-4 flex items-center gap-3 hover:border-white/20 transition-colors group">
@@ -1986,7 +1987,7 @@ function ServerHealthSection({ secret }: { secret: string }) {
     finally { setProbing(null); }
   }
 
-  useEffect(() => { void load(); const t = setInterval(() => void load(), 60_000); return () => clearInterval(t); }, []);
+  useEffect(() => { void load(); const t = setInterval(() => void load(), 10_000); return () => clearInterval(t); }, []);
 
   const latencyBar = (ms: number | null) => {
     if (ms == null) return null;
@@ -2008,7 +2009,7 @@ function ServerHealthSection({ secret }: { secret: string }) {
         </div>
       )}
       <div className="flex items-center justify-between">
-        <p className="text-white/40 text-xs font-medium uppercase tracking-widest">Live Health · auto-refreshes every 60 s</p>
+        <p className="text-white/40 text-xs font-medium uppercase tracking-widest">Live Health · auto-refreshes every 10 s</p>
         <button onClick={() => void checkAll()} disabled={checking}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 text-amber-400 hover:bg-amber-500/25 border border-amber-500/20 disabled:opacity-50 transition-colors">
           {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
@@ -2271,9 +2272,15 @@ function ServerHubTab({ secret }: { secret: string }) {
           <h2 className="text-white font-bold text-lg">Dynamic Server Orchestrator</h2>
           <p className="text-white/30 text-sm mt-0.5">Multi-server inventory · Load balancing · Auto-failover · Kill switch</p>
         </div>
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-amber-500/10 border border-amber-500/20 rounded-xl">
-          <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
-          <span className="text-amber-400 text-xs font-medium">Hub Active</span>
+        <div className="flex items-center gap-2">
+          <a href="/admin/billing"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20 transition-colors">
+            <TrendingUp className="w-3.5 h-3.5" /> Server Billing
+          </a>
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-amber-500/10 border border-amber-500/20 rounded-xl">
+            <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+            <span className="text-amber-400 text-xs font-medium">Hub Active</span>
+          </div>
         </div>
       </div>
       {/* Sub-tabs */}

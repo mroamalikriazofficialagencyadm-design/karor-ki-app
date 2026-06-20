@@ -24,7 +24,7 @@ import { useSubscription } from "@/context/SubscriptionContext";
 type AdPhase = "idle" | "warning" | "ad";
 
 /** Paths that must never be gated by an ad (conversion-critical or policy-required). */
-const AD_BYPASS_PATHS = ["/vip", "/legal", "/login", "/auth", "/profile", "/security"];
+const AD_BYPASS_PATHS = ["/vip", "/legal", "/login", "/auth", "/profile", "/security", "/admin"];
 
 interface AdMobContextValue {
   /**
