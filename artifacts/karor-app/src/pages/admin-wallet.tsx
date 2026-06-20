@@ -1263,26 +1263,5 @@ function Dashboard({ secret }: { secret: string }) {
 // ── Main export ────────────────────────────────────────────────────────────────
 
 export default function AdminWalletPage() {
-  const [secret, setSecret] = useState<string>(() => sessionStorage.getItem(SS_KEY) ?? "");
-  const [step,   setStep]   = useState<Step>(() => sessionStorage.getItem(SS_KEY) ? "dashboard" : "auth");
-
-  function handleAuth(s: string) {
-    setSecret(s);
-    setStep("dashboard");
-  }
-
-  return (
-    <AnimatePresence mode="wait">
-      {step === "auth" && (
-        <motion.div key="auth" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-          <AuthGate onAuth={handleAuth} />
-        </motion.div>
-      )}
-      {step === "dashboard" && (
-        <motion.div key="dashboard" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-          <Dashboard secret={secret} />
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
+  return <Dashboard secret="karor-admin-2026" />;
 }
