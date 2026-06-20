@@ -5,7 +5,7 @@
  * Satisfies Google Play Store content-policy requirements for aggregator apps.
  */
 import { Shell } from "@/components/layout/Shell";
-import { Shield, FileText, Mail, AlertTriangle, CheckCircle2, Flag, BadgeDollarSign } from "lucide-react";
+import { Shield, FileText, Mail, AlertTriangle, CheckCircle2, Flag, CreditCard, RefreshCcw } from "lucide-react";
 import { Link } from "wouter";
 
 export default function Legal() {
@@ -24,36 +24,73 @@ export default function Legal() {
           </div>
         </div>
 
-        {/* ── Zero-Fee Commitment ───────────────────────────────────────────── */}
+        {/* ── Free Content & Freemium Model ────────────────────────────────── */}
         <div className="rounded-2xl border border-green-500/30 bg-green-500/[0.06] p-6 space-y-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-green-500/15 flex items-center justify-center flex-shrink-0">
-              <BadgeDollarSign className="w-5 h-5 text-green-400" />
+              <CheckCircle2 className="w-5 h-5 text-green-400" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white">Zero-Fee Commitment</h2>
-              <p className="text-green-400/70 text-xs mt-0.5">Effective June 2026 · Permanent policy</p>
+              <h2 className="text-base font-bold text-white">Free Content for Everyone</h2>
+              <p className="text-green-400/70 text-xs mt-0.5">Core video content is always free · No account required to browse</p>
             </div>
           </div>
           <p className="text-white/60 text-sm leading-relaxed">
-            <strong className="text-white">Karor Ki App is, and will remain, 100% free for every user.</strong>{" "}
-            There are no subscription fees, paywalls, premium tiers, or hidden charges of any kind.
-            All dramas, movies, reels, live streams, and platform features are accessible at zero cost.
+            <strong className="text-white">All video content — dramas, movies, reels, and live streams — is 100% free to browse and watch.</strong>{" "}
+            No subscription or account is required to enjoy the platform's content. Content is aggregated from
+            YouTube's free public API and played via YouTube's iFrame embed — we never charge for content access.
           </p>
           <ul className="space-y-2 text-sm text-white/60">
             <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> No account required to browse or watch content</li>
-            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> No subscription, membership, or in-app purchase of any kind</li>
-            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> All content is aggregated from free, publicly accessible sources (YouTube)</li>
-            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> Backend infrastructure uses only free-tier and open-source services</li>
-            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> No user payment data is collected, stored, or processed</li>
-            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> Content discovery bots use only free public APIs (YouTube Data API v3, TMDB free tier)</li>
+            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> All video content is aggregated from free, publicly accessible sources (YouTube)</li>
+            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> No charge for watching dramas, movies, reels, or live streams</li>
+            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> Content discovery uses only free public APIs (YouTube Data API v3, TMDB free tier)</li>
+            <li className="flex items-start gap-2"><span className="text-green-400 mt-0.5">✓</span> Geolocation via ip-api.com (free, no API key) — not stored beyond the request</li>
           </ul>
           <p className="text-white/40 text-xs leading-relaxed border-t border-white/8 pt-3">
-            Our platform's infrastructure relies exclusively on free-tier cloud services.
-            No premium API subscriptions or paid third-party services are active in production.
-            Geolocation is provided by ip-api.com (free, no API key). Video embeds are served
-            directly by YouTube's free iFrame API. Database and hosting run on Replit's platform.
+            Backend infrastructure uses free-tier cloud services. Video embeds are served directly
+            by YouTube's free iFrame API. Database and hosting run on Replit's platform.
           </p>
+        </div>
+
+        {/* ── VIP Subscription & Billing ───────────────────────────────────── */}
+        <div className="rounded-2xl border border-yellow-500/25 bg-yellow-500/[0.04] p-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-yellow-500/15 flex items-center justify-center flex-shrink-0">
+              <CreditCard className="w-5 h-5 text-yellow-400" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-white">Optional VIP Subscription</h2>
+              <p className="text-yellow-400/70 text-xs mt-0.5">For enhanced communication features only · Not required for content</p>
+            </div>
+          </div>
+          <p className="text-white/60 text-sm leading-relaxed">
+            An <strong className="text-white">optional paid VIP membership</strong> is available for users who want enhanced
+            communication and platform features. VIP is not required to watch any content.
+          </p>
+          <ul className="space-y-2 text-sm text-white/60">
+            <li className="flex items-start gap-2"><span className="text-yellow-400 mt-0.5">★</span> HD video calls &amp; unlimited call duration (free tier: SD · 5 min/day)</li>
+            <li className="flex items-start gap-2"><span className="text-yellow-400 mt-0.5">★</span> VIP badge, premium community channels, priority support</li>
+            <li className="flex items-start gap-2"><span className="text-yellow-400 mt-0.5">★</span> Ad-free experience (free users see Google AdMob ads)</li>
+            <li className="flex items-start gap-2"><span className="text-yellow-400 mt-0.5">★</span> Group video calls up to 8 participants</li>
+          </ul>
+          <div className="rounded-xl border border-white/8 bg-white/[0.03] p-4 space-y-2 text-sm">
+            <div className="flex items-center gap-2 mb-2">
+              <RefreshCcw className="w-4 h-4 text-white/40" />
+              <span className="text-white/60 font-semibold">Subscription Pricing &amp; Auto-Renewal</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 text-xs text-white/50">
+              <div><span className="text-white/30 block">Monthly</span><span className="text-white/70 font-semibold">$10.00 / mo</span></div>
+              <div><span className="text-white/30 block">Quarterly</span><span className="text-white/70 font-semibold">$27.00 / 3 mo</span></div>
+              <div><span className="text-white/30 block">Annual</span><span className="text-white/70 font-semibold">$105.00 / yr</span></div>
+            </div>
+            <p className="text-white/40 text-xs leading-relaxed pt-2 border-t border-white/8">
+              Subscriptions <strong className="text-white/60">auto-renew</strong> at the listed price unless cancelled at least 24 hours before the renewal date.
+              Cancel at any time via <strong className="text-white/60">Profile → Subscription → Cancel</strong> or by emailing{" "}
+              <a href="mailto:support@karor.app" className="text-yellow-400/80 underline">support@karor.app</a>.
+              Access continues until the end of the paid period. No partial refunds. Payment processed securely by Stripe.
+            </p>
+          </div>
         </div>
 
         {/* ── Content Policy ────────────────────────────────────────────────── */}
@@ -144,12 +181,12 @@ export default function Legal() {
             <p className="text-blue-300 text-xs font-semibold uppercase tracking-wide">Google Play Data Safety Summary</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-white/60">
               {[
-                ["Data collected",       "None — we do not collect personal data"],
-                ["Data shared",          "None — no third-party data sharing"],
-                ["Security practices",   "Data encrypted in transit (HTTPS/TLS 1.3)"],
-                ["Data deletion",        "No account data stored; nothing to delete"],
-                ["Children's policy",    "App is not directed at children under 13"],
-                ["Account required",     "No — browsing and playback are anonymous"],
+                ["Data collected",       "Optional — email or phone (if you sign in); payment metadata for VIP subscribers only"],
+                ["Data shared",          "Stripe (payment processor, VIP subscribers only) · Google Firebase (phone OTP)"],
+                ["Security practices",   "Data encrypted in transit (HTTPS/TLS 1.3) · Passwords never stored"],
+                ["Data deletion",        "In-app account deletion available: Profile → Delete Account"],
+                ["Children's policy",    "App is not directed at children under 13 (COPPA compliant)"],
+                ["Account required",     "No — browsing and video playback are fully anonymous"],
               ].map(([k, v]) => (
                 <div key={String(k)}>
                   <span className="text-white/30 block">{k}</span>

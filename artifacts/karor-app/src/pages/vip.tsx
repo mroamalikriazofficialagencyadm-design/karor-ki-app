@@ -357,14 +357,22 @@ export default function VIPPage() {
             </>
           )}
 
-          {/* Google Play compliant disclosure */}
-          <div className="mt-4 text-center space-y-1">
-            <p className="text-white/20 text-[10px]">
-              Prices in USD. VAT/tax may apply depending on your region.
+          {/* Google Play compliant billing disclosure */}
+          <div className="mt-5 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-4 space-y-2 text-center">
+            <p className="text-white/70 text-xs font-semibold">Billing & Auto-Renewal Notice</p>
+            <p className="text-white/50 text-xs leading-relaxed">
+              Subscriptions <strong className="text-white/70">auto-renew</strong> at the end of each billing period at the same price.
+              Cancel any time via <strong className="text-white/70">Profile → Subscription → Cancel</strong> — your VIP access
+              continues until the end of the paid period. No partial refunds.
             </p>
-            <p className="text-white/20 text-[10px]">
-              Subscriptions renew automatically. Cancel at any time via Settings → Subscription → Cancel.
-              Access continues until end of billing period. No partial refunds.
+            <p className="text-white/40 text-[11px] leading-relaxed">
+              Prices in USD. Local taxes/VAT may apply. Payment is processed securely by{" "}
+              <strong className="text-white/60">Stripe</strong> — tapping "Subscribe Now" opens Stripe's
+              secure checkout in your browser.
+            </p>
+            <p className="text-white/30 text-[10px]">
+              To cancel before renewal, go to Profile → Subscription → Cancel or email{" "}
+              <a href="mailto:support@karor.app" className="underline text-white/50">support@karor.app</a>.
             </p>
           </div>
         </section>

@@ -11,7 +11,7 @@ import { useState, useRef, useEffect, useCallback, useId } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Phone, Mail, ArrowLeft, RefreshCw, CheckCircle, AlertCircle } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
-import { useLocation } from "wouter";
+import { useLocation, Link } from "wouter";
 import { CountryCodePicker, type CountryCode, DEFAULT_COUNTRY } from "@/components/ui/CountryCodePicker";
 
 const OTP_LEN = 6;
@@ -419,9 +419,10 @@ export default function LoginPage() {
                 </motion.div>
               )}
 
-              <p className="text-white/15 text-[9px] text-center leading-relaxed pt-1">
-                By continuing you agree to our Terms of Service and Privacy Policy.
-                OAuth 2.0 · No passwords stored · GDPR compliant.
+              <p className="text-white/30 text-[10px] text-center leading-relaxed pt-1">
+                By continuing you agree to our{" "}
+                <Link href="/legal" className="underline text-white/50 hover:text-white/70 transition-colors">Privacy Policy & Terms</Link>.
+                {" "}OAuth 2.0 · No passwords stored · GDPR compliant.
               </p>
             </motion.div>
           )}

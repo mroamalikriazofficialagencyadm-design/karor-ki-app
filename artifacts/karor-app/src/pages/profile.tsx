@@ -10,7 +10,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   LogOut, Mail, Phone, Shield, ShieldCheck, ChevronLeft, User,
   Crown, RefreshCcw, RefreshCw, Bell, BellOff, Loader2, CheckCircle2,
-  AlertTriangle, Calendar, XCircle, ChevronRight, Lock,
+  AlertTriangle, Calendar, XCircle, ChevronRight, Lock, Trash2,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/context/AuthContext";
@@ -319,14 +319,131 @@ function SubscriptionPanel({ userId }: { userId: string }) {
   );
 }
 
+/* ── DeleteAccountModal ──────────────────────────────────────────────────────*/
+function DeleteAccountModal({
+  userId,
+  onClose,
+  onDeleted,
+}: {
+  userId: string;
+  onClose: () => void;
+  onDeleted: () => void;
+}) {
+  const BASE = (import.meta.env.BASE_URL as string).replace(/\/$/, "");
+  const api  = (p: string) => `${BASE}/api${p}`;
+  const [confirm, setConfirm] = useState("");
+  const [busy,    setBusy]    = useState(false);
+  const [error,   setError]   = useState("");
+
+  const handleDelete = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await fetch(api("/auth/account"), {
+        method:  "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ userId }),
+      });
+      const data = await res.json() as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setError(data.error ?? "Deletion failed. Please try again.");
+        return;
+      }
+      localStorage.removeItem("malik_user_id");
+      localStorage.removeItem("malik_display_name");
+      onDeleted();
+    } catch {
+      setError("Network error. Please check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ background: "rgba(0,0,0,0.75)", backdropFilter: "blur(8px)" }}
+      onClick={onClose}
+    >
+      <motion.div
+        initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.9, opacity: 0 }}
+        className="w-full max-w-sm rounded-2xl border border-red-500/30 p-6 space-y-5"
+        style={{ background: "linear-gradient(160deg, #0f0808, #0a0505)" }}
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex flex-col items-center text-center gap-3">
+          <div className="w-14 h-14 rounded-full bg-red-500/15 border border-red-500/30 flex items-center justify-center">
+            <Trash2 className="w-7 h-7 text-red-400" />
+          </div>
+          <div>
+            <h2 className="text-white font-black text-lg">Delete Account?</h2>
+            <p className="text-white/45 text-sm mt-1 leading-relaxed">
+              This permanently removes your profile, subscription, wallet, and all activity.
+              <strong className="text-red-400"> This cannot be undone.</strong>
+            </p>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <label className="text-white/40 text-xs font-medium block">
+            Type <span className="font-mono text-red-400 font-bold">DELETE</span> to confirm
+          </label>
+          <input
+            type="text"
+            value={confirm}
+            onChange={e => setConfirm(e.target.value)}
+            placeholder="DELETE"
+            className="w-full px-4 py-3 rounded-xl bg-white/5 border border-white/10 text-white text-sm placeholder:text-white/20 focus:outline-none focus:border-red-500/50"
+          />
+        </div>
+
+        {error && (
+          <div className="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-red-500/10 border border-red-500/20">
+            <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
+            <p className="text-red-400 text-xs">{error}</p>
+          </div>
+        )}
+
+        <div className="flex gap-3">
+          <button
+            onClick={onClose}
+            className="flex-1 py-3 rounded-xl bg-white/6 border border-white/10 text-white/60 text-sm font-semibold hover:bg-white/10 transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleDelete}
+            disabled={confirm !== "DELETE" || busy}
+            className="flex-1 py-3 rounded-xl bg-red-500 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-40 hover:bg-red-600 transition-colors"
+          >
+            {busy ? <><Loader2 className="w-4 h-4 animate-spin" /> Deleting…</> : "Delete Forever"}
+          </button>
+        </div>
+
+        <p className="text-white/20 text-[9px] text-center leading-relaxed">
+          Per Google Play policy, all account data is permanently removed within 30 days.
+          Active subscriptions must be cancelled separately via Profile → Subscription → Cancel.
+        </p>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 /* ── ProfilePage ─────────────────────────────────────────────────────────────*/
 export default function ProfilePage() {
   const { user, displayName, isVerified, isGuest, signOut } = useAuth();
   const [, navigate] = useLocation();
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
 
   const handleSignOut = async () => {
     await signOut();
     navigate("/login");
+  };
+
+  const handleAccountDeleted = async () => {
+    await signOut();
+    navigate("/");
   };
 
   const name        = displayName || user?.email?.split("@")[0] || "Guest";
@@ -488,7 +605,39 @@ export default function ProfilePage() {
             </button>
           )}
         </motion.div>
+
+        {/* ── Delete Account (Google Play policy — must be in-app) ── */}
+        {!isGuest && userId && (
+          <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.18 }}>
+            <button
+              onClick={() => setShowDeleteModal(true)}
+              className="w-full flex items-center justify-center gap-2 py-2.5 text-xs text-white/20 hover:text-red-400/60 transition-colors rounded-xl hover:bg-red-500/5"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete Account & All Data
+            </button>
+          </motion.div>
+        )}
+
+        {/* Legal link */}
+        <div className="text-center pb-2">
+          <Link href="/legal" className="text-white/15 text-[9px] hover:text-white/30 transition-colors underline">
+            Privacy Policy & Terms
+          </Link>
+        </div>
       </div>
+
+      {/* ── Delete Account Modal ── */}
+      <AnimatePresence>
+        {showDeleteModal && userId && (
+          <DeleteAccountModal
+            userId={userId}
+            onClose={() => setShowDeleteModal(false)}
+            onDeleted={handleAccountDeleted}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

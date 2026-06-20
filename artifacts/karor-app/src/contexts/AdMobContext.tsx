@@ -4,6 +4,9 @@
  * Provides `interceptNavigation(href)` so any VideoCard can request a page
  * change through the AdMob gate. The context owns all the overlay state and
  * renders the Pre-Warning → Interstitial sequence, then performs the navigation.
+ *
+ * Policy: VIP subscribers (hasAdFree = true) NEVER see interstitials.
+ * Navigating to /vip, /legal, /login, /profile always bypasses ads.
  */
 import {
   createContext,
@@ -16,8 +19,12 @@ import { useLocation } from "wouter";
 import { adMobManager, pickAdCreative, type AdCreative } from "@/lib/admob";
 import { AdPreWarning } from "@/components/ads/AdPreWarning";
 import { AdInterstitial } from "@/components/ads/AdInterstitial";
+import { useSubscription } from "@/context/SubscriptionContext";
 
 type AdPhase = "idle" | "warning" | "ad";
+
+/** Paths that must never be gated by an ad (conversion-critical or policy-required). */
+const AD_BYPASS_PATHS = ["/vip", "/legal", "/login", "/auth", "/profile", "/security"];
 
 interface AdMobContextValue {
   /**
@@ -25,6 +32,7 @@ interface AdMobContextValue {
    * If the AdMob policy says we can show an ad, the context will run the
    * pre-warning → interstitial flow and then navigate.
    * If no ad is due, it navigates immediately.
+   * VIP users and bypass paths skip ads entirely.
    */
   interceptNavigation: (href: string) => void;
 }
@@ -42,9 +50,15 @@ export function AdMobProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<AdPhase>("idle");
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [creative, setCreative] = useState<AdCreative | null>(null);
+  const { features } = useSubscription();
 
   const interceptNavigation = useCallback(
     (href: string) => {
+      const isBypassPath = AD_BYPASS_PATHS.some(p => href === p || href.startsWith(p + "/") || href.startsWith(p + "?"));
+      if (features.hasAdFree || isBypassPath) {
+        navigate(href);
+        return;
+      }
       if (adMobManager.shouldShowSwitchAd()) {
         setPendingHref(href);
         setCreative(pickAdCreative());
@@ -53,7 +67,7 @@ export function AdMobProvider({ children }: { children: ReactNode }) {
         navigate(href);
       }
     },
-    [navigate]
+    [navigate, features.hasAdFree]
   );
 
   const handleWarningComplete = useCallback(() => {

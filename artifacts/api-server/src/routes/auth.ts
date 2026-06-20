@@ -121,4 +121,35 @@ router.get("/auth/profile/:uid", async (req, res) => {
   res.json(rows[0]);
 });
 
+/* ── DELETE /api/auth/account ────────────────────────────────────────────────
+ * Google Play policy requires in-app account deletion for apps with accounts.
+ * Permanently removes all user data: profile, subscriptions, wallet, activity.
+ * The client must pass userId in the request body.
+ */
+router.delete("/auth/account", async (req, res) => {
+  const { userId } = req.body as { userId?: string };
+  if (!userId || typeof userId !== "string" || userId.length < 4) {
+    res.status(400).json({ error: "userId is required" });
+    return;
+  }
+
+  try {
+    await pool.query("BEGIN");
+
+    await pool.query(`DELETE FROM public.wallet_transactions WHERE user_id = $1`, [userId]);
+    await pool.query(`DELETE FROM public.user_wallets WHERE user_id = $1`, [userId]);
+    await pool.query(`DELETE FROM public.call_sessions WHERE caller_id = $1 OR callee_id = $1`, [userId]);
+    await pool.query(`DELETE FROM public.user_subscriptions WHERE user_id = $1`, [userId]);
+    await pool.query(`DELETE FROM public.profiles WHERE id = $1`, [userId]);
+
+    await pool.query("COMMIT");
+
+    res.json({ ok: true, message: "Account and all associated data permanently deleted." });
+  } catch (err) {
+    await pool.query("ROLLBACK");
+    const msg = err instanceof Error ? err.message : "Deletion failed";
+    res.status(500).json({ error: msg });
+  }
+});
+
 export default router;
