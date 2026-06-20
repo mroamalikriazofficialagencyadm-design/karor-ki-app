@@ -22,6 +22,7 @@ import adminWalletRouter    from "./admin-wallet.js";
 import adminRouter           from "./admin.js";
 import stripeRouter          from "./stripe.js";
 import infrastructureRouter  from "./infrastructure.js";
+import userRouter            from "./user.js";
 
 const router: IRouter = Router();
 
@@ -44,6 +45,7 @@ router.use(malikChatRouter);
 router.use(mediaRouter);
 router.use(botsRouter);
 router.use(authRouter);
+router.use(userRouter);
 router.use(catalogRouter);
 router.use(moviesRouter);
 router.use(logoRouter);

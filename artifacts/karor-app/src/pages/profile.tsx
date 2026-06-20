@@ -10,7 +10,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   LogOut, Mail, Phone, Shield, ShieldCheck, ChevronLeft, User,
   Crown, RefreshCcw, RefreshCw, Bell, BellOff, Loader2, CheckCircle2,
-  AlertTriangle, Calendar, XCircle,
+  AlertTriangle, Calendar, XCircle, ChevronRight, Lock,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/context/AuthContext";
@@ -453,6 +453,23 @@ export default function ProfilePage() {
             )}
           </motion.div>
         )}
+
+        {/* ── Security & Privacy ── */}
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.12 }}>
+          <Link href="/security">
+            <button className="w-full flex items-center gap-3 px-4 py-3.5 rounded-2xl border border-purple-500/20 bg-purple-500/6 hover:bg-purple-500/10 transition-colors">
+              <div className="w-8 h-8 rounded-xl bg-purple-500/20 flex items-center justify-center flex-shrink-0">
+                <Shield className="w-4 h-4 text-purple-400" />
+              </div>
+              <div className="flex-1 text-left">
+                <p className="text-sm font-semibold text-white/85">Security & Privacy</p>
+                <p className="text-[10px] text-white/35 mt-0.5">App lock, PIN, biometric, privacy shield</p>
+              </div>
+              <ChevronRight className="w-4 h-4 text-white/20 flex-shrink-0" />
+            </button>
+          </Link>
+        </motion.div>
 
         {/* ── Sign out / Sign in ── */}
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}

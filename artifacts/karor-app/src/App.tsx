@@ -17,7 +17,10 @@ import { HelpChatWidget }   from "@/components/support/HelpChatWidget";
 import { WebViewProvider }        from "@/context/WebViewContext";
 import { AppWebView }             from "@/components/webview/AppWebView";
 import { SubscriptionProvider }   from "@/context/SubscriptionContext";
-import { AuthProvider }           from "@/context/AuthContext";
+import { AuthProvider, useAuth }  from "@/context/AuthContext";
+import { RatingGate }             from "@/components/security/RatingGate";
+import { AppLock }                from "@/components/security/AppLock";
+import { useAppLock }             from "@/hooks/useAppLock";
 
 // ── Lazy page imports — each becomes a separate chunk ────────────────────────
 const Home     = lazy(() => import("@/pages/home"));
@@ -57,7 +60,8 @@ const NotFound       = lazy(() => import("@/pages/not-found"));
 const SelfHealing    = lazy(() => import("@/pages/self-healing"));
 const Market         = lazy(() => import("@/pages/market"));
 const Admin          = lazy(() => import("@/pages/admin"));
-const AdminUsers     = lazy(() => import("@/pages/admin-users"));
+const AdminUsers        = lazy(() => import("@/pages/admin-users"));
+const SecuritySettings  = lazy(() => import("@/pages/security-settings"));
 
 // ── TanStack Query — optimised cache + GC settings ───────────────────────────
 const queryClient = new QueryClient({
@@ -138,9 +142,25 @@ function Router() {
         <Route path="/self-healing"         component={SelfHealing} />
         <Route path="/market"               component={Market} />
         <Route path="/legal"                component={Legal} />
+        <Route path="/security"             component={SecuritySettings} />
         <Route                               component={NotFound} />
       </Switch>
     </Suspense>
+  );
+}
+
+// ── SecurityShell — wraps Router with RatingGate + AppLock ───────────────────
+// Must be rendered inside AuthProvider so useAuth() works.
+function SecurityShell() {
+  const { userId, isGuest } = useAuth();
+  const lockState           = useAppLock(isGuest ? null : userId || null);
+
+  return (
+    <RatingGate userId={userId || "guest"} isGuest={isGuest}>
+      <AppLock lockState={lockState}>
+        <Router />
+      </AppLock>
+    </RatingGate>
   );
 }
 
@@ -155,7 +175,7 @@ function App() {
               <AdMobProvider>
                 {/* App Open Ad — shown once per session on cold start */}
                 <AppOpenAd />
-                <Router />
+                <SecurityShell />
               </AdMobProvider>
               {/*
                 AppWebView lives outside <Router> so the iframe is NEVER
