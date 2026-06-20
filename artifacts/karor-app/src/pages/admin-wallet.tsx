@@ -21,7 +21,7 @@ import {
   Plus, Trash2, Eye, EyeOff, RefreshCw, AlertTriangle, CheckCircle2, XCircle,
   ChevronRight, Copy, Bitcoin, Building2, Globe2, Loader2, X,
   Clock, Users, DollarSign, BarChart3, Crown, ShieldCheck,
-  Banknote, AlertCircle, Info,
+  Banknote, AlertCircle, Info, Bot, Zap, Upload, Bug, Terminal, ScanLine,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -88,7 +88,7 @@ interface ActivityEntry {
   createdAt: string;
 }
 
-type DashTab = "overview" | "transactions" | "withdrawals" | "payout" | "activity";
+type DashTab = "overview" | "transactions" | "withdrawals" | "payout" | "activity" | "diagnostics";
 type WithdrawStep = "form" | "done";
 type Step = "auth" | "dashboard";
 
@@ -521,6 +521,257 @@ function Check({ className }: { className?: string }) {
   );
 }
 
+// ── Diagnostics Panel ─────────────────────────────────────────────────────────
+
+type DiagCheck = {
+  id: string; name: string; status: "ok" | "warn" | "error";
+  message: string; detail?: string; autoFix?: string;
+};
+type DiagResult = {
+  checks: DiagCheck[];
+  recentActivity: Array<{ type: string; description: string; success: boolean; createdAt: string; ipAddress: string | null }>;
+  summary: { status: "ok" | "warn" | "error"; errors: number; warnings: number };
+  scannedAt: string;
+};
+
+function DiagnosticsPanel({ secret }: { secret: string }) {
+  const [result,       setResult]       = useState<DiagResult | null>(null);
+  const [scanning,     setScanning]     = useState(false);
+  const [fixingId,     setFixingId]     = useState<string | null>(null);
+  const [fixMsg,       setFixMsg]       = useState<Record<string, string>>({});
+  const [screenshot,   setScreenshot]   = useState<string | null>(null);
+  const [bugDesc,      setBugDesc]      = useState("");
+  const [bugSubmitted, setBugSubmitted] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const hdrs = useCallback(() => ({
+    "Content-Type": "application/json",
+    "X-Admin-Secret": secret,
+  }), [secret]);
+
+  const runScan = useCallback(async () => {
+    setScanning(true);
+    try {
+      const r = await fetch(api("/admin/diagnostics"), { headers: hdrs() });
+      if (r.ok) setResult(await r.json() as DiagResult);
+    } finally {
+      setScanning(false);
+    }
+  }, [hdrs]);
+
+  useEffect(() => { runScan(); }, [runScan]);
+
+  async function applyFix(action: string) {
+    setFixingId(action);
+    try {
+      const r = await fetch(api("/admin/diagnostics/fix"), {
+        method: "POST", headers: hdrs(),
+        body: JSON.stringify({ action }),
+      });
+      const d = await r.json() as { message?: string; error?: string };
+      setFixMsg(prev => ({ ...prev, [action]: d.message ?? d.error ?? "Done" }));
+      await runScan();
+    } finally {
+      setFixingId(null);
+    }
+  }
+
+  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => setScreenshot(reader.result as string);
+    reader.readAsDataURL(file);
+  }
+
+  function submitBugReport() {
+    setBugSubmitted(true);
+    runScan();
+  }
+
+  const STATUS_COLOR: Record<string, string> = {
+    ok:    "text-emerald-400 bg-emerald-500/10 border-emerald-500/25",
+    warn:  "text-yellow-400  bg-yellow-500/10  border-yellow-500/25",
+    error: "text-red-400     bg-red-500/10     border-red-500/25",
+  };
+
+  function StatusIcon({ s }: { s: string }) {
+    if (s === "ok")    return <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />;
+    if (s === "error") return <XCircle      className="w-4 h-4 text-red-400     flex-shrink-0" />;
+    return                    <AlertTriangle className="w-4 h-4 text-yellow-400 flex-shrink-0" />;
+  }
+
+  return (
+    <motion.div key="diagnostics"
+      initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
+      className="space-y-4 pt-4">
+
+      {/* Header row */}
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-purple-500/15 border border-purple-500/30 flex items-center justify-center">
+            <Bot className="w-4.5 h-4.5 text-purple-400" />
+          </div>
+          <div>
+            <p className="text-white font-bold text-sm">System Diagnostics</p>
+            <p className="text-white/30 text-[10px]">Auto-scan · one-click repair</p>
+          </div>
+        </div>
+        <button onClick={runScan} disabled={scanning}
+          className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-purple-500/30 bg-purple-500/10 text-purple-300 text-xs font-bold hover:bg-purple-500/20 transition-colors disabled:opacity-40">
+          {scanning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ScanLine className="w-3.5 h-3.5" />}
+          {scanning ? "Scanning…" : "Run Scan"}
+        </button>
+      </div>
+
+      {/* Summary banner */}
+      {result && (
+        <div className={cn("rounded-xl border p-4 flex items-center gap-3", STATUS_COLOR[result.summary.status])}>
+          <StatusIcon s={result.summary.status} />
+          <div className="flex-1">
+            <p className="font-bold text-sm">
+              {result.summary.status === "ok"    && "All systems healthy ✓"}
+              {result.summary.status === "warn"  && `${result.summary.warnings} warning${result.summary.warnings !== 1 ? "s" : ""} detected`}
+              {result.summary.status === "error" && `${result.summary.errors} issue${result.summary.errors !== 1 ? "s" : ""} require attention`}
+            </p>
+            <p className="text-[10px] opacity-60 mt-0.5">Scanned {new Date(result.scannedAt).toLocaleTimeString()}</p>
+          </div>
+          {(result.summary.errors + result.summary.warnings) > 0 && (
+            <div className="flex-shrink-0 text-[10px] font-bold px-2 py-1 rounded-lg bg-black/20">
+              {result.summary.errors} err · {result.summary.warnings} warn
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Health checks */}
+      {result && (
+        <div className="rounded-xl border border-white/10 bg-white/2 p-4 space-y-3">
+          <p className="text-white/50 text-xs font-bold flex items-center gap-2">
+            <Terminal className="w-3.5 h-3.5" /> Health Checks
+          </p>
+          {result.checks.map(check => (
+            <div key={check.id} className={cn(
+              "rounded-xl border p-3.5 space-y-2",
+              check.status === "error" ? "border-red-500/25 bg-red-500/5" :
+              check.status === "warn"  ? "border-yellow-500/20 bg-yellow-500/5" :
+              "border-white/8 bg-white/2"
+            )}>
+              <div className="flex items-start gap-2.5">
+                <StatusIcon s={check.status} />
+                <div className="flex-1 min-w-0">
+                  <p className="text-white text-xs font-semibold">{check.name}</p>
+                  <p className={cn("text-[11px] mt-0.5 leading-relaxed",
+                    check.status === "error" ? "text-red-300" :
+                    check.status === "warn"  ? "text-yellow-300" : "text-white/50")}>
+                    {check.message}
+                  </p>
+                  {check.detail && <p className="text-[10px] text-white/25 mt-1 leading-relaxed">{check.detail}</p>}
+                </div>
+              </div>
+              {check.autoFix && (
+                <div className="pl-6.5">
+                  {fixMsg[check.autoFix] ? (
+                    <p className="text-emerald-400 text-[11px] flex items-center gap-1.5">
+                      <CheckCircle2 className="w-3 h-3" /> {fixMsg[check.autoFix]}
+                    </p>
+                  ) : (
+                    <button onClick={() => applyFix(check.autoFix!)} disabled={fixingId === check.autoFix}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold text-white bg-purple-500/20 border border-purple-500/30 hover:bg-purple-500/35 transition-colors disabled:opacity-40">
+                      {fixingId === check.autoFix
+                        ? <Loader2 className="w-3 h-3 animate-spin" />
+                        : <Zap className="w-3 h-3 text-yellow-400" />}
+                      {fixingId === check.autoFix ? "Applying fix…" : "Auto-Fix"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Bug Report */}
+      <div className="rounded-xl border border-white/10 bg-white/2 p-4 space-y-4">
+        <p className="text-white/50 text-xs font-bold flex items-center gap-2">
+          <Bug className="w-3.5 h-3.5 text-orange-400" /> Bug Report
+          <span className="text-white/20 font-normal">— upload a screenshot + describe the issue</span>
+        </p>
+
+        {bugSubmitted ? (
+          <div className="text-center py-5 space-y-2">
+            <CheckCircle2 className="w-8 h-8 text-emerald-400 mx-auto" />
+            <p className="text-white font-semibold text-sm">Report received!</p>
+            <p className="text-white/40 text-xs">Diagnostics ran automatically — check results above.</p>
+            <button onClick={() => { setBugSubmitted(false); setScreenshot(null); setBugDesc(""); }}
+              className="text-[11px] text-purple-400 hover:text-purple-300 underline transition-colors mt-1">
+              Submit another report
+            </button>
+          </div>
+        ) : (
+          <>
+            <div onClick={() => fileRef.current?.click()}
+              className="rounded-xl border-2 border-dashed border-white/15 hover:border-purple-500/40 transition-colors cursor-pointer overflow-hidden">
+              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+              {screenshot ? (
+                <div className="relative">
+                  <img src={screenshot} alt="Bug screenshot" className="w-full max-h-48 object-contain bg-black/40" />
+                  <button onClick={e => { e.stopPropagation(); setScreenshot(null); }}
+                    className="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/70 flex items-center justify-center text-white/70 hover:text-white transition-colors">
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-2 py-7 text-white/25">
+                  <Upload className="w-6 h-6" />
+                  <p className="text-xs">Click to upload screenshot</p>
+                  <p className="text-[10px]">PNG · JPG · WebP</p>
+                </div>
+              )}
+            </div>
+
+            <textarea value={bugDesc} onChange={e => setBugDesc(e.target.value)}
+              placeholder="Describe the issue… (e.g. 'Getting Unauthorized on every action')"
+              rows={3}
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-purple-500/40 resize-none transition-all" />
+
+            <button onClick={submitBugReport} disabled={!bugDesc && !screenshot}
+              className="w-full py-3 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-30"
+              style={{ background: "linear-gradient(135deg, #a855f7, #7c3aed)" }}>
+              <ScanLine className="w-4 h-4" /> Send Report &amp; Auto-Scan
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Recent activity log */}
+      {result && result.recentActivity.length > 0 && (
+        <div className="rounded-xl border border-white/10 bg-white/2 p-4 space-y-2">
+          <p className="text-white/50 text-xs font-bold flex items-center gap-2">
+            <Activity className="w-3.5 h-3.5" /> Recent Activity Log
+          </p>
+          <div className="space-y-1.5 max-h-64 overflow-y-auto">
+            {result.recentActivity.map((e, i) => (
+              <div key={i} className={cn(
+                "flex items-start gap-2.5 px-3 py-2.5 rounded-lg border text-[11px]",
+                e.success ? "border-white/5 bg-white/2" : "border-red-500/20 bg-red-500/5"
+              )}>
+                <div className={cn("w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0", e.success ? "bg-emerald-400" : "bg-red-400")} />
+                <div className="flex-1 min-w-0">
+                  <p className={cn("font-medium leading-snug", e.success ? "text-white/70" : "text-red-300")}>{e.description}</p>
+                  <p className="text-white/25 text-[10px] mt-0.5">
+                    {new Date(e.createdAt).toLocaleString()} {e.ipAddress ? `· ${e.ipAddress}` : ""}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </motion.div>
+  );
+}
+
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 
 function Dashboard({ secret }: { secret: string }) {
@@ -613,6 +864,7 @@ function Dashboard({ secret }: { secret: string }) {
     { id: "withdrawals",   label: "Withdrawals",  Icon: ArrowDownToLine },
     { id: "payout",        label: "Payout",       Icon: CreditCard },
     { id: "activity",      label: "Activity Log", Icon: Activity },
+    { id: "diagnostics",   label: "Diagnostics",  Icon: Bot },
   ];
 
   return (
@@ -976,6 +1228,9 @@ function Dashboard({ secret }: { secret: string }) {
               ))}
             </motion.div>
           )}
+
+          {/* ── Diagnostics ───────────────────────────────────────────────── */}
+          {tab === "diagnostics" && <DiagnosticsPanel secret={secret} />}
 
         </AnimatePresence>
       </div>

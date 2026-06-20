@@ -19,7 +19,7 @@ import { rateLimit } from "express-rate-limit";
 import { db } from "@workspace/db";
 import {
   adminWallet, adminTransactions, adminPayoutMethods,
-  adminWithdrawals, adminActivityLog,
+  adminWithdrawals, adminActivityLog, siteSettings,
 } from "@workspace/db";
 import { eq, desc, sql } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
@@ -551,6 +551,174 @@ router.post("/admin/wallet/credit", async (req: Request, res: Response) => {
   } catch (err) {
     logger.error({ err }, "POST /admin/wallet/credit failed");
     res.status(500).json({ error: "Internal server error." });
+  }
+});
+
+// ── GET /api/admin/diagnostics — system health checks ─────────────────────────
+
+router.get("/admin/diagnostics", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+
+  type CheckStatus = "ok" | "warn" | "error";
+  const checks: Array<{
+    id: string; name: string; status: CheckStatus;
+    message: string; detail?: string; autoFix?: string;
+  }> = [];
+
+  // 1. DB connectivity
+  try {
+    await db.execute(sql`SELECT 1`);
+    checks.push({ id: "db", name: "Database Connection", status: "ok", message: "Connected and responding" });
+  } catch {
+    checks.push({ id: "db", name: "Database Connection", status: "error", message: "Cannot reach database — check DATABASE_URL" });
+  }
+
+  // 2. Admin secret DB override
+  try {
+    const [override] = await db.select().from(siteSettings).where(eq(siteSettings.key, "admin_secret")).limit(1);
+    if (override) {
+      const envSecret = process.env["ADMIN_SECRET"] ?? "";
+      if (override.value !== envSecret) {
+        checks.push({
+          id: "secret_override", name: "Admin Secret", status: "error",
+          message: "DB override conflicts with env var — causes 'Unauthorized' errors on every request",
+          detail:  "The site_settings table has admin_secret set to a different value than ADMIN_SECRET env var.",
+          autoFix: "clear_secret_override",
+        });
+      } else {
+        checks.push({ id: "secret_override", name: "Admin Secret", status: "warn",
+          message: "DB override present but matches env var (redundant — safe to remove)",
+          autoFix: "clear_secret_override",
+        });
+      }
+    } else {
+      checks.push({ id: "secret_override", name: "Admin Secret", status: "ok", message: "Using ADMIN_SECRET env var — no DB override present" });
+    }
+  } catch {
+    checks.push({ id: "secret_override", name: "Admin Secret", status: "warn", message: "Could not check site_settings table" });
+  }
+
+  // 3. Recent login failures
+  try {
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const rows = await db.execute(
+      sql`SELECT COUNT(*)::int AS cnt FROM admin_activity_log WHERE type = 'login_failed' AND created_at > ${since}`
+    ) as unknown as Array<{ cnt: number }>;
+    const cnt = Number(rows[0]?.cnt ?? 0);
+    if (cnt >= 10) {
+      checks.push({ id: "login_failures", name: "Login Failures", status: "error",
+        message: `${cnt} failed login attempts in last 24h`,
+        detail: "Possible brute-force attack or admin secret mismatch" });
+    } else if (cnt > 0) {
+      checks.push({ id: "login_failures", name: "Login Failures", status: "warn", message: `${cnt} failed login attempts in last 24h` });
+    } else {
+      checks.push({ id: "login_failures", name: "Login Failures", status: "ok", message: "No failed logins in last 24h" });
+    }
+  } catch {
+    checks.push({ id: "login_failures", name: "Login Failures", status: "warn", message: "Could not query activity log" });
+  }
+
+  // 4. Stale OTP tokens
+  try {
+    const rows = await db.execute(
+      sql`SELECT COUNT(*)::int AS cnt FROM admin_otp_tokens WHERE used = false AND expires_at < NOW()`
+    ) as unknown as Array<{ cnt: number }>;
+    const cnt = Number(rows[0]?.cnt ?? 0);
+    if (cnt > 5) {
+      checks.push({ id: "stale_otp", name: "Stale OTP Tokens", status: "warn",
+        message: `${cnt} expired unused tokens accumulating — safe to clear`, autoFix: "clear_expired_otp" });
+    } else {
+      checks.push({ id: "stale_otp", name: "OTP Token Table", status: "ok", message: "Token table is clean" });
+    }
+  } catch {
+    checks.push({ id: "stale_otp", name: "OTP Tokens", status: "ok", message: "OTP table not found — skipped" });
+  }
+
+  // 5. Wallet balance consistency
+  try {
+    const wallet = await ensureWallet();
+    const earnRows = await db.execute(sql`SELECT COALESCE(SUM(amount_usd),0)::numeric AS total FROM admin_transactions WHERE type != 'withdrawal'`) as unknown as Array<{ total: string }>;
+    const wdRows   = await db.execute(sql`SELECT COALESCE(SUM(ABS(amount_usd)),0)::numeric AS total FROM admin_transactions WHERE type = 'withdrawal'`) as unknown as Array<{ total: string }>;
+    const earned    = Number(earnRows[0]?.total ?? 0);
+    const withdrawn = Number(wdRows[0]?.total   ?? 0);
+    const expected  = Math.max(0, earned - withdrawn);
+    const stored    = Number(wallet.availableBalanceUsd) + Number(wallet.pendingWithdrawalUsd);
+    const diff      = Math.abs(stored - expected);
+    if (diff > 1) {
+      checks.push({ id: "wallet_balance", name: "Wallet Balance", status: "warn",
+        message: `Stored $${stored.toFixed(2)} vs calculated $${expected.toFixed(2)} — mismatch detected`,
+        autoFix: "recalc_wallet" });
+    } else {
+      checks.push({ id: "wallet_balance", name: "Wallet Balance", status: "ok", message: "Balance matches transaction history" });
+    }
+  } catch {
+    checks.push({ id: "wallet_balance", name: "Wallet Balance", status: "warn", message: "Could not verify balance consistency" });
+  }
+
+  // Recent activity
+  let recentActivity: Array<{ type: string; description: string; success: boolean; createdAt: string; ipAddress: string | null }> = [];
+  try {
+    const rows = await db.select({
+      type: adminActivityLog.type, description: adminActivityLog.description,
+      success: adminActivityLog.success, createdAt: adminActivityLog.createdAt, ipAddress: adminActivityLog.ipAddress,
+    }).from(adminActivityLog).orderBy(desc(adminActivityLog.createdAt)).limit(15);
+    recentActivity = rows.map(r => ({ ...r, createdAt: r.createdAt.toISOString() }));
+  } catch { /* skip */ }
+
+  const errorCount = checks.filter(c => c.status === "error").length;
+  const warnCount  = checks.filter(c => c.status === "warn").length;
+
+  res.json({
+    checks, recentActivity,
+    summary: { status: errorCount > 0 ? "error" : warnCount > 0 ? "warn" : "ok", errors: errorCount, warnings: warnCount },
+    scannedAt: new Date().toISOString(),
+  });
+});
+
+// ── POST /api/admin/diagnostics/fix — apply auto-fix ─────────────────────────
+
+router.post("/admin/diagnostics/fix", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+
+  const { action } = req.body as { action?: string };
+  if (!action) { res.status(400).json({ error: "action required" }); return; }
+
+  try {
+    if (action === "clear_secret_override") {
+      await db.delete(siteSettings).where(eq(siteSettings.key, "admin_secret"));
+      await db.insert(adminActivityLog).values({ type: "setting_changed", description: "Auto-fix: cleared admin_secret DB override — server now uses env var", success: true });
+      res.json({ message: "DB override cleared. Server now uses the ADMIN_SECRET env var." });
+
+    } else if (action === "recalc_wallet") {
+      await ensureWallet();
+      const earnRows = await db.execute(sql`SELECT COALESCE(SUM(amount_usd),0)::numeric AS total FROM admin_transactions WHERE type != 'withdrawal'`) as unknown as Array<{ total: string }>;
+      const wdRows   = await db.execute(sql`SELECT COALESCE(SUM(ABS(amount_usd)),0)::numeric AS total FROM admin_transactions WHERE type = 'withdrawal'`) as unknown as Array<{ total: string }>;
+      const pendRows = await db.execute(sql`SELECT COALESCE(SUM(amount_usd),0)::numeric AS total FROM admin_withdrawals WHERE status IN ('pending','processing')`) as unknown as Array<{ total: string }>;
+      const earned    = Number(earnRows[0]?.total ?? 0);
+      const withdrawn = Number(wdRows[0]?.total   ?? 0);
+      const pending   = Number(pendRows[0]?.total  ?? 0);
+      const available = Math.max(0, earned - withdrawn - pending);
+      await db.update(adminWallet).set({
+        totalEarningsUsd:     String(earned.toFixed(2)),
+        totalWithdrawnUsd:    String(withdrawn.toFixed(2)),
+        pendingWithdrawalUsd: String(pending.toFixed(2)),
+        availableBalanceUsd:  String(available.toFixed(2)),
+        updatedAt: new Date(),
+      }).where(eq(adminWallet.id, 1));
+      await db.insert(adminActivityLog).values({ type: "setting_changed", description: `Auto-fix: wallet recalculated → $${available.toFixed(2)} available`, success: true });
+      res.json({ message: `Wallet recalculated — available balance: $${available.toFixed(2)}` });
+
+    } else if (action === "clear_expired_otp") {
+      await db.execute(sql`DELETE FROM admin_otp_tokens WHERE used = false AND expires_at < NOW()`);
+      await db.insert(adminActivityLog).values({ type: "setting_changed", description: "Auto-fix: cleared expired OTP tokens", success: true });
+      res.json({ message: "Expired OTP tokens cleared." });
+
+    } else {
+      res.status(400).json({ error: `Unknown action: ${action}` });
+    }
+  } catch (err) {
+    logger.error({ err }, "POST /admin/diagnostics/fix failed");
+    res.status(500).json({ error: "Auto-fix failed — see server logs." });
   }
 });
 
