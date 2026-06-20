@@ -1,0 +1,31 @@
+{
+  "name": "Karor Ki App",
+  "short_name": "Karor",
+  "description": "Global safe video streaming — 195 nations",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d0d0d",
+  "theme_color": "#D4AF37",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Admin Panel",
+      "short_name": "Admin",
+      "description": "Karor Ki App Admin — secure control panel",
+      "url": "./admin",
+      "icons": [{ "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+    }
+  ],
+  "categories": ["entertainment"],
+  "lang": "en-US",
+  "dir": "ltr"
+}
