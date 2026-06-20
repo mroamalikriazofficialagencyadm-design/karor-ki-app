@@ -18,6 +18,7 @@ import { cdnHeaders }        from "./middleware/cdn-headers.js";
 import { startContentRobot }        from "./lib/content-robot.js";
 import { startBotScheduler }        from "./lib/bot-scheduler.js";
 import { startSelfHealingScheduler } from "./lib/self-healing/scheduler.js";
+import { startHealthChecker }        from "./lib/health-checker.js";
 import { alertServerStarted, alertMemoryPressure } from "./lib/alerting.js";
 
 const app: Express = express();
@@ -285,8 +286,12 @@ startSportsScanner();
 startContentRobot();
 
 // Start the Media Bot scheduler
-// (Movie/Drama: every 24h, Clips: every 6h, Live: every 30m)
+// (Movie/Drama/Clip/Live: every 2m | TMDB/Archive: every 30m | YtScraper: 60m)
 startBotScheduler();
+
+// Start the Health Monitor — probes all registered servers every 2 min
+// and auto-fails over to backup when the primary has 3 consecutive failures
+startHealthChecker();
 
 // Start the Self-Healing Scheduler
 // (YouTube video health checks every 10min, app route pings every 2min)

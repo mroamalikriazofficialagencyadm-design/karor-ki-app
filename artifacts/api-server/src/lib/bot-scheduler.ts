@@ -61,19 +61,22 @@ interface BotEntry {
   handle:           ReturnType<typeof setInterval> | null;
 }
 
-const TWO_HOURS  = 2  * 60 * 60 * 1000;
-const FOUR_HOURS = 4  * 60 * 60 * 1000;
-const HALF_HOUR  = 30 * 60 * 1000;
+// ── Bot intervals ─────────────────────────────────────────────────────────────
+// Media bots (local content pools, no API quota): run every 2 minutes for
+// real-time freshness. API-dependent bots have longer intervals to protect quota.
+const TWO_MINUTES   = 2  * 60 * 1000;
+const THIRTY_MINS   = 30 * 60 * 1000;
+const SIXTY_MINS    = 60 * 60 * 1000;
 
 const BOTS: Record<string, BotEntry> = {
-  movie:      { section:"movie",      intervalMs: TWO_HOURS,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  drama:      { section:"drama",      intervalMs: TWO_HOURS,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  clip:       { section:"clip",       intervalMs: TWO_HOURS,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  live:       { section:"live",       intervalMs: HALF_HOUR,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  tmdb:       { section:"tmdb",       intervalMs: TWO_HOURS,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  archive:    { section:"archive",    intervalMs: TWO_HOURS,             lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  "yt-scraper":{ section:"yt-scraper",intervalMs: FOUR_HOURS,            lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
-  pruner:     { section:"pruner",     intervalMs: 24 * 60 * 60 * 1000,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  movie:      { section:"movie",       intervalMs: TWO_MINUTES,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  drama:      { section:"drama",       intervalMs: TWO_MINUTES,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  clip:       { section:"clip",        intervalMs: TWO_MINUTES,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  live:       { section:"live",        intervalMs: TWO_MINUTES,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  tmdb:       { section:"tmdb",        intervalMs: THIRTY_MINS,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  archive:    { section:"archive",     intervalMs: THIRTY_MINS,  lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  "yt-scraper":{ section:"yt-scraper", intervalMs: SIXTY_MINS,   lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
+  pruner:     { section:"pruner",      intervalMs: 24 * 60 * 60 * 1000, lastRunAt:null, nextRunAt:null, isRunning:false, handle:null },
 };
 
 const RUNNERS: Record<string, () => Promise<void>> = {
@@ -209,8 +212,8 @@ export interface BotStatus {
 
 export function getBotSchedulerStatus(): BotStatus[] {
   const labels: Record<string, string> = {
-    movie:"Every 2h", drama:"Every 2h", clip:"Every 2h", live:"Every 30m",
-    tmdb:"Every 2h", archive:"Every 2h", "yt-scraper":"Every 4h", pruner:"Every 24h",
+    movie:"Every 2m", drama:"Every 2m", clip:"Every 2m", live:"Every 2m",
+    tmdb:"Every 30m", archive:"Every 30m", "yt-scraper":"Every 60m", pruner:"Every 24h",
   };
   return Object.entries(BOTS).map(([key, b]) => ({
     section:      b.section,

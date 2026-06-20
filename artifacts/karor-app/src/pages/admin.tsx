@@ -895,6 +895,324 @@ function CommandTerminal({ secret }: { secret: string }) {
   );
 }
 
+// ── System Health Widget ───────────────────────────────────────────────────────
+
+interface TeamBot {
+  section:      string;
+  intervalLabel:string;
+  isRunning:    boolean;
+  lastRunAt:    string | null;
+  nextRunAt:    string | null;
+  enabled:      boolean;
+  totalAdded:   number;
+}
+interface TeamServer {
+  id:              number;
+  name:            string;
+  role:            string;
+  isActive:        boolean;
+  status:          string;
+  responseTimeMs:  number;
+  consecutiveFails:number;
+  lastCheckedAt:   string | null;
+}
+interface TeamStatus {
+  summary: {
+    totalBots:           number;
+    activeBots:          number;
+    runningNow:          number;
+    healthMonitorActive: boolean;
+  };
+  contentBots:  TeamBot[];
+  utilityBots:  TeamBot[];
+  healthMonitor: {
+    intervalMs:    number;
+    lastCheckedAt: string | null;
+    servers:       TeamServer[];
+  };
+}
+
+const BOT_SECTION_LABEL: Record<string, string> = {
+  movie:"Movie Bot", drama:"Drama Bot", clip:"Clip Bot", live:"Live Bot",
+  tmdb:"TMDB Bot", archive:"Archive Bot", "yt-scraper":"YT Scraper", pruner:"DB Pruner",
+};
+const BOT_SECTION_COLOR: Record<string, string> = {
+  movie:"text-blue-400", drama:"text-purple-400", clip:"text-emerald-400",
+  live:"text-red-400", tmdb:"text-orange-400", archive:"text-yellow-400",
+  "yt-scraper":"text-pink-400", pruner:"text-slate-400",
+};
+const SERVER_STATUS_COLOR: Record<string, string> = {
+  online:   "text-emerald-400",
+  degraded: "text-yellow-400",
+  offline:  "text-red-400",
+  unknown:  "text-white/30",
+};
+const SERVER_STATUS_BG: Record<string, string> = {
+  online:   "bg-emerald-500/12 border-emerald-500/20",
+  degraded: "bg-yellow-500/12 border-yellow-500/20",
+  offline:  "bg-red-500/12 border-red-500/20",
+  unknown:  "bg-white/5 border-white/10",
+};
+
+function SystemHealthWidget({ secret }: { secret: string }) {
+  const [data,        setData]        = useState<TeamStatus | null>(null);
+  const [open,        setOpen]        = useState(false);
+  const [loading,     setLoading]     = useState(false);
+  const [trigHealth,  setTrigHealth]  = useState(false);
+  const [healthMsg,   setHealthMsg]   = useState("");
+
+  const load = useCallback(async (silent = true) => {
+    if (!silent) setLoading(true);
+    try {
+      const res = await fetch(api("/bots/team-status"), {
+        headers: { "X-Admin-Secret": secret },
+      });
+      if (res.ok) setData(await res.json() as TeamStatus);
+    } catch { /* ignore */ }
+    finally { if (!silent) setLoading(false); }
+  }, [secret]);
+
+  useEffect(() => {
+    if (!open) return;
+    void load(false);
+    const iv = setInterval(() => void load(), 15_000);
+    return () => clearInterval(iv);
+  }, [open, load]);
+
+  async function triggerHealthCheck() {
+    setTrigHealth(true); setHealthMsg("");
+    try {
+      const res = await fetch(api("/admin/infrastructure/health-check"), {
+        method: "POST", headers: { "X-Admin-Secret": secret, "Content-Type": "application/json" },
+      });
+      if (res.ok) {
+        setHealthMsg("Health check complete");
+        setTimeout(() => void load(), 500);
+      }
+    } catch { setHealthMsg("Network error"); }
+    finally { setTimeout(() => setTrigHealth(false), 2000); }
+  }
+
+  const s = data?.summary;
+
+  return (
+    <div className="rounded-2xl border border-cyan-500/20 bg-gradient-to-br from-cyan-500/8 to-blue-700/5 overflow-hidden">
+      {/* Header — always visible */}
+      <button
+        onClick={() => { setOpen(v => !v); }}
+        className="w-full flex items-center gap-3 px-5 py-4 hover:bg-white/3 transition-colors"
+      >
+        <div className="w-8 h-8 rounded-xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center flex-shrink-0">
+          <Activity className="w-4 h-4 text-cyan-400" />
+        </div>
+        <div className="flex-1 text-left min-w-0">
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="text-sm font-semibold text-white/90">System Health</p>
+            {s && (
+              <>
+                <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-cyan-500/12 border border-cyan-500/20 text-cyan-300 font-bold">
+                  {s.activeBots}/{s.totalBots} bots active
+                </span>
+                {s.runningNow > 0 && (
+                  <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-emerald-500/12 border border-emerald-500/20 text-emerald-300 font-bold animate-pulse">
+                    ● {s.runningNow} running
+                  </span>
+                )}
+                {s.healthMonitorActive && (
+                  <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-blue-500/12 border border-blue-500/20 text-blue-300 font-bold">
+                    ⛨ Monitor On
+                  </span>
+                )}
+              </>
+            )}
+          </div>
+          <p className="text-[10px] text-white/35">Bot team + server health — auto-refreshes every 15s</p>
+        </div>
+        <ChevronRight className={cn("w-4 h-4 text-white/30 transition-transform flex-shrink-0", open && "rotate-90")} />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden border-t border-white/8"
+          >
+            <div className="px-5 py-4 space-y-5">
+              {(!data || loading) && (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="w-5 h-5 animate-spin text-white/30" />
+                </div>
+              )}
+
+              {data && (
+                <>
+                  {/* ── Content bots ── */}
+                  <div>
+                    <p className="text-[10px] text-white/30 font-bold tracking-widest uppercase mb-2">Content Bots — Every 2 Min</p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {data.contentBots.map(bot => (
+                        <div key={bot.section} className={cn(
+                          "rounded-xl p-3 border",
+                          bot.isRunning
+                            ? "bg-emerald-500/10 border-emerald-500/20"
+                            : bot.enabled
+                            ? "bg-white/3 border-white/8"
+                            : "bg-white/2 border-white/5 opacity-50"
+                        )}>
+                          <div className="flex items-center gap-1.5 mb-2">
+                            {bot.isRunning && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
+                            )}
+                            <span className={cn("text-xs font-semibold truncate", BOT_SECTION_COLOR[bot.section] ?? "text-white/60")}>
+                              {BOT_SECTION_LABEL[bot.section] ?? bot.section}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-white/25">{bot.intervalLabel}</p>
+                          <p className="text-[10px] text-white/50 mt-0.5">
+                            {bot.lastRunAt ? timeAgo(bot.lastRunAt) : "Never"}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* ── Utility bots ── */}
+                  <div>
+                    <p className="text-[10px] text-white/30 font-bold tracking-widest uppercase mb-2">Utility Bots</p>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {data.utilityBots.map(bot => (
+                        <div key={bot.section} className={cn(
+                          "rounded-xl p-3 border",
+                          bot.isRunning
+                            ? "bg-emerald-500/10 border-emerald-500/20"
+                            : "bg-white/3 border-white/8"
+                        )}>
+                          <div className="flex items-center gap-1.5 mb-2">
+                            {bot.isRunning && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
+                            )}
+                            <span className={cn("text-xs font-semibold truncate", BOT_SECTION_COLOR[bot.section] ?? "text-white/60")}>
+                              {BOT_SECTION_LABEL[bot.section] ?? bot.section}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-white/25">{bot.intervalLabel}</p>
+                          <p className="text-[10px] text-white/50 mt-0.5">
+                            {bot.lastRunAt ? timeAgo(bot.lastRunAt) : "Never"}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* ── Health Monitor / Server health ── */}
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <p className="text-[10px] text-white/30 font-bold tracking-widest uppercase">Health Monitor — Every 2 Min</p>
+                      {data.healthMonitor.lastCheckedAt && (
+                        <span className="text-[10px] text-white/20">
+                          Checked {timeAgo(data.healthMonitor.lastCheckedAt)}
+                        </span>
+                      )}
+                    </div>
+                    {data.healthMonitor.servers.length === 0 ? (
+                      <div className="rounded-xl p-4 border border-white/8 bg-white/3 text-center">
+                        <p className="text-white/25 text-xs">No servers configured.</p>
+                        <Link href="/admin/infrastructure">
+                          <span className="text-cyan-400 text-xs hover:text-cyan-300 mt-1 inline-block">
+                            Add servers → /admin/infrastructure
+                          </span>
+                        </Link>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {data.healthMonitor.servers.map(srv => (
+                          <div
+                            key={srv.id}
+                            className={cn(
+                              "flex items-center gap-3 p-3 rounded-xl border",
+                              SERVER_STATUS_BG[srv.status] ?? SERVER_STATUS_BG["unknown"],
+                            )}
+                          >
+                            <div className={cn(
+                              "w-2 h-2 rounded-full flex-shrink-0",
+                              srv.status === "online"   ? "bg-emerald-400 animate-pulse" :
+                              srv.status === "degraded" ? "bg-yellow-400" : "bg-red-400"
+                            )} />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs font-semibold text-white/80 truncate">{srv.name}</span>
+                                <span className={cn(
+                                  "text-[9px] px-1 py-0.5 rounded font-bold uppercase",
+                                  srv.role === "primary" ? "text-blue-300" : "text-white/30"
+                                )}>
+                                  {srv.role}
+                                </span>
+                                {srv.isActive && (
+                                  <span className="text-[9px] px-1 py-0.5 rounded font-bold text-emerald-300 bg-emerald-500/15">
+                                    Active
+                                  </span>
+                                )}
+                              </div>
+                              {srv.consecutiveFails > 0 && (
+                                <p className="text-[10px] text-red-300 mt-0.5">
+                                  {srv.consecutiveFails} consecutive fail{srv.consecutiveFails !== 1 ? "s" : ""}
+                                </p>
+                              )}
+                            </div>
+                            <div className="text-right flex-shrink-0">
+                              <p className={cn("text-xs font-bold", SERVER_STATUS_COLOR[srv.status] ?? "text-white/30")}>
+                                {srv.status}
+                              </p>
+                              {srv.responseTimeMs > 0 && (
+                                <p className="text-[10px] text-white/25">{srv.responseTimeMs}ms</p>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* ── Actions ── */}
+                  <div className="flex items-center gap-3 pt-1">
+                    <button
+                      onClick={triggerHealthCheck}
+                      disabled={trigHealth}
+                      className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white text-xs font-bold transition-all"
+                    >
+                      {trigHealth
+                        ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        : <Zap className="w-3.5 h-3.5" />}
+                      Run Health Check
+                    </button>
+                    <button onClick={() => void load(false)}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white/40 text-xs hover:bg-white/10 transition-colors">
+                      <RefreshCw className={cn("w-3.5 h-3.5", loading && "animate-spin")} />
+                    </button>
+                    {healthMsg && (
+                      <span className="text-[11px] text-emerald-300 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> {healthMsg}
+                      </span>
+                    )}
+                    <Link href="/admin/bots" className="ml-auto">
+                      <span className="text-cyan-400 text-xs hover:text-cyan-300 flex items-center gap-1">
+                        Full Bot Control <ArrowRight className="w-3 h-3" />
+                      </span>
+                    </Link>
+                  </div>
+                </>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 // ── Content Sync Panel ─────────────────────────────────────────────────────────
 
 interface SyncSection {
@@ -1191,6 +1509,12 @@ function Dashboard({ secret, onLogout }: { secret: string; onLogout: () => void 
               />
             </div>
           ) : null}
+        </div>
+
+        {/* ── System Health ── */}
+        <div>
+          <p className="text-white/30 text-[10px] font-bold tracking-widest uppercase mb-3">⚡ System Health</p>
+          <SystemHealthWidget secret={secret} />
         </div>
 
         {/* ── Content Sync ── */}

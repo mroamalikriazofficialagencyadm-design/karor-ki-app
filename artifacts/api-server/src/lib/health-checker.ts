@@ -9,10 +9,10 @@ import { pool } from "@workspace/db";
 import { logger } from "./logger.js";
 import { fireNotification } from "./notify.js";
 
-const CHECK_INTERVAL_MS     = 60_000;  // every 60 s
-const TIMEOUT_MS            = 5_000;   // 5 s per probe
-const DEGRADED_THRESHOLD_MS = 2_000;   // >2 s = degraded
-const FAILOVER_AFTER        = 3;       // consecutive failures before promotion
+const CHECK_INTERVAL_MS     = 2 * 60_000; // every 2 minutes
+const TIMEOUT_MS            = 5_000;      // 5 s per probe
+const DEGRADED_THRESHOLD_MS = 2_000;      // >2 s = degraded
+const FAILOVER_AFTER        = 3;          // consecutive failures before promotion
 
 interface ServerRow {
   id:                  number;
@@ -80,6 +80,9 @@ export async function runHealthChecks(): Promise<void> {
     return;
   }
 
+  const checkedAt = new Date().toISOString();
+  const updatedCache: ServerHealthEntry[] = [];
+
   for (const server of rows) {
     const { status, responseTimeMs, error } = await probeServer(server.url);
 
@@ -107,6 +110,19 @@ export async function runHealthChecks(): Promise<void> {
       "health-checker: probe result",
     );
 
+    // Populate in-memory cache entry
+    updatedCache.push({
+      id:               server.id,
+      name:             server.name,
+      url:              server.url,
+      role:             server.role,
+      isActive:         server.is_active,
+      status,
+      responseTimeMs,
+      consecutiveFails: newFailures,
+      lastCheckedAt:    checkedAt,
+    });
+
     // ── Auto-failover ──────────────────────────────────────────────────────
     if (
       server.role === "primary" &&
@@ -116,6 +132,10 @@ export async function runHealthChecks(): Promise<void> {
       await triggerFailover(server, rows);
     }
   }
+
+  // Commit cache after all probes are done
+  _serverCache   = updatedCache;
+  _lastCheckedAt = checkedAt;
 }
 
 // ── Promote backup → active ───────────────────────────────────────────────────
@@ -167,6 +187,35 @@ async function triggerFailover(
   }
 }
 
+// ── In-memory status cache (for fast admin widget reads) ───────────────────────
+
+export interface ServerHealthEntry {
+  id:              number;
+  name:            string;
+  url:             string;
+  role:            string;
+  isActive:        boolean;
+  status:          "online" | "degraded" | "offline" | "unknown";
+  responseTimeMs:  number;
+  consecutiveFails: number;
+  lastCheckedAt:   string | null;
+}
+
+let _lastCheckedAt: string | null = null;
+let _serverCache:   ServerHealthEntry[] = [];
+
+export function getHealthCheckerStatus(): {
+  servers:        ServerHealthEntry[];
+  lastCheckedAt:  string | null;
+  intervalMs:     number;
+} {
+  return {
+    servers:       _serverCache,
+    lastCheckedAt: _lastCheckedAt,
+    intervalMs:    CHECK_INTERVAL_MS,
+  };
+}
+
 // ── Start background scheduler ─────────────────────────────────────────────────
 
 let _started = false;
@@ -180,5 +229,5 @@ export function startHealthChecker(): void {
   // Then every CHECK_INTERVAL_MS
   setInterval(() => { void runHealthChecks(); }, CHECK_INTERVAL_MS);
 
-  logger.info({ intervalMs: CHECK_INTERVAL_MS }, "health-checker: started");
+  logger.info({ intervalMs: CHECK_INTERVAL_MS }, "HealthMonitor: started — probing every 2 min with auto-failover");
 }

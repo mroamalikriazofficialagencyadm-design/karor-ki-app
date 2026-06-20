@@ -14,6 +14,8 @@ import { botSettings, botRunLog, mediaLibrary } from "@workspace/db";
 import { eq, and, desc, gte, sql } from "drizzle-orm";
 import { logger } from "../lib/logger.js";
 import { getBotSchedulerStatus, triggerBot } from "../lib/bot-scheduler.js";
+import { getHealthCheckerStatus } from "../lib/health-checker.js";
+import { getWatchdogStatus } from "../lib/bot-watchdog.js";
 
 const router = Router();
 
@@ -135,6 +137,61 @@ router.post("/bots/trigger/:section", async (req, res) => {
       return;
     }
     res.json({ ok: true, section, message: `${section} bot run complete` });
+  }
+});
+
+// ── GET /api/bots/team-status ─────────────────────────────────────────────────
+// Combined view of all bots + health monitor + server health for the admin
+// System Health widget. No DB query for bot data — all in-memory for speed.
+router.get("/bots/team-status", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const [schedulerStatus, dbBotSettings, healthStatus, watchdog] = await Promise.all([
+      Promise.resolve(getBotSchedulerStatus()),
+      db.select({ section: botSettings.section, enabled: botSettings.enabled, totalAdded: botSettings.totalAdded, lastRunAt: botSettings.lastRunAt })
+        .from(botSettings).where(eq(botSettings.country, "ALL")),
+      Promise.resolve(getHealthCheckerStatus()),
+      Promise.resolve(getWatchdogStatus()),
+    ]);
+
+    const bots = schedulerStatus.map(s => {
+      const dbRow     = dbBotSettings.find(d => d.section === s.section);
+      const lastRunAt = s.lastRunAt ?? dbRow?.lastRunAt?.toISOString() ?? null;
+      return {
+        section:      s.section,
+        intervalLabel:s.intervalLabel,
+        isRunning:    s.isRunning,
+        lastRunAt,
+        nextRunAt:    s.nextRunAt,
+        enabled:      dbRow?.enabled ?? true,
+        totalAdded:   dbRow?.totalAdded ?? 0,
+      };
+    });
+
+    const contentBots  = bots.filter(b => ["movie","drama","clip","live"].includes(b.section));
+    const utilityBots  = bots.filter(b => !["movie","drama","clip","live"].includes(b.section));
+    const activeCount  = bots.filter(b => b.enabled).length;
+    const runningCount = bots.filter(b => b.isRunning).length;
+
+    res.json({
+      summary: {
+        totalBots:    bots.length,
+        activeBots:   activeCount,
+        runningNow:   runningCount,
+        healthMonitorActive: healthStatus.servers.length > 0,
+      },
+      contentBots,
+      utilityBots,
+      healthMonitor: {
+        intervalMs:    healthStatus.intervalMs,
+        lastCheckedAt: healthStatus.lastCheckedAt,
+        servers:       healthStatus.servers,
+      },
+      watchdog: watchdog.managedBots,
+    });
+  } catch (err) {
+    logger.error({ err }, "GET /bots/team-status failed");
+    res.status(500).json({ error: "Failed to fetch team status" });
   }
 });
 
