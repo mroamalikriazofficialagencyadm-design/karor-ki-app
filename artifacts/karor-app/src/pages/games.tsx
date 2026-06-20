@@ -2071,9 +2071,25 @@ export default function Games() {
   const isCanvasGame = active === "ludo" || active === "candy" || active === "flappy"
     || active === "racing" || active === "breakout" || active === "pong" || active === "tetris";
 
+  // Lock body scroll while a game is active — prevents background page from
+  // shifting under touch swipes or virtual-keyboard events.
+  useEffect(() => {
+    if (!active) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, [active]);
+
   if (active) return (
-    <div className="min-h-screen bg-background text-white flex flex-col">
-      <div className="sticky top-0 z-20 bg-background/95 backdrop-blur border-b border-white/8 px-4 py-3 flex items-center gap-3">
+    // fixed inset-0: viewport-locked surface — no document reflow can shift it.
+    // overflow-hidden: child game canvases cannot scroll the outer frame.
+    // z-10: sits above the normal page flow but below any modals (z-50+).
+    <div
+      className="fixed inset-0 z-10 bg-background text-white flex flex-col"
+      style={{ contain: "strict" }}
+    >
+      {/* Header — fixed height, no sticky needed inside a locked frame */}
+      <div className="flex-shrink-0 bg-background/95 backdrop-blur border-b border-white/8 px-4 py-3 flex items-center gap-3">
         <button onClick={() => setActive(null)}
           className="flex items-center gap-1.5 text-white/60 hover:text-white transition-colors text-sm">
           <ArrowLeft className="w-4 h-4" /> Games
@@ -2093,11 +2109,21 @@ export default function Games() {
           </span>
         )}
       </div>
-      <div className={cn(
-        "flex-1 flex items-start justify-center py-8",
-        isCanvasGame ? "overflow-x-auto px-2" : "px-4"
-      )}>
-        <div className={cn(isCanvasGame ? "w-full" : "w-full max-w-sm")}>
+
+      {/* Game area — fills the remaining viewport, never scrolls the outer frame.
+          min-h-0 is required so flex-1 respects the fixed parent's height.
+          Canvas games scroll only within this inner box if they overflow. */}
+      <div
+        className={cn(
+          "flex-1 min-h-0 flex items-center justify-center",
+          isCanvasGame ? "overflow-auto px-2 py-3" : "overflow-hidden px-4 py-4",
+        )}
+        style={{ willChange: "transform" }}
+      >
+        <div
+          className={cn(isCanvasGame ? "w-full" : "w-full max-w-sm")}
+          style={{ contain: "layout style" }}
+        >
           <GameRenderer id={active} />
         </div>
       </div>

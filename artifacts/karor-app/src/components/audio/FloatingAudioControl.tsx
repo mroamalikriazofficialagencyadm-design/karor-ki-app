@@ -1,8 +1,13 @@
 /**
  * FloatingAudioControl — persistent volume slider + mute toggle.
  * Floats above the bottom nav bar (bottom-right corner).
- * Click the speaker icon to expand/collapse the volume slider.
- * Smooth, lightweight — no heavy deps.
+ *
+ * Layout isolation notes:
+ *  - The outer wrapper is position:fixed — it never participates in document flow.
+ *  - The slider panel is position:absolute (bottom of the toggle button) so it
+ *    grows upward OUT OF FLOW, preventing any flex/reflow effect on the wrapper.
+ *  - will-change:transform on the wrapper creates a new compositing layer,
+ *    isolating paint from the rest of the page and preventing game frame shifts.
  */
 import { useState, useRef, useEffect } from "react";
 import { Volume2, VolumeX, Volume1, Volume } from "lucide-react";
@@ -38,20 +43,25 @@ export function FloatingAudioControl() {
   }, [open]);
 
   return (
+    // Outer wrapper: fixed position, new compositing layer via will-change.
+    // This completely decouples it from any document reflow.
     <div
       ref={panelRef}
-      className="fixed bottom-[72px] right-4 z-[120] flex flex-col items-end gap-2"
+      className="fixed bottom-[72px] right-4 z-[120]"
+      style={{ willChange: "transform" }}
     >
+      {/* Slider panel: absolutely positioned ABOVE the toggle button.
+          Does not participate in any flex/block layout — zero layout side-effects. */}
       <AnimatePresence>
         {open && (
           <motion.div
             key="slider-panel"
-            initial={{ opacity: 0, scale: 0.85, y: 10 }}
+            initial={{ opacity: 0, scale: 0.85, y: 8 }}
             animate={{ opacity: 1, scale: 1,    y: 0 }}
-            exit={{   opacity: 0, scale: 0.85, y: 10 }}
-            transition={{ duration: 0.18 }}
-            className="flex flex-col items-center gap-3 bg-black/80 backdrop-blur-xl border border-white/12 rounded-2xl px-3 py-4 shadow-2xl"
-            style={{ width: 48 }}
+            exit={{   opacity: 0, scale: 0.85, y: 8 }}
+            transition={{ duration: 0.15, ease: "easeOut" }}
+            className="absolute bottom-[calc(100%+10px)] right-0 flex flex-col items-center gap-3 bg-black/80 backdrop-blur-xl border border-white/12 rounded-2xl px-3 py-4 shadow-2xl"
+            style={{ width: 48, willChange: "transform, opacity" }}
           >
             {/* Volume % label */}
             <span className="text-[10px] font-bold text-white/40 tabular-nums">
@@ -112,6 +122,7 @@ export function FloatingAudioControl() {
               : "bg-black/60 text-white/70 border-white/12 backdrop-blur-md hover:bg-black/80",
         )}
         aria-label="Audio controls"
+        style={{ willChange: "transform" }}
       >
         <VolumeIcon vol={volume} muted={isMuted} />
       </motion.button>
