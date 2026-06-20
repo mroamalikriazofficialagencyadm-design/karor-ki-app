@@ -312,8 +312,16 @@ export default function AdminContentPage() {
   const handleDelete = async (id: number) => {
     setDeleting(id);
     try {
-      await fetch(api(`/media/${id}`), { method: "DELETE", headers: { "X-Admin-Secret": secret } });
+      const res = await fetch(api(`/media/${id}`), { method: "DELETE", headers: { "X-Admin-Secret": secret } });
+      if (res.status === 401) { setSecret(""); sessionStorage.removeItem(SS_KEY); return; }
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({} as { error?: string })) as { error?: string };
+        alert(`Delete failed: ${d.error ?? res.statusText}`);
+        return;
+      }
       void fetchItems();
+    } catch (err) {
+      alert(`Delete failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally { setDeleting(null); }
   };
 

@@ -27,6 +27,52 @@ export function hasYouTubeApiKey(): boolean {
   return YT_API_KEY.trim().length > 0;
 }
 
+// ── Quota tracking ────────────────────────────────────────────────────────────
+/** Unix timestamp (ms) until which the YouTube quota is considered exhausted */
+let quotaExhaustedUntil: number | null = null;
+
+/**
+ * Mark YouTube quota as exhausted until midnight Pacific Time (08:00 UTC next day).
+ * YouTube quota resets at midnight PT regardless of server timezone.
+ */
+function markQuotaExhausted(): void {
+  const now = new Date();
+  // Next 08:00 UTC (≈ midnight PT) — quota always resets there
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 8, 0, 0));
+  quotaExhaustedUntil = reset.getTime();
+}
+
+function isQuotaExhaustedNow(): boolean {
+  if (!quotaExhaustedUntil) return false;
+  if (Date.now() >= quotaExhaustedUntil) { quotaExhaustedUntil = null; return false; }
+  return true;
+}
+
+/** Exported quota status — consumed by the admin dashboard API route */
+export function getYouTubeQuotaStatus(): { exhausted: boolean; resetsAt: string | null } {
+  if (!quotaExhaustedUntil || Date.now() >= quotaExhaustedUntil) {
+    quotaExhaustedUntil = null;
+    return { exhausted: false, resetsAt: null };
+  }
+  return { exhausted: true, resetsAt: new Date(quotaExhaustedUntil).toISOString() };
+}
+
+/**
+ * Read a fetch Response text and mark quota exhausted if YouTube returned a
+ * quotaExceeded / dailyLimitExceeded / rateLimitExceeded reason.
+ * Returns the text so callers can include it in their error message.
+ */
+async function checkAndMarkQuota(res: Response): Promise<string> {
+  const text = await res.text().catch(() => "");
+  if (
+    res.status === 403 &&
+    (text.includes("quotaExceeded") || text.includes("dailyLimitExceeded") || text.includes("rateLimitExceeded"))
+  ) {
+    markQuotaExhausted();
+  }
+  return text;
+}
+
 export interface Thumbnail {
   url: string;
   width?: number | null;
@@ -396,7 +442,10 @@ async function ytFetchDetails(ids: string[], regionCode: string, feedType: strin
   url.searchParams.set("id", ids.join(","));
   url.searchParams.set("key", YT_API_KEY);
   const res = await fetch(url.toString());
-  if (!res.ok) throw new Error(`YouTube /videos ${res.status}`);
+  if (!res.ok) {
+    const text = await checkAndMarkQuota(res);
+    throw new Error(`YouTube /videos ${res.status}: ${text.slice(0, 200)}`);
+  }
   const data = await res.json() as YTListResponse<YTVideoItem>;
   return (data.items ?? [])
     .map((v) => ytVideoToItem(v, regionCode, feedType))
@@ -430,7 +479,10 @@ async function liveYouTubeSearch(
   if (feedType === "movies") url.searchParams.set("videoType", "movie");
 
   const res = await fetch(url.toString());
-  if (!res.ok) throw new Error(`YouTube /search ${res.status}: ${await res.text()}`);
+  if (!res.ok) {
+    const text = await checkAndMarkQuota(res);
+    throw new Error(`YouTube /search ${res.status}: ${text.slice(0, 200)}`);
+  }
   const data = await res.json() as YTListResponse<YTSearchItem>;
 
   const ids = (data.items ?? []).map((i) => i.id.videoId).filter(Boolean);
@@ -467,7 +519,10 @@ async function liveYouTubeFeed(
   if (categoryId) url.searchParams.set("videoCategoryId", categoryId);
 
   const res = await fetch(url.toString());
-  if (!res.ok) throw new Error(`YouTube /videos trending ${res.status}`);
+  if (!res.ok) {
+    const text = await checkAndMarkQuota(res);
+    throw new Error(`YouTube /videos trending ${res.status}: ${text.slice(0, 200)}`);
+  }
   const data = await res.json() as YTListResponse<YTVideoItem>;
 
   const items = (data.items ?? [])
@@ -557,8 +612,12 @@ export async function getVideoFeed(
   }
 
   // ── All other feed types: live YouTube API (trending/reels/live) ──────────
-  if (hasYouTubeApiKey()) {
-    return liveYouTubeFeed(regionCode, categoryId, feedType, pageToken, hl);
+  if (hasYouTubeApiKey() && !isQuotaExhaustedNow()) {
+    try {
+      return await liveYouTubeFeed(regionCode, categoryId, feedType, pageToken, hl);
+    } catch {
+      // quota or network error — fall through to offline mode
+    }
   }
 
   // OFFLINE MODE — DB + mock pool
@@ -576,8 +635,12 @@ export async function getTrendingVideos(
   maxResults = 20
 ): Promise<VideoFeed> {
   // LIVE MODE — YouTube mostPopular chart
-  if (hasYouTubeApiKey()) {
-    return liveYouTubeFeed(regionCode, categoryId, "trending", undefined, "en");
+  if (hasYouTubeApiKey() && !isQuotaExhaustedNow()) {
+    try {
+      return await liveYouTubeFeed(regionCode, categoryId, "trending", undefined, "en");
+    } catch {
+      // quota or network error — fall through to offline mode
+    }
   }
   // OFFLINE MODE
   const regional = byRegion(MOCK_VIDEOS, regionCode);
@@ -595,8 +658,12 @@ export async function searchVideos(
   hl = "en"
 ): Promise<VideoFeed> {
   // LIVE MODE — direct YouTube search, results in YouTube's own order
-  if (hasYouTubeApiKey()) {
-    return liveYouTubeSearch(q, regionCode, feedType, pageToken, hl);
+  if (hasYouTubeApiKey() && !isQuotaExhaustedNow()) {
+    try {
+      return await liveYouTubeSearch(q, regionCode, feedType, pageToken, hl);
+    } catch {
+      // quota or network error — fall through to offline DB search
+    }
   }
   // OFFLINE MODE — DB first, mock pool supplement
   const dbResults = await dbSearchVideos(q, feedType, 60);

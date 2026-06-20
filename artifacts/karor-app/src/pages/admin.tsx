@@ -846,10 +846,10 @@ function CommandTerminal({ secret }: { secret: string }) {
                         <span className="text-white/70">{h.cmd}</span>
                         <span className="ml-auto text-white/20 text-[9px]">{h.time}</span>
                       </div>
-                      <div className={cn("whitespace-pre-wrap leading-relaxed text-[11px]", STATUS_COLOR[h.result.status] ?? "text-white/60")}>
-                        {h.result.message.replace(/\*\*(.*?)\*\*/g, "$1")}
+                      <div className={cn("whitespace-pre-wrap leading-relaxed text-[11px]", STATUS_COLOR[h.result?.status ?? ""] ?? "text-white/60")}>
+                        {(h.result?.message ?? "").replace(/\*\*(.*?)\*\*/g, "$1")}
                       </div>
-                      {h.result.link && (
+                      {h.result?.link && (
                         <Link href={h.result.link}>
                           <span className="inline-flex items-center gap-1 mt-1.5 text-[10px] text-blue-400 hover:text-blue-300">
                             → Go to {h.result.link} <ExternalLink className="w-2.5 h-2.5" />

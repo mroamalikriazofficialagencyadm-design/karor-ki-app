@@ -5,6 +5,7 @@ import {
   searchVideos,
   getVideoById,
   getRelatedVideos,
+  getYouTubeQuotaStatus,
 } from "../lib/youtube.js";
 import { cache, TTL } from "../lib/cache.js";
 import type { VideoFeed } from "../lib/youtube.js";
@@ -208,6 +209,12 @@ router.get("/videos/series-episodes", async (req, res) => {
     req.log.error({ err }, "Failed to fetch series episodes");
     res.status(500).json({ error: "Failed to fetch series episodes" });
   }
+});
+
+// ── GET /api/videos/quota-status — YouTube API quota state ───────────────────
+// MUST be before /videos/:videoId so it isn't swallowed by the param route
+router.get("/videos/quota-status", (_req, res) => {
+  res.json(getYouTubeQuotaStatus());
 });
 
 router.get("/videos/:videoId", async (req, res) => {
