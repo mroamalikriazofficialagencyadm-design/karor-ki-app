@@ -303,35 +303,16 @@ router.get("/admin/wallet/payout", async (req: Request, res: Response) => {
 router.post("/admin/wallet/payout", async (req: Request, res: Response) => {
   if (!requireAdmin(req, res)) return;
 
-  const { type, label, details, isDefault, otpCode, recaptchaToken } = req.body as {
-    type?: string; label?: string; details?: object;
-    isDefault?: boolean; otpCode?: string; recaptchaToken?: string;
+  const { type, label, details, isDefault } = req.body as {
+    type?: string; label?: string; details?: object; isDefault?: boolean;
   };
 
   if (!type || !label || !details) {
     res.status(400).json({ error: "type, label, and details are required." });
     return;
   }
-  if (!otpCode) {
-    res.status(400).json({ error: "OTP code required for adding payout methods." });
-    return;
-  }
 
   try {
-    // Verify reCAPTCHA
-    const captchaOk = await verifyRecaptcha(recaptchaToken);
-    if (!captchaOk) {
-      res.status(400).json({ error: "Human verification failed. Please try again." });
-      return;
-    }
-
-    // Verify OTP
-    const otpOk = await verifyOtp(otpCode, "payout_change", req.ip ?? undefined);
-    if (!otpOk) {
-      res.status(401).json({ error: "Invalid or expired OTP." });
-      return;
-    }
-
     // If setting as default, unset all others first
     if (isDefault) {
       await db.update(adminPayoutMethods).set({ isDefault: false });
@@ -408,30 +389,14 @@ router.get("/admin/wallet/withdrawals", async (req: Request, res: Response) => {
 router.post("/admin/wallet/withdraw", withdrawLimiter, async (req: Request, res: Response) => {
   if (!requireAdmin(req, res)) return;
 
-  const { amountUsd, payoutMethodId, otpCode, recaptchaToken, notes } = req.body as {
-    amountUsd?: number; payoutMethodId?: number;
-    otpCode?: string; recaptchaToken?: string; notes?: string;
+  const { amountUsd, payoutMethodId, notes } = req.body as {
+    amountUsd?: number; payoutMethodId?: number; notes?: string;
   };
 
-  if (!amountUsd || amountUsd <= 0)   { res.status(400).json({ error: "Valid amount required." }); return; }
-  if (!payoutMethodId)                 { res.status(400).json({ error: "Payout method required." }); return; }
-  if (!otpCode)                        { res.status(400).json({ error: "OTP code required." }); return; }
+  if (!amountUsd || amountUsd <= 0) { res.status(400).json({ error: "Valid amount required." }); return; }
+  if (!payoutMethodId)               { res.status(400).json({ error: "Payout method required." }); return; }
 
   try {
-    // Verify reCAPTCHA
-    const captchaOk = await verifyRecaptcha(recaptchaToken);
-    if (!captchaOk) {
-      res.status(400).json({ error: "Human verification failed." });
-      return;
-    }
-
-    // Verify OTP
-    const otpOk = await verifyOtp(otpCode, "withdrawal", req.ip ?? undefined);
-    if (!otpOk) {
-      res.status(401).json({ error: "Invalid or expired OTP." });
-      return;
-    }
-
     // Verify payout method exists
     const [method] = await db
       .select()
@@ -440,12 +405,8 @@ router.post("/admin/wallet/withdraw", withdrawLimiter, async (req: Request, res:
       .limit(1);
     if (!method) { res.status(404).json({ error: "Payout method not found." }); return; }
 
-    // Verify sufficient balance
-    const wallet = await ensureWallet();
-    if (Number(wallet.availableBalanceUsd) < amountUsd) {
-      res.status(400).json({ error: `Insufficient balance. Available: $${wallet.availableBalanceUsd}` });
-      return;
-    }
+    // Ensure wallet row exists
+    await ensureWallet();
 
     // Create withdrawal record
     const [withdrawal] = await db.insert(adminWithdrawals).values({
@@ -454,8 +415,8 @@ router.post("/admin/wallet/withdraw", withdrawLimiter, async (req: Request, res:
       status:         "pending",
       notes:          notes ?? null,
       ipAddress:      req.ip ?? null,
-      otpVerified:    true,
-      recaptchaScore: recaptchaToken ? "verified" : "skipped",
+      otpVerified:    false,
+      recaptchaScore: "direct",
     }).returning();
 
     // Deduct from available balance, add to pending

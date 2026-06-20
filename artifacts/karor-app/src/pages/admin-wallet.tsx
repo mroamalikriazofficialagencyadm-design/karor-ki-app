@@ -89,7 +89,7 @@ interface ActivityEntry {
 }
 
 type DashTab = "overview" | "transactions" | "withdrawals" | "payout" | "activity";
-type WithdrawStep = "amount" | "verify" | "confirm" | "done";
+type WithdrawStep = "form" | "done";
 type Step = "auth" | "dashboard";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -218,42 +218,41 @@ function AuthGate({ onAuth }: { onAuth: (secret: string) => void }) {
 
 
 
-// ── Withdrawal Wizard ─────────────────────────────────────────────────────────
+// ── Withdrawal Modal (direct, per-method) ─────────────────────────────────────
 
 function WithdrawModal({
-  secret, methods, availableBalance, onClose, onSuccess,
+  secret, method, availableBalance, onClose, onSuccess,
 }: {
   secret: string;
-  methods: PayoutMethod[];
+  method: PayoutMethod;
   availableBalance: number;
   onClose: () => void;
   onSuccess: () => void;
 }) {
-  const [step,           setStep]           = useState<WithdrawStep>("amount");
-  const [amount,         setAmount]         = useState("");
-  const [selectedMethod, setSelectedMethod] = useState<number | null>(methods.find(m => m.isDefault)?.id ?? null);
-  const [notes,          setNotes]          = useState("");
-  const [captchaVerified, setCaptchaVerified] = useState(false);
-  const [busy,           setBusy]           = useState(false);
-  const [error,          setError]          = useState("");
+  const [amount, setAmount] = useState("");
+  const [notes,  setNotes]  = useState("");
+  const [busy,   setBusy]   = useState(false);
+  const [error,  setError]  = useState("");
+  const [done,   setDone]   = useState(false);
 
   const headers = { "Content-Type": "application/json", "X-Admin-Secret": secret };
+  const meta = PAYOUT_LABELS[method.type] ?? PAYOUT_LABELS["other"];
 
   async function submit() {
+    if (!amount || Number(amount) <= 0) return;
     setBusy(true); setError("");
     try {
       const r = await fetch(api("/admin/wallet/withdraw"), {
         method: "POST", headers,
         body: JSON.stringify({
           amountUsd:      Number(amount),
-          payoutMethodId: selectedMethod,
+          payoutMethodId: method.id,
           notes:          notes || undefined,
-          recaptchaToken: captchaVerified ? "human-verified" : undefined,
         }),
       });
       const d = await r.json() as { error?: string };
       if (!r.ok) { setError(d.error ?? "Withdrawal failed"); return; }
-      setStep("done");
+      setDone(true);
       onSuccess();
     } catch {
       setError("Network error.");
@@ -261,16 +260,6 @@ function WithdrawModal({
       setBusy(false);
     }
   }
-
-  const STEPS: Record<WithdrawStep, string> = {
-    amount:  "Amount",
-    verify:  "Verify Human",
-    confirm: "Confirm",
-    done:    "Done",
-  };
-
-  const stepList: WithdrawStep[] = ["amount", "verify", "confirm"];
-  const stepIdx = stepList.indexOf(step);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -282,209 +271,90 @@ function WithdrawModal({
         className="relative w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-white/10 overflow-hidden"
         style={{ background: "linear-gradient(135deg, #0d0a1f 0%, #0a1020 100%)" }}
       >
-        {/* Progress bar */}
-        {step !== "done" && (
-          <div className="h-1 bg-white/5">
-            <div className="h-full bg-yellow-500 transition-all duration-500"
-              style={{ width: `${((stepIdx + 1) / stepList.length) * 100}%` }} />
-          </div>
-        )}
-
-        <div className="p-6">
-          <div className="flex items-center justify-between mb-6">
+        <div className="p-6 space-y-5">
+          {/* Header */}
+          <div className="flex items-center justify-between">
             <div>
               <h3 className="text-white font-bold">Withdraw Funds</h3>
-              {step !== "done" && (
-                <p className="text-white/40 text-xs">Step {stepIdx + 1} of {stepList.length}: {STEPS[step]}</p>
-              )}
+              <p className="text-white/40 text-xs">Available: {usd(availableBalance)}</p>
             </div>
             <button onClick={onClose} className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center text-white/40 hover:text-white transition-colors">
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          {error && (
-            <div className="flex items-center gap-2 text-red-400 text-xs bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2 mb-4">
-              <AlertTriangle className="w-3.5 h-3.5" /> {error}
+          {/* Selected method badge */}
+          <div className="flex items-center gap-3 rounded-xl border border-yellow-500/30 bg-yellow-500/8 p-3.5">
+            <div className={cn("text-lg", meta.color)}>{meta.icon}</div>
+            <div className="flex-1">
+              <p className="text-white text-sm font-semibold">{method.label}</p>
+              <p className="text-white/40 text-[10px]">{meta.label}{method.isDefault ? " · Default" : ""}</p>
+            </div>
+            <CheckCircle2 className="w-4 h-4 text-yellow-400" />
+          </div>
+
+          {!done ? (
+            <>
+              {/* Amount */}
+              <div>
+                <label className="text-white/50 text-xs mb-1.5 block">Amount (USD)</label>
+                <div className="relative">
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/40 text-lg font-bold">$</span>
+                  <input
+                    type="number" step="0.01" autoFocus
+                    value={amount} onChange={e => setAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full bg-white/5 border border-white/10 rounded-xl pl-9 pr-4 py-3.5 text-white text-xl font-bold placeholder-white/20 focus:outline-none focus:border-yellow-500/50 transition-all"
+                  />
+                </div>
+                {availableBalance > 0 && (
+                  <button type="button" onClick={() => setAmount(String(availableBalance))}
+                    className="text-[10px] text-yellow-400/70 hover:text-yellow-400 transition-colors mt-1.5">
+                    Withdraw all — {usd(availableBalance)}
+                  </button>
+                )}
+              </div>
+
+              {/* Notes */}
+              <div>
+                <label className="text-white/50 text-xs mb-1.5 block">Notes (optional)</label>
+                <input type="text" value={notes} onChange={e => setNotes(e.target.value)}
+                  placeholder="e.g. Monthly payout"
+                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/30 transition-all" />
+              </div>
+
+              {error && (
+                <div className="flex items-center gap-2 text-red-400 text-xs bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+                  <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" /> {error}
+                </div>
+              )}
+
+              {/* Submit */}
+              <button
+                onClick={submit}
+                disabled={busy || !amount || Number(amount) <= 0}
+                className="w-full py-3.5 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-30"
+                style={{ background: "linear-gradient(135deg, #ef4444, #dc2626)" }}>
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowDownToLine className="w-4 h-4" />}
+                {busy ? "Processing…" : `Withdraw ${amount ? usd(amount) : "Now"}`}
+              </button>
+            </>
+          ) : (
+            <div className="text-center py-6 space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-8 h-8 text-emerald-400" />
+              </div>
+              <div>
+                <h4 className="text-white font-bold text-lg">Withdrawal Initiated!</h4>
+                <p className="text-white/40 text-sm mt-1">{usd(amount)} pending transfer to <span className="text-white/70">{method.label}</span>.</p>
+              </div>
+              <button onClick={onClose}
+                className="w-full py-3 rounded-xl font-bold text-sm text-white"
+                style={{ background: "linear-gradient(135deg, #10b981, #059669)" }}>
+                Done
+              </button>
             </div>
           )}
-
-          <AnimatePresence mode="wait">
-            {/* ── Step 1: Amount + Method ─────────────────────────────────── */}
-            {step === "amount" && (
-              <motion.div key="amount" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-5">
-                <div>
-                  <label className="text-white/50 text-xs mb-1.5 block">Amount (USD)</label>
-                  <div className="relative">
-                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-white/40 text-lg font-bold">$</span>
-                    <input type="number" min="1" max={availableBalance} step="0.01"
-                      value={amount} onChange={e => setAmount(e.target.value)}
-                      placeholder="0.00"
-                      className="w-full bg-white/5 border border-white/10 rounded-xl pl-9 pr-4 py-3.5 text-white text-xl font-bold placeholder-white/20 focus:outline-none focus:border-yellow-500/50 transition-all" />
-                  </div>
-                  <p className="text-white/30 text-[10px] mt-1.5">Available: {usd(availableBalance)}</p>
-                </div>
-
-                <div>
-                  <label className="text-white/50 text-xs mb-1.5 block">Payout Method</label>
-                  {methods.length === 0 ? (
-                    <p className="text-yellow-400 text-xs bg-yellow-500/8 border border-yellow-500/20 rounded-xl p-3">
-                      ⚠️ No payout methods configured. Add one in the Payout Methods tab first.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {methods.map(m => {
-                        const meta = PAYOUT_LABELS[m.type] ?? PAYOUT_LABELS["other"];
-                        return (
-                          <button key={m.id} onClick={() => setSelectedMethod(m.id)}
-                            className={cn(
-                              "w-full flex items-center gap-3 p-3.5 rounded-xl border transition-all",
-                              selectedMethod === m.id
-                                ? "border-yellow-500/40 bg-yellow-500/8"
-                                : "border-white/8 bg-white/3 hover:bg-white/5"
-                            )}>
-                            <div className={cn("text-base", meta.color)}>{meta.icon}</div>
-                            <div className="text-left flex-1">
-                              <p className="text-white text-sm font-semibold">{m.label}</p>
-                              <p className="text-white/35 text-[10px]">{meta.label}{m.isDefault ? " · Default" : ""}</p>
-                            </div>
-                            {selectedMethod === m.id && <CheckCircle2 className="w-4 h-4 text-yellow-400" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <label className="text-white/50 text-xs mb-1.5 block">Notes (optional)</label>
-                  <input type="text" value={notes} onChange={e => setNotes(e.target.value)}
-                    placeholder="e.g. Monthly payout"
-                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm placeholder-white/20 focus:outline-none focus:border-white/30 transition-all" />
-                </div>
-
-                <button
-                  onClick={() => setStep("verify")}
-                  disabled={!amount || Number(amount) <= 0 || Number(amount) > availableBalance || !selectedMethod || methods.length === 0}
-                  className="w-full py-3.5 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-30"
-                  style={{ background: "linear-gradient(135deg, #f59e0b, #d97706)" }}>
-                  Continue <ChevronRight className="w-4 h-4" />
-                </button>
-              </motion.div>
-            )}
-
-            {/* ── Step 2: Human Verification ─────────────────────────────── */}
-            {step === "verify" && (
-              <motion.div key="verify" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-5">
-                <div className="text-center">
-                  <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto mb-4">
-                    <ShieldCheck className="w-8 h-8 text-emerald-400" />
-                  </div>
-                  <h4 className="text-white font-bold mb-1">Human Verification</h4>
-                  <p className="text-white/40 text-xs">Confirm you are the account owner to proceed</p>
-                </div>
-
-                <div className={cn(
-                  "rounded-xl border p-4 cursor-pointer transition-all select-none",
-                  captchaVerified
-                    ? "border-emerald-500/40 bg-emerald-500/8"
-                    : "border-white/15 bg-white/3 hover:bg-white/5"
-                )} onClick={() => setCaptchaVerified(v => !v)}>
-                  <div className="flex items-center gap-3">
-                    <div className={cn(
-                      "w-6 h-6 rounded border-2 flex items-center justify-center transition-all",
-                      captchaVerified ? "bg-emerald-500 border-emerald-500" : "border-white/30"
-                    )}>
-                      {captchaVerified && <CheckCircle2 className="w-4 h-4 text-white" />}
-                    </div>
-                    <div>
-                      <p className="text-white text-sm font-medium">I am the account owner</p>
-                      <p className="text-white/35 text-[10px]">I authorize this withdrawal from my admin wallet</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-xl bg-blue-500/8 border border-blue-500/20 p-3 text-xs text-blue-200 flex items-start gap-2">
-                  <Info className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                  <span>Every withdrawal attempt is permanently logged with your IP address and timestamp for security auditing.</span>
-                </div>
-
-                <div className="flex gap-3">
-                  <button onClick={() => setStep("amount")}
-                    className="flex-1 py-3 rounded-xl font-semibold text-sm text-white/50 border border-white/10 hover:border-white/20 transition-colors">
-                    Back
-                  </button>
-                  <button onClick={() => setStep("confirm")} disabled={!captchaVerified}
-                    className="flex-1 py-3 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-30"
-                    style={{ background: "linear-gradient(135deg, #f59e0b, #d97706)" }}>
-                    Continue <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </motion.div>
-            )}
-
-            {/* ── Step 3: Confirm ────────────────────────────────────────── */}
-            {step === "confirm" && (
-              <motion.div key="confirm" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} className="space-y-5">
-                <div className="rounded-xl border border-white/10 bg-white/3 p-4 space-y-3">
-                  <p className="text-white/50 text-[10px] font-bold tracking-widest uppercase">Withdrawal Summary</p>
-                  {[
-                    ["Amount",        usd(amount)],
-                    ["Payout Method", methods.find(m => m.id === selectedMethod)?.label ?? "—"],
-                    ["Human Verified", captchaVerified ? "✅ Yes" : "❌ No"],
-                    ...(notes ? [["Notes", notes]] : []),
-                  ].map(([k, v]) => (
-                    <div key={k} className="flex items-center justify-between">
-                      <span className="text-white/40 text-xs">{k}</span>
-                      <span className="text-white text-xs font-semibold">{v}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="rounded-xl bg-yellow-500/8 border border-yellow-500/25 p-3 text-xs text-yellow-200 flex items-start gap-2">
-                  <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                  <span>This action is <strong>irreversible</strong>. The funds will be deducted from your available balance immediately.</span>
-                </div>
-
-                {error && (
-                  <p className="text-red-400 text-xs flex items-center gap-1.5 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
-                    <XCircle className="w-3.5 h-3.5" /> {error}
-                  </p>
-                )}
-
-                <div className="flex gap-3">
-                  <button onClick={() => setStep("verify")}
-                    className="flex-1 py-3 rounded-xl font-semibold text-sm text-white/50 border border-white/10 hover:border-white/20 transition-colors">
-                    Back
-                  </button>
-                  <button onClick={submit} disabled={busy}
-                    className="flex-1 py-3 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-40"
-                    style={{ background: "linear-gradient(135deg, #ef4444, #dc2626)" }}>
-                    {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowDownToLine className="w-4 h-4" />}
-                    {busy ? "Processing..." : "Confirm Withdrawal"}
-                  </button>
-                </div>
-              </motion.div>
-            )}
-
-            {/* ── Done ───────────────────────────────────────────────────── */}
-            {step === "done" && (
-              <motion.div key="done" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="text-center py-4 space-y-4">
-                <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-400" />
-                </div>
-                <div>
-                  <h4 className="text-white font-bold text-lg">Withdrawal Initiated!</h4>
-                  <p className="text-white/40 text-sm mt-1">{usd(amount)} is now pending transfer to your payout method.</p>
-                </div>
-                <button onClick={onClose}
-                  className="w-full py-3 rounded-xl font-bold text-sm text-white"
-                  style={{ background: "linear-gradient(135deg, #10b981, #059669)" }}>
-                  Done
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
         </div>
       </motion.div>
     </div>
@@ -661,7 +531,7 @@ function Dashboard({ secret }: { secret: string }) {
   const [payoutMethods, setPayoutMethods] = useState<PayoutMethod[]>([]);
   const [withdrawals,   setWithdrawals]   = useState<Withdrawal[]>([]);
   const [loading,       setLoading]       = useState(false);
-  const [showWithdraw,  setShowWithdraw]  = useState(false);
+  const [withdrawMethod, setWithdrawMethod] = useState<PayoutMethod | null>(null);
   const [showAddPayout, setShowAddPayout] = useState(false);
   const [creditAmount,  setCreditAmount]  = useState("");
   const [creditDesc,    setCreditDesc]    = useState("");
@@ -764,10 +634,8 @@ function Dashboard({ secret }: { secret: string }) {
               className="w-8 h-8 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-white/50 hover:text-white transition-colors">
               <RefreshCw className={cn("w-4 h-4", loading && "animate-spin")} />
             </button>
-            <button onClick={() => setShowWithdraw(true)}
-              disabled={available <= 0}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl font-bold text-xs text-white transition-all active:scale-95 disabled:opacity-30"
-              style={{ background: "linear-gradient(135deg, #f59e0b, #d97706)" }}>
+            <button onClick={() => setTab("overview")}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl font-bold text-xs text-white/60 border border-white/10 hover:text-white hover:border-white/20 transition-all">
               <ArrowDownToLine className="w-3.5 h-3.5" /> Withdraw
             </button>
           </div>
@@ -898,19 +766,43 @@ function Dashboard({ secret }: { secret: string }) {
                 ))}
               </div>
 
-              {/* Quick actions */}
-              <div className="grid grid-cols-2 gap-3">
-                <button onClick={() => setShowWithdraw(true)} disabled={available <= 0}
-                  className="flex flex-col items-center gap-2 p-4 rounded-xl border border-yellow-500/25 bg-yellow-500/8 hover:bg-yellow-500/15 transition-colors disabled:opacity-30">
-                  <ArrowDownToLine className="w-6 h-6 text-yellow-400" />
-                  <span className="text-yellow-300 text-xs font-bold">Withdraw Funds</span>
-                </button>
-                <button onClick={() => setShowAddPayout(true)}
-                  className="flex flex-col items-center gap-2 p-4 rounded-xl border border-blue-500/25 bg-blue-500/8 hover:bg-blue-500/15 transition-colors">
-                  <Plus className="w-6 h-6 text-blue-400" />
-                  <span className="text-blue-300 text-xs font-bold">Add Payout Method</span>
-                </button>
+              {/* Per-method withdraw cards */}
+              <div className="rounded-xl border border-white/10 bg-white/2 p-4 space-y-3">
+                <p className="text-white/50 text-xs font-bold flex items-center gap-2">
+                  <ArrowDownToLine className="w-3.5 h-3.5 text-yellow-400" /> Withdraw Funds
+                </p>
+                {payoutMethods.length === 0 ? (
+                  <div className="rounded-xl bg-yellow-500/8 border border-yellow-500/20 p-3">
+                    <p className="text-yellow-300 text-xs">No payout methods yet — add one in the <button onClick={() => setTab("payout")} className="underline">Payout tab</button>.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {payoutMethods.map(m => {
+                      const meta = PAYOUT_LABELS[m.type] ?? PAYOUT_LABELS["other"];
+                      return (
+                        <button key={m.id} onClick={() => setWithdrawMethod(m)}
+                          className="w-full flex items-center gap-3 p-3.5 rounded-xl border border-white/8 bg-white/3 hover:border-yellow-500/30 hover:bg-yellow-500/8 transition-all group">
+                          <div className={cn("text-lg", meta.color)}>{meta.icon}</div>
+                          <div className="text-left flex-1 min-w-0">
+                            <p className="text-white text-sm font-semibold truncate">{m.label}</p>
+                            <p className="text-white/35 text-[10px]">{meta.label}{m.isDefault ? " · Default" : ""}</p>
+                          </div>
+                          <div className="flex-shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-yellow-400 bg-yellow-500/10 border border-yellow-500/25 group-hover:bg-yellow-500/20 transition-colors">
+                            <ArrowDownToLine className="w-3 h-3" /> Withdraw
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
+
+              {/* Add payout method */}
+              <button onClick={() => setShowAddPayout(true)}
+                className="w-full flex items-center justify-center gap-2 p-4 rounded-xl border border-blue-500/25 bg-blue-500/8 hover:bg-blue-500/15 transition-colors">
+                <Plus className="w-5 h-5 text-blue-400" />
+                <span className="text-blue-300 text-sm font-bold">Add Payout Method</span>
+              </button>
             </motion.div>
           )}
 
@@ -947,8 +839,8 @@ function Dashboard({ secret }: { secret: string }) {
             <motion.div key="withdrawals"
               initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
               className="space-y-3 pt-4">
-              <button onClick={() => setShowWithdraw(true)} disabled={available <= 0}
-                className="w-full flex items-center justify-center gap-2 p-4 rounded-xl border border-yellow-500/30 bg-yellow-500/8 hover:bg-yellow-500/15 transition-colors disabled:opacity-30">
+              <button onClick={() => setTab("overview")}
+                className="w-full flex items-center justify-center gap-2 p-4 rounded-xl border border-yellow-500/30 bg-yellow-500/8 hover:bg-yellow-500/15 transition-colors">
                 <ArrowDownToLine className="w-5 h-5 text-yellow-400" />
                 <span className="text-yellow-300 font-bold text-sm">New Withdrawal</span>
               </button>
@@ -1090,14 +982,14 @@ function Dashboard({ secret }: { secret: string }) {
 
       {/* Modals */}
       <AnimatePresence>
-        {showWithdraw && (
+        {withdrawMethod && (
           <WithdrawModal
             key="withdraw-modal"
             secret={secret}
-            methods={payoutMethods}
+            method={withdrawMethod}
             availableBalance={available}
-            onClose={() => setShowWithdraw(false)}
-            onSuccess={() => { setShowWithdraw(false); loadAll(); }}
+            onClose={() => setWithdrawMethod(null)}
+            onSuccess={() => { setWithdrawMethod(null); loadAll(); }}
           />
         )}
         {showAddPayout && (
