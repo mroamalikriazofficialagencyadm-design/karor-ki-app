@@ -101,36 +101,31 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
   const authProvider = user?.app_metadata?.["provider"] as string | undefined;
   const isGoogleUser = !!userId && authProvider === "google";
 
-  // Email state
-  const [userEmail, setUserEmail]     = useState("");
-  const [emailChecked, setEmailChecked] = useState(false);
+  // Always-editable email field — auto-filled after Google OAuth
+  const [emailInput, setEmailInput] = useState("");
+  const [googleVerified, setGoogleVerified] = useState(false);
 
   // Password state
   const [password, setPassword] = useState("");
   const [showPw, setShowPw]     = useState(false);
-  const [pwErr, setPwErr]       = useState("");
+  const [formErr, setFormErr]   = useState("");
   const [busy, setBusy]         = useState(false);
 
   // Google OAuth state
   const [gLoading, setGLoading] = useState(false);
   const [gErr, setGErr]         = useState("");
 
+  // After Google OAuth redirect — auto-fill email (keep field editable)
   useEffect(() => {
     if (isGoogleUser && supabase) {
       supabase.auth.getUser().then(({ data }) => {
-        setUserEmail(data.user?.email ?? "");
-        setEmailChecked(true);
+        const email = data.user?.email ?? "";
+        if (email) { setEmailInput(email); setGoogleVerified(true); }
       });
     } else if (!isGoogleUser) {
-      setEmailChecked(false);
-      setUserEmail("");
+      setGoogleVerified(false);
     }
   }, [isGoogleUser]);
-
-  // Email whitelist check
-  const emailAllowed =
-    !ADMIN_EMAIL ||
-    (emailChecked && userEmail.toLowerCase().trim() === ADMIN_EMAIL);
 
   async function handleGoogleLogin() {
     if (!supabase) { setGErr("Supabase is not configured."); return; }
@@ -147,28 +142,35 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
 
   async function handleUnlock(e: React.FormEvent) {
     e.preventDefault();
-    if (!password.trim()) return;
-    setBusy(true); setPwErr("");
+    setFormErr("");
+    const email = emailInput.toLowerCase().trim();
+    if (!email) { setFormErr("Please enter your email address."); return; }
+    if (!password.trim()) { setFormErr("Please enter the admin password."); return; }
+    // Email whitelist gate
+    if (ADMIN_EMAIL && email !== ADMIN_EMAIL) {
+      setFormErr("This email is not authorised to access the admin panel.");
+      return;
+    }
+    setBusy(true);
     try {
       await apiFetch("/admin/stats", password.trim());
       sessionStorage.setItem(SS_KEY, password.trim());
       onAuth(password.trim());
-    } catch { setPwErr("Wrong admin password — try again."); }
+    } catch { setFormErr("Wrong admin password — try again."); }
     setBusy(false);
   }
 
   async function handleSignOut() {
     await supabase?.auth.signOut();
     sessionStorage.removeItem(SS_KEY);
-    setUserEmail(""); setEmailChecked(false); setPassword(""); setPwErr("");
+    setEmailInput(""); setGoogleVerified(false); setPassword(""); setFormErr("");
   }
 
-  // Derived UI state
-  const stage: "pre-google" | "verifying" | "denied" | "ready" =
-    !isGoogleUser   ? "pre-google"
-    : !emailChecked ? "verifying"
-    : !emailAllowed ? "denied"
-    : "ready";
+  // Header icon derived from state
+  const headerState: "idle" | "verified" | "denied" =
+    !googleVerified ? "idle"
+    : (ADMIN_EMAIL && emailInput.toLowerCase().trim() !== ADMIN_EMAIL) ? "denied"
+    : "verified";
 
   return (
     <div className="min-h-screen bg-[#0a0a0a] flex items-center justify-center p-4">
@@ -190,8 +192,8 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
           {/* Top accent line */}
           <div className={cn(
             "h-0.5 w-full transition-colors duration-500",
-            stage === "denied"   ? "bg-gradient-to-r from-transparent via-red-500 to-transparent"
-            : stage === "ready"  ? "bg-gradient-to-r from-transparent via-emerald-500 to-transparent"
+            headerState === "denied"   ? "bg-gradient-to-r from-transparent via-red-500 to-transparent"
+            : headerState === "verified" ? "bg-gradient-to-r from-transparent via-emerald-500 to-transparent"
             : "bg-gradient-to-r from-transparent via-amber-500 to-transparent",
           )} />
 
@@ -200,12 +202,12 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
             <div className="flex items-center gap-4">
               <div className={cn(
                 "w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 transition-all duration-300",
-                stage === "denied"  ? "bg-red-500/10 border-red-500/30"
-                : stage === "ready" ? "bg-emerald-500/10 border-emerald-500/30"
+                headerState === "denied"   ? "bg-red-500/10 border-red-500/30"
+                : headerState === "verified" ? "bg-emerald-500/10 border-emerald-500/30"
                 : "bg-amber-500/10 border-amber-500/30",
               )}>
-                {stage === "denied"  ? <Ban className="w-6 h-6 text-red-400" />
-                : stage === "ready"  ? <ShieldCheck className="w-6 h-6 text-emerald-400" />
+                {headerState === "denied"   ? <Ban className="w-6 h-6 text-red-400" />
+                : headerState === "verified" ? <ShieldCheck className="w-6 h-6 text-emerald-400" />
                 : <Zap className="w-6 h-6 text-amber-400" />}
               </div>
               <div>
@@ -224,43 +226,38 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                   Supabase not configured — set <code className="ml-1">VITE_SUPABASE_*</code> vars.
                 </div>
-              ) : stage === "verifying" ? (
-                <div className="flex items-center gap-2.5 bg-white/[0.04] border border-white/[0.08] rounded-xl px-4 py-3 text-white/40 text-sm">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Verifying identity…
-                </div>
-              ) : isGoogleUser ? (
-                /* Logged-in pill showing the Google account */
+              ) : googleVerified ? (
+                /* Logged-in pill */
                 <div className={cn(
                   "flex items-center gap-3 border rounded-xl px-4 py-3 transition-colors",
-                  emailAllowed
+                  headerState === "verified"
                     ? "bg-emerald-500/[0.07] border-emerald-500/25"
                     : "bg-red-500/[0.07] border-red-500/25",
                 )}>
                   <div className={cn(
                     "w-6 h-6 rounded-full flex items-center justify-center shrink-0",
-                    emailAllowed ? "bg-emerald-500/20" : "bg-red-500/20",
+                    headerState === "verified" ? "bg-emerald-500/20" : "bg-red-500/20",
                   )}>
-                    {emailAllowed
+                    {headerState === "verified"
                       ? <Check className="w-3.5 h-3.5 text-emerald-400" />
                       : <X className="w-3.5 h-3.5 text-red-400" />}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className={cn("text-xs font-medium", emailAllowed ? "text-emerald-400" : "text-red-400")}>
-                      {emailAllowed ? "Verified" : "Not authorised"}
+                    <p className={cn("text-xs font-medium", headerState === "verified" ? "text-emerald-400" : "text-red-400")}>
+                      {headerState === "verified" ? "Google verified" : "Wrong account"}
                     </p>
-                    <p className="text-white/40 text-[11px] truncate">{userEmail}</p>
+                    <p className="text-white/40 text-[11px] truncate">{emailInput}</p>
                   </div>
                   <button
                     onClick={handleSignOut}
                     className="text-white/20 hover:text-white/60 transition-colors ml-1"
-                    title="Sign out"
+                    title="Sign out of Google"
                   >
                     <LogOut className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ) : (
-                /* Not signed in — show Google button */
+                /* Google sign-in button */
                 <button
                   onClick={handleGoogleLogin}
                   disabled={gLoading}
@@ -270,7 +267,7 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
                     <Loader2 className="w-4 h-4 animate-spin text-gray-500" />
                   ) : (
                     <>
-                      <svg className="w-4.5 h-4.5 shrink-0" viewBox="0 0 24 24">
+                      <svg className="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24">
                         <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
                         <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
                         <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05"/>
@@ -291,86 +288,62 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
             {/* ── Divider ── */}
             <div className="flex items-center gap-3">
               <div className="flex-1 h-px bg-white/[0.06]" />
-              <span className="text-white/20 text-[10px] uppercase tracking-widest">Step 2 · Password</span>
+              <span className="text-white/20 text-[10px] uppercase tracking-widest">Step 2 · Enter details</span>
               <div className="flex-1 h-px bg-white/[0.06]" />
             </div>
 
-            {/* ── Denied banner (replaces password form) ── */}
-            {stage === "denied" ? (
-              <div className="space-y-4">
-                <div className="bg-red-500/[0.08] border border-red-500/20 rounded-xl p-4 space-y-1.5">
-                  <p className="text-red-400 text-xs font-semibold flex items-center gap-1.5">
-                    <Ban className="w-3.5 h-3.5" /> Unauthorised Account
-                  </p>
-                  <p className="text-white/45 text-xs leading-relaxed">
-                    <span className="font-mono text-white/70">{userEmail}</span> is not the owner account.
-                    Please sign out and use the correct Google account.
-                  </p>
-                </div>
-                <button
-                  onClick={handleSignOut}
-                  className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-white/10 text-white/50 hover:text-white hover:border-white/25 text-sm transition-colors"
-                >
-                  <LogOut className="w-4 h-4" /> Sign out and try again
-                </button>
+            {/* ── Combined email + password form (always visible & interactive) ── */}
+            <form onSubmit={handleUnlock} className="space-y-3">
+              {/* Email field — always typeable; auto-filled after Google OAuth */}
+              <div className="relative">
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/25" />
+                <input
+                  type="email"
+                  value={emailInput}
+                  onChange={e => { setEmailInput(e.target.value); setFormErr(""); }}
+                  placeholder="Enter your email"
+                  autoComplete="email"
+                  className={cn(
+                    "w-full bg-white/[0.04] border rounded-xl pl-10 pr-4 py-3 text-white text-sm transition-colors outline-none focus:ring-0",
+                    googleVerified && headerState === "verified"
+                      ? "border-emerald-500/30 focus:border-emerald-500/50"
+                      : googleVerified && headerState === "denied"
+                        ? "border-red-500/30 focus:border-red-500/50"
+                        : "border-white/[0.10] focus:border-amber-500/50",
+                  )}
+                />
               </div>
-            ) : (
-              /* ── Password form ── */
-              <form onSubmit={handleUnlock} className="space-y-3">
-                {/* Email display field */}
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
-                  <input
-                    type="email"
-                    readOnly
-                    value={userEmail}
-                    placeholder="Sign in with Google first…"
-                    className={cn(
-                      "w-full bg-white/[0.03] border rounded-xl pl-10 pr-4 py-3 text-sm transition-colors cursor-default outline-none",
-                      userEmail
-                        ? "border-emerald-500/25 text-white/70"
-                        : "border-white/[0.08] text-white/20",
-                    )}
-                  />
-                </div>
 
-                {/* Password field */}
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/20" />
-                  <input
-                    type={showPw ? "text" : "password"}
-                    value={password}
-                    onChange={e => { setPassword(e.target.value); setPwErr(""); }}
-                    placeholder="Enter your admin password"
-                    disabled={stage !== "ready"}
-                    autoFocus={stage === "ready"}
-                    className={cn(
-                      "w-full bg-white/[0.03] border rounded-xl pl-10 pr-10 py-3 text-white text-sm transition-colors outline-none",
-                      stage === "ready"
-                        ? "border-white/[0.12] focus:border-amber-500/60"
-                        : "border-white/[0.05] text-white/30 cursor-not-allowed",
-                    )}
-                  />
-                  <button
+              {/* Password field — always active */}
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/25" />
+                <input
+                  type={showPw ? "text" : "password"}
+                  value={password}
+                  onChange={e => { setPassword(e.target.value); setFormErr(""); }}
+                  placeholder="Enter your admin password"
+                  autoComplete="current-password"
+                  className="w-full bg-white/[0.04] border border-white/[0.10] rounded-xl pl-10 pr-10 py-3 text-white text-sm transition-colors outline-none focus:border-amber-500/50"
+                />
+                <button
                     type="button"
                     onClick={() => setShowPw(s => !s)}
-                    disabled={stage !== "ready"}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-white/25 hover:text-white/60 transition-colors disabled:pointer-events-none"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-white/25 hover:text-white/60 transition-colors"
                   >
                     {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
 
-                {pwErr && (
+                {formErr && (
                   <div className="flex items-center gap-2 text-red-400 text-xs bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />{pwErr}
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />{formErr}
                   </div>
                 )}
 
                 {/* Unlock button */}
                 <button
                   type="submit"
-                  disabled={busy || stage !== "ready" || !password.trim()}
+                  disabled={busy || !emailInput.trim() || !password.trim()}
                   className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-35 text-black font-bold py-3 rounded-xl text-sm transition-all flex items-center justify-center gap-2 shadow-lg shadow-amber-500/10"
                 >
                   {busy
@@ -378,16 +351,13 @@ function AuthGate({ onAuth }: { onAuth: (s: string) => void }) {
                     : <><Zap className="w-4 h-4" /> Unlock God Mode</>}
                 </button>
               </form>
-            )}
           </div>
         </div>
 
         {/* Footer note */}
         <p className="text-center text-white/15 text-[11px] mt-4 flex items-center justify-center gap-1.5">
           <ShieldCheck className="w-3 h-3" />
-          {stage === "denied"
-            ? "Owner-only · Unauthorised account blocked"
-            : "Google OAuth · Email whitelist · Admin password"}
+          Google OAuth · Email whitelist · Admin password
         </p>
       </motion.div>
     </div>
