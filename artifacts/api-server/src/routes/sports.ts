@@ -70,6 +70,7 @@ router.get("/sports/channels", (req, res) => {
     lastChecked:     ch.lastChecked?.toISOString() ?? null,
     lastSwappedAt:   ch.lastSwappedAt?.toISOString() ?? null,
     feedCount:       ch.feeds.length,
+    logoUrl:         ch.logoUrl,
   }));
 
   res.json({ items, total: items.length });

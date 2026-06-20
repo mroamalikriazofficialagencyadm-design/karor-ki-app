@@ -51,6 +51,7 @@ export interface SportChannel {
   viewers:         number;
   tags:            string[];
   legalNote:       string;
+  logoUrl?:        string;
 }
 
 // ── HLS stream URLs from verified active IPTV channels (content_channels DB) ──
@@ -110,6 +111,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 197000,
     tags: ["cricket", "psl", "pakistan", "public-broadcaster"],
+    logoUrl: "https://logo.clearbit.com/ptvsports.pk",
     legalNote: "PTV is state-owned under the Ministry of Information — public domain broadcast.",
   },
   {
@@ -502,6 +504,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 312000,
     tags: ["cricket", "psl", "pakistan", "ary", "football", "sports"],
+    logoUrl: "https://logo.clearbit.com/asports.pk",
     legalNote: "ARY Broadcasting — public live HLS stream; free-to-air via iptv-org catalog.",
   },
   {
@@ -520,6 +523,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 278000,
     tags: ["cricket", "psl", "pakistan", "geo", "football"],
+    logoUrl: "https://logo.clearbit.com/geo.tv",
     legalNote: "Geo TV / Jang Group — public HLS stream; free-to-air broadcast.",
   },
   {
@@ -540,6 +544,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 197000,
     tags: ["cricket", "psl", "pakistan", "ptv", "public-broadcaster", "government"],
+    logoUrl: "https://logo.clearbit.com/ptvsports.pk",
     legalNote: "PTV is wholly owned by the Pakistan federal government — public domain broadcast, zero private IP.",
   },
 
@@ -559,6 +564,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 542000,
     tags: ["news", "urdu", "pakistan", "geo", "breaking-news"],
+    logoUrl: "https://logo.clearbit.com/geo.tv",
     legalNote: "Geo News / Jang Group — public live HLS stream voluntarily broadcast; standard YouTube embed terms apply.",
   },
   {
@@ -576,6 +582,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 418000,
     tags: ["news", "urdu", "pakistan", "ary", "breaking-news"],
+    logoUrl: "https://logo.clearbit.com/arynews.tv",
     legalNote: "ARY News — public live HLS stream; free-to-air via iptv-org catalog.",
   },
   {
@@ -593,6 +600,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 287000,
     tags: ["news", "urdu", "pakistan", "samaa"],
+    logoUrl: "https://logo.clearbit.com/samaa.tv",
     legalNote: "Samaa TV — public live HLS stream; free-to-air via iptv-org catalog.",
   },
   {
@@ -610,6 +618,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 234000,
     tags: ["news", "urdu", "pakistan", "bol"],
+    logoUrl: "https://logo.clearbit.com/bolnews.com",
     legalNote: "BOL Network — public live HLS stream; free-to-air via iptv-org catalog.",
   },
   {
@@ -627,6 +636,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 198000,
     tags: ["news", "urdu", "pakistan", "express"],
+    logoUrl: "https://logo.clearbit.com/expressnews.tv",
     legalNote: "Express News — public live HLS stream; free-to-air via iptv-org catalog.",
   },
   {
@@ -644,6 +654,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 156000,
     tags: ["news", "english", "pakistan", "dawn", "quality-journalism"],
+    logoUrl: "https://logo.clearbit.com/dawn.com",
     legalNote: "Dawn News — public live HLS stream; free-to-air via iptv-org catalog.",
   },
 
@@ -663,6 +674,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 389000,
     tags: ["dramas", "entertainment", "pakistan", "ptv", "family", "government", "public-broadcaster"],
+    logoUrl: "https://logo.clearbit.com/ptv.com.pk",
     legalNote: "PTV Home is wholly owned by the Pakistan federal government — public domain broadcast, zero private IP.",
   },
   {
@@ -680,6 +692,7 @@ const RAW_CATALOG: Omit<SportChannel, "healthStatus" | "lastChecked" | "lastSwap
     isLive: true,
     viewers: 143000,
     tags: ["culture", "education", "pashto", "regional", "ptv", "public-broadcaster", "pakistan"],
+    logoUrl: "https://logo.clearbit.com/ptv.com.pk",
     legalNote: "PTV National is wholly owned by the Pakistan federal government — public domain broadcast.",
   },
 ];

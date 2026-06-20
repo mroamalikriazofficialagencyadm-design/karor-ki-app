@@ -32,7 +32,7 @@ export interface SportsChannel {
   description: string; isLive: boolean; viewers: number; tags: string[];
   legalNote: string; healthStatus: string; activeFeedId: string;
   activeFeedLabel: string; swapCount: number; lastChecked: string | null;
-  feedCount: number;
+  feedCount: number; logoUrl?: string;
 }
 
 export interface MatchEntry {

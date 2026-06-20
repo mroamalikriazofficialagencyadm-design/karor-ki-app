@@ -10,6 +10,7 @@
 import { lazy, Suspense, useState, useEffect, useRef } from "react";
 import { ArrowLeft, Gamepad2, Loader2, Play, RotateCcw, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 const LudoGame    = lazy(() => import("./games/ludo").then(m    => ({ default: m.Ludo      })));
 const CandyGame   = lazy(() => import("./games/match3").then(m  => ({ default: m.Match3    })));
@@ -2080,6 +2081,12 @@ export default function Games() {
     return () => { document.body.style.overflow = prev; };
   }, [active]);
 
+  // Failsafe: always restore body scroll on unmount regardless of crash or
+  // active state — prevents scroll lockout if an error boundary fires first.
+  useEffect(() => {
+    return () => { document.body.style.overflow = ""; };
+  }, []);
+
   if (active) return (
     // fixed inset-0: viewport-locked surface — no document reflow can shift it.
     // overflow-hidden: child game canvases cannot scroll the outer frame.
@@ -2124,7 +2131,33 @@ export default function Games() {
           className={cn(isCanvasGame ? "w-full" : "w-full max-w-sm")}
           style={{ contain: "layout style" }}
         >
-          <GameRenderer id={active} />
+          <ErrorBoundary
+            fallback={(reset) => (
+              <div className="flex flex-col items-center justify-center h-full gap-5 text-center px-6 py-12">
+                <div className="text-5xl">😵</div>
+                <div>
+                  <h3 className="text-white font-bold text-base mb-1">Game crashed</h3>
+                  <p className="text-white/40 text-sm max-w-xs leading-relaxed">
+                    Something went wrong inside this game. The rest of the app is fine.
+                  </p>
+                </div>
+                <button
+                  onClick={reset}
+                  className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-black font-semibold text-sm active:scale-95 transition-all"
+                >
+                  <RotateCcw className="w-4 h-4" /> Try Again
+                </button>
+                <button
+                  onClick={() => setActive(null)}
+                  className="text-white/30 hover:text-white/60 text-sm transition-colors"
+                >
+                  ← Back to games
+                </button>
+              </div>
+            )}
+          >
+            <GameRenderer id={active} />
+          </ErrorBoundary>
         </div>
       </div>
     </div>

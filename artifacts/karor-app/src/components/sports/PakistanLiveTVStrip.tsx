@@ -33,6 +33,7 @@ interface PKChannel {
   activeFeedId:    string;
   activeFeedLabel: string;
   feedCount:       number;
+  logoUrl?:        string;
 }
 
 interface ChannelDetail {
@@ -260,9 +261,24 @@ function PKChannelCard({ channel, onClick }: { channel: PKChannel; onClick: () =
         gradClass,
       )}
     >
-      {/* Flag + name */}
+      {/* Logo / flag + name */}
       <div className="flex items-center gap-1.5 mb-2">
-        <span className="text-lg leading-none">🇵🇰</span>
+        {channel.logoUrl ? (
+          <div className="w-8 h-8 rounded-lg bg-white/10 border border-white/8 flex items-center justify-center overflow-hidden flex-shrink-0">
+            <img
+              src={channel.logoUrl}
+              alt={channel.name}
+              className="w-6 h-6 object-contain"
+              onError={(e) => {
+                e.currentTarget.style.display = "none";
+                const p = e.currentTarget.parentElement;
+                if (p) p.innerHTML = `<span class="text-sm leading-none">🇵🇰</span>`;
+              }}
+            />
+          </div>
+        ) : (
+          <span className="text-lg leading-none">🇵🇰</span>
+        )}
         <span className="text-white font-bold text-xs leading-tight line-clamp-2">{channel.name}</span>
       </div>
 

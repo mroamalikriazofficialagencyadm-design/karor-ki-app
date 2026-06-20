@@ -48,14 +48,29 @@ export function SportsChannelCard({ channel }: Props) {
     >
       {/* Top section */}
       <div className="p-4 flex flex-col gap-3">
-        {/* Name + flag */}
+        {/* Name + flag + logo */}
         <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-1.5 mb-0.5">
-              <span className="text-lg leading-none">{channel.flag}</span>
-              <span className="text-white font-bold text-sm leading-tight">{channel.name}</span>
+          <div className="flex items-start gap-2 min-w-0 flex-1">
+            {channel.logoUrl ? (
+              <div className="w-9 h-9 rounded-lg bg-white/10 border border-white/10 flex items-center justify-center overflow-hidden flex-shrink-0">
+                <img
+                  src={channel.logoUrl}
+                  alt={channel.name}
+                  className="w-7 h-7 object-contain"
+                  onError={(e) => {
+                    e.currentTarget.style.display = "none";
+                    const p = e.currentTarget.parentElement;
+                    if (p) p.innerHTML = `<span class="text-base leading-none">${channel.flag}</span>`;
+                  }}
+                />
+              </div>
+            ) : (
+              <span className="text-lg leading-none flex-shrink-0">{channel.flag}</span>
+            )}
+            <div className="min-w-0">
+              <span className="text-white font-bold text-sm leading-tight line-clamp-1 block">{channel.name}</span>
+              <span className="text-xs text-white/30">{emoji} {channel.sport}</span>
             </div>
-            <span className="text-xs text-white/30">{emoji} {channel.sport}</span>
           </div>
 
           {/* Health badge */}
