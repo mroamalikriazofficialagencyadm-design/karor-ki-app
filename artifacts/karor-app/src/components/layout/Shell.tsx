@@ -62,7 +62,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <footer className="border-t border-white/5 py-10 bg-black/40 mb-16 md:mb-0">
         <div className="container mx-auto px-4 flex flex-col md:flex-row items-center justify-between gap-6 text-sm text-muted-foreground">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded bg-primary/20 flex items-center justify-center text-primary font-bold text-xs">MRG</div>
+            <div className="w-8 h-8 rounded-xl overflow-hidden flex-shrink-0">
+              <img src={`${import.meta.env.BASE_URL}app-icon.jpg`} alt="Karor Ki App" className="w-full h-full object-cover" />
+            </div>
             <span className="font-semibold text-white/80">Karor Ki App</span>
           </div>
           <div className="flex items-center gap-4 flex-wrap justify-center">

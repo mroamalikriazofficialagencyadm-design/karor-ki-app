@@ -74,15 +74,15 @@ export function Header() {
         {/* ── Logo ── */}
         <Link href="/"
           className="flex items-center gap-2 font-bold text-lg md:text-xl tracking-tight transition-transform hover:scale-105 active:scale-95 flex-shrink-0">
-          <div className="relative w-8 h-8 md:w-9 md:h-9 rounded-full overflow-hidden border-2 flex-shrink-0"
-            style={{ borderColor: "#D4AF37", boxShadow: "0 0 10px rgba(212,175,55,0.5)" }}>
-            <img src={`${import.meta.env.BASE_URL}malik-riaz-godra.jpg`}
-              alt="Malik Riaz Godra" className="w-full h-full object-cover object-top" />
+          <div className="relative w-8 h-8 md:w-9 md:h-9 rounded-xl overflow-hidden flex-shrink-0"
+            style={{ boxShadow: "0 0 10px rgba(212,175,55,0.35)" }}>
+            <img src={`${import.meta.env.BASE_URL}app-icon.jpg`}
+              alt="Karor Ki App" className="w-full h-full object-cover" />
           </div>
           <span className="hidden sm:inline" style={{
             background: "linear-gradient(135deg, #FFFFFF 0%, #D4AF37 60%, #FFD700 100%)",
             WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent", backgroundClip: "text",
-          }}>Malik Riaz Godra</span>
+          }}>Karor Ki App</span>
         </Link>
 
         {/* ── Desktop nav ── */}
