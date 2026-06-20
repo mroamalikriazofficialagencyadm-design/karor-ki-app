@@ -20,6 +20,7 @@ import moviesRouter         from "./movies.js";
 import logoRouter           from "./logo.js";
 import adminWalletRouter    from "./admin-wallet.js";
 import adminRouter           from "./admin.js";
+import adminPlansRouter      from "./admin-plans.js";
 import stripeRouter          from "./stripe.js";
 import infrastructureRouter  from "./infrastructure.js";
 import userRouter            from "./user.js";
@@ -27,6 +28,7 @@ import userRouter            from "./user.js";
 const router: IRouter = Router();
 
 router.use(adminRouter);
+router.use(adminPlansRouter);
 router.use(infrastructureRouter);
 router.use(stripeRouter);
 router.use(healthRouter);

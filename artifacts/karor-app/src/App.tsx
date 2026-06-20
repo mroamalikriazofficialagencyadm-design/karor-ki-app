@@ -59,7 +59,7 @@ const IndexProgress  = lazy(() => import("@/pages/index-progress"));
 const NotFound       = lazy(() => import("@/pages/not-found"));
 const SelfHealing    = lazy(() => import("@/pages/self-healing"));
 const Market         = lazy(() => import("@/pages/market"));
-const Admin          = lazy(() => import("@/pages/admin"));
+const Admin          = lazy(() => import("@/pages/admin-god"));
 const AdminUsers        = lazy(() => import("@/pages/admin-users"));
 const SecuritySettings  = lazy(() => import("@/pages/security-settings"));
 
