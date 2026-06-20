@@ -20,7 +20,7 @@
 import { logger } from "./logger.js";
 
 const WEBHOOK_URL  = process.env["ALERT_WEBHOOK_URL"] ?? "";
-const APP_NAME     = "Malik Riaz";
+const APP_NAME     = "Karor Ki App";
 const COOLDOWN_MS  = 5 * 60 * 1000;   // 5-minute cooldown per alert key
 
 const lastFiredAt = new Map<string, number>();

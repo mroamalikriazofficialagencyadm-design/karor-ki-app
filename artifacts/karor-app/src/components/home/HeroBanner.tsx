@@ -35,7 +35,7 @@ const popIn = {
 };
 
 interface HeroBannerProps {
-  /** Name shown on the banner — defaults to "Malik Riaz" */
+  /** Name shown on the banner — defaults to "Karor Ki App Creator" */
   creatorName?:  string;
   /** Sub-label */
   creatorLabel?: string;
@@ -44,7 +44,7 @@ interface HeroBannerProps {
 }
 
 export function HeroBanner({
-  creatorName  = "Malik Riaz",
+  creatorName  = "Karor Ki App",
   creatorLabel = "Official Creator · Trending Now",
   ctaHref      = "/reels",
 }: HeroBannerProps) {

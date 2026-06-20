@@ -71,7 +71,7 @@ const FAQ = [
   },
   {
     q: "Are calls private?",
-    a: "All calls and messages use WebRTC's mandatory DTLS-SRTP encryption — the same standard used by major platforms. Neither Malik Riaz nor any third party can access your call media.",
+    a: "All calls and messages use WebRTC's mandatory DTLS-SRTP encryption — the same standard used by major platforms. Neither Karor Ki App nor any third party can access your call media.",
   },
   {
     q: "What payment methods are accepted?",

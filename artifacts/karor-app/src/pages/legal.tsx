@@ -36,7 +36,7 @@ export default function Legal() {
             </div>
           </div>
           <p className="text-white/60 text-sm leading-relaxed">
-            <strong className="text-white">Malik Riaz is, and will remain, 100% free for every user.</strong>{" "}
+            <strong className="text-white">Karor Ki App is, and will remain, 100% free for every user.</strong>{" "}
             There are no subscription fees, paywalls, premium tiers, or hidden charges of any kind.
             All dramas, movies, reels, live streams, and platform features are accessible at zero cost.
           </p>
@@ -59,7 +59,7 @@ export default function Legal() {
         {/* ── Content Policy ────────────────────────────────────────────────── */}
         <Section icon={<FileText className="w-5 h-5 text-primary" />} title="Content Aggregation Policy">
           <p>
-            Malik Riaz is a <strong>video discovery and aggregation platform</strong>. All video
+            Karor Ki App is a <strong>video discovery and aggregation platform</strong>. All video
             content displayed within this application is sourced from third-party providers
             (including but not limited to YouTube Data API v3) and is presented solely for
             informational and entertainment purposes.
@@ -81,7 +81,7 @@ export default function Legal() {
         {/* ── DMCA & Copyright ──────────────────────────────────────────────── */}
         <Section icon={<AlertTriangle className="w-5 h-5 text-yellow-400" />} title="DMCA & Copyright Takedown">
           <p>
-            Malik Riaz respects intellectual property rights and complies with the
+            Karor Ki App respects intellectual property rights and complies with the
             Digital Millennium Copyright Act (DMCA), 17 U.S.C. § 512, and equivalent
             international copyright legislation.
           </p>
@@ -181,7 +181,7 @@ export default function Legal() {
           <p>
             <strong>YouTube Embeds</strong> — Videos play inside YouTube's iFrame player.
             YouTube (Google LLC) may set cookies and collect viewing data under its own
-            privacy policy. Malik Riaz does not receive or store any YouTube-side
+            privacy policy. Karor Ki App does not receive or store any YouTube-side
             analytics or viewer identity data.
           </p>
 
@@ -227,7 +227,7 @@ export default function Legal() {
         </div>
 
         <p className="text-center text-white/20 text-xs pb-4">
-          © {new Date().getFullYear()} Malik Riaz · All rights reserved ·{" "}
+          © {new Date().getFullYear()} Karor Ki App · All rights reserved ·{" "}
           <Link href="/" className="underline hover:text-white/40 transition-colors">
             Back to Home
           </Link>

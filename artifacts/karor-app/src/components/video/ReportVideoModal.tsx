@@ -118,7 +118,7 @@ export function ReportVideoModal({ videoId, videoTitle, videoUrl, onClose }: Rep
               <p className="text-white font-semibold text-lg">Report Submitted</p>
               <p className="text-white/50 text-sm mt-1.5 leading-relaxed">
                 Our moderation team will review this within 24 hours.
-                Thank you for keeping Malik Riaz safe.
+                Thank you for keeping Karor Ki App safe.
               </p>
             </div>
             <div className="flex items-center gap-1.5 text-white/30 text-xs mt-2">

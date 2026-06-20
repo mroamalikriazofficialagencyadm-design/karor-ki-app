@@ -387,8 +387,8 @@ function ReferralCashbackSection() {
   const shareLink = () => {
     if (navigator.share) {
       void navigator.share({
-        title:  "Earn real money — Malik Riaz Referral",
-        text:   "Join via my link and sign up to any broker through Malik Riaz. Every rupee the broker pays goes 100% to you — I keep nothing!",
+        title:  "Earn real money — Karor Ki App Referral",
+        text:   "Join via my link and sign up to any broker through Karor Ki App. Every rupee the broker pays goes 100% to you — I keep nothing!",
         url:    REFERRAL_LINK,
       });
     } else {
@@ -428,7 +428,7 @@ function ReferralCashbackSection() {
           <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/6 px-4 py-3 flex items-start gap-2.5">
             <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
             <p className="text-emerald-300/80 text-xs leading-relaxed">
-              <strong className="text-emerald-300">Our promise:</strong> Whatever the broker pays us for your referral, 100% goes directly to you. Malik Riaz takes zero cut — not a single rupee.
+              <strong className="text-emerald-300">Our promise:</strong> Whatever the broker pays us for your referral, 100% goes directly to you. Karor Ki App takes zero cut — not a single rupee.
             </p>
           </div>
 
@@ -436,7 +436,7 @@ function ReferralCashbackSection() {
           <div className="space-y-2.5">
             {[
               { icon: "🔗", title: "Share your referral link",        desc: "Send it to anyone — friends, family, social media" },
-              { icon: "✅", title: "They sign up via your link",       desc: "They join any broker through Malik Riaz" },
+              { icon: "✅", title: "They sign up via your link",       desc: "They join any broker through Karor Ki App" },
               { icon: "💸", title: "Broker pays us an affiliate fee",  desc: "Every licensed broker pays a referral commission" },
               { icon: "💰", title: "100% goes to you — we keep ₹0",  desc: "Full amount transferred, no platform deduction ever" },
             ].map(({ icon, title, desc }) => (
@@ -757,7 +757,7 @@ export default function TradingPage() {
           <p className="text-white/40 font-semibold text-sm flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-yellow-500/60" /> Full Risk Disclosure
           </p>
-          <p>Malik Riaz is not a financial services provider, investment advisor, or broker. All market data, pricing information, and trading platform links are provided for informational and referral purposes only.</p>
+          <p>Karor Ki App is not a financial services provider, investment advisor, or broker. All market data, pricing information, and trading platform links are provided for informational and referral purposes only.</p>
           <p>Cryptocurrency trading involves substantial risk of financial loss. Prices are highly volatile and can decline rapidly. Past performance of any asset does not guarantee future results. You should only invest funds that you can afford to lose in their entirety.</p>
           <p>The trading platforms linked in this section are independent third-party services. We do not operate, control, or take responsibility for their services, terms, fees, or regulatory status. Always verify a platform's regulatory status in your jurisdiction before depositing funds.</p>
           <p>We are not liable for any financial losses incurred through the use of platforms accessed via this app. This content does not constitute financial advice under any applicable law or regulation.</p>

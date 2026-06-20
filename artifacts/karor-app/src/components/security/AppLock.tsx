@@ -166,7 +166,7 @@ export function AppLock({ lockState, children }: Props) {
 
               <div className="flex items-center gap-1.5 text-white/15 text-[10px]">
                 <ShieldCheck className="w-3 h-3" />
-                Protected by Malik Riaz Security
+                Protected by Karor Security
               </div>
             </div>
           </motion.div>

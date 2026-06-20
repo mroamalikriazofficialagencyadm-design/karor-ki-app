@@ -63,10 +63,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
         <div className="container mx-auto px-4 flex flex-col md:flex-row items-center justify-between gap-6 text-sm text-muted-foreground">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded bg-primary/20 flex items-center justify-center text-primary font-bold text-xs">MRG</div>
-            <span className="font-semibold text-white/80">Malik Riaz</span>
+            <span className="font-semibold text-white/80">Karor Ki App</span>
           </div>
           <div className="flex items-center gap-4 flex-wrap justify-center">
-            <p>© {new Date().getFullYear()} Malik Riaz · 195 Countries · All rights reserved.</p>
+            <p>© {new Date().getFullYear()} Karor Ki App · 195 Countries · All rights reserved.</p>
             <a href="/legal" className="underline hover:text-white/70 transition-colors whitespace-nowrap">Legal &amp; DMCA</a>
           </div>
         </div>

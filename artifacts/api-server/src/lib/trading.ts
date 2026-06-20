@@ -358,7 +358,7 @@ export function getGuides(): TradingGuide[] {
       content:    `
 <div style="font-family:system-ui,-apple-system,sans-serif;color:#e0e0e0;line-height:1.7;padding:20px;max-width:720px;margin:auto;background:#0a0a12;min-height:100vh">
 <h1 style="color:#FFD700;font-size:24px;margin-bottom:8px">₿ What is Cryptocurrency?</h1>
-<p style="color:#888;font-size:13px;margin-bottom:24px">Beginner · 5 min read · Malik Riaz Learning Center</p>
+<p style="color:#888;font-size:13px;margin-bottom:24px">Beginner · 5 min read · Karor Ki App Learning Center</p>
 <hr style="border-color:#ffffff15;margin-bottom:24px"/>
 
 <h2 style="color:#ffffff;font-size:18px">The Simple Explanation</h2>
