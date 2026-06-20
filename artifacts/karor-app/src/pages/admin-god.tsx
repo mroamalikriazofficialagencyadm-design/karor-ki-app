@@ -16,6 +16,7 @@ import {
   Loader2, AlertCircle, ChevronDown, ChevronUp, Radio, Tv, PlaySquare,
   Ban, LogOut, Star, Crown, Activity, Zap, Server, Bot, TrendingUp,
   Save, ExternalLink, Copy, RotateCcw, CheckCircle2, XCircle,
+  Terminal, CloudUpload, Network, KeyRound,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
@@ -2397,8 +2398,344 @@ function ServerStatsSection({ secret }: { secret: string }) {
   );
 }
 
+// ─── VPS Config types ──────────────────────────────────────────────────────────
+interface VpsConfig {
+  id: number; label: string; ip: string; port: string; username: string;
+  ssh_key: string | null; ssh_password: string | null;
+  deploy_path: string | null; deploy_command: string | null;
+  health_url: string | null; is_active: boolean; is_routed_live: boolean;
+  last_status: string; last_tested_at: string | null;
+  last_deployed_at: string | null; deploy_log: string | null;
+  notes: string | null; created_at: string;
+}
+const BLANK_VPS = {
+  label: "", ip: "", port: "22", username: "root",
+  ssh_key: "", ssh_password: "",
+  deploy_path: "/app",
+  deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+  health_url: "", notes: "",
+};
+
+function vpsStatusBadge(s: string) {
+  if (s === "connected")  return <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">Connected</span>;
+  if (s === "failed")     return <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-red-500/15 text-red-400 border border-red-500/20">Failed</span>;
+  if (s === "deploying")  return <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-500/15 text-blue-400 border border-blue-500/20 animate-pulse">Deploying…</span>;
+  return <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/[0.06] text-white/40 border border-white/[0.08]">Unchecked</span>;
+}
+
+// ─── VPS Configuration Section ────────────────────────────────────────────────
+function VpsConfigSection({ secret }: { secret: string }) {
+  const [vps,     setVps]     = useState<VpsConfig[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [showForm, setShowForm] = useState(false);
+  const [editId,  setEditId]  = useState<number | null>(null);
+  const [form,    setForm]    = useState({ ...BLANK_VPS });
+  const [busy,    setBusy]    = useState<Record<number, string>>({});
+  const [logs,    setLogs]    = useState<Record<number, string>>({});
+  const [showLog, setShowLog] = useState<Record<number, boolean>>({});
+  const [msg,     setMsg]     = useState<{ ok: boolean; text: string } | null>(null);
+
+  const flash = (ok: boolean, text: string) => { setMsg({ ok, text }); setTimeout(() => setMsg(null), 5000); };
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const r = await apiFetch("/admin/infrastructure/vps", secret);
+      const d = await r.json() as { vps: VpsConfig[] };
+      setVps(d.vps ?? []);
+    } finally { setLoading(false); }
+  }, [secret]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  async function save() {
+    try {
+      if (editId) {
+        await apiFetch(`/admin/infrastructure/vps/${editId}`, secret, { method: "PUT", body: JSON.stringify(form) });
+        flash(true, "VPS updated");
+      } else {
+        await apiFetch("/admin/infrastructure/vps", secret, { method: "POST", body: JSON.stringify(form) });
+        flash(true, "VPS added");
+      }
+      setShowForm(false); setEditId(null); setForm({ ...BLANK_VPS });
+      await load();
+    } catch { flash(false, "Save failed"); }
+  }
+
+  async function remove(id: number) {
+    if (!confirm("Delete this VPS config?")) return;
+    await apiFetch(`/admin/infrastructure/vps/${id}`, secret, { method: "DELETE" });
+    flash(true, "Deleted"); await load();
+  }
+
+  async function testSsh(id: number) {
+    setBusy(b => ({ ...b, [id]: "test" }));
+    try {
+      const r  = await apiFetch(`/admin/infrastructure/vps/${id}/test`, secret, { method: "POST" });
+      const d  = await r.json() as { ok: boolean; output: string; durationMs: number };
+      setLogs(l => ({ ...l, [id]: d.output }));
+      setShowLog(s => ({ ...s, [id]: true }));
+      flash(d.ok, d.ok ? `Connected in ${d.durationMs} ms` : "SSH connection failed");
+      await load();
+    } catch { flash(false, "Test request failed"); }
+    finally { setBusy(b => { const n = { ...b }; delete n[id]; return n; }); }
+  }
+
+  async function deploy(id: number) {
+    if (!confirm("Run deploy command on this VPS now?")) return;
+    setBusy(b => ({ ...b, [id]: "deploy" }));
+    try {
+      const r = await apiFetch(`/admin/infrastructure/vps/${id}/deploy`, secret, { method: "POST" });
+      const d = await r.json() as { ok: boolean; output: string; durationMs: number };
+      setLogs(l => ({ ...l, [id]: d.output }));
+      setShowLog(s => ({ ...s, [id]: true }));
+      flash(d.ok, d.ok ? `Deploy finished in ${(d.durationMs / 1000).toFixed(1)} s` : "Deploy command failed");
+      await load();
+    } catch { flash(false, "Deploy request failed"); }
+    finally { setBusy(b => { const n = { ...b }; delete n[id]; return n; }); }
+  }
+
+  async function toggleRoute(id: number, current: boolean) {
+    const routed = !current;
+    await apiFetch(`/admin/infrastructure/vps/${id}/route`, secret, { method: "PUT", body: JSON.stringify({ routed }) });
+    flash(true, routed ? "Traffic routing ENABLED for this VPS" : "Traffic routing disabled");
+    await load();
+  }
+
+  function startEdit(v: VpsConfig) {
+    setEditId(v.id);
+    setForm({ label: v.label, ip: v.ip, port: v.port, username: v.username,
+              ssh_key: "", ssh_password: "",
+              deploy_path: v.deploy_path ?? "/app",
+              deploy_command: v.deploy_command ?? "",
+              health_url: v.health_url ?? "", notes: v.notes ?? "" });
+    setShowForm(true);
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Header row */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h3 className="text-white font-semibold text-sm flex items-center gap-2">
+            <Terminal className="w-4 h-4 text-cyan-400" /> VPS / External Servers
+          </h3>
+          <p className="text-white/30 text-xs mt-0.5">SSH-based deployment · Live traffic routing · DigitalOcean · Hetzner</p>
+        </div>
+        <button onClick={() => { setShowForm(true); setEditId(null); setForm({ ...BLANK_VPS }); }}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 border border-cyan-500/20 transition-colors">
+          <Plus className="w-3.5 h-3.5" /> Add VPS
+        </button>
+      </div>
+
+      {/* Flash */}
+      {msg && (
+        <div className={cn("flex items-center gap-2 px-3 py-2 rounded-xl text-xs border",
+          msg.ok ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20" : "bg-red-500/10 text-red-400 border-red-500/20")}>
+          {msg.ok ? <CheckCircle2 className="w-3.5 h-3.5" /> : <XCircle className="w-3.5 h-3.5" />}
+          {msg.text}
+        </div>
+      )}
+
+      {/* Add / Edit form */}
+      {showForm && (
+        <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
+          className="bg-white/[0.03] border border-cyan-500/20 rounded-2xl p-4 space-y-3">
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-cyan-400 font-semibold text-xs">{editId ? "Edit VPS" : "New VPS"}</span>
+            <button onClick={() => setShowForm(false)}><X className="w-4 h-4 text-white/40 hover:text-white/70" /></button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {([
+              ["label",    "Label / Nickname", "My DigitalOcean VPS"],
+              ["ip",       "IP Address",       "192.168.1.1"],
+              ["port",     "SSH Port",         "22"],
+              ["username", "SSH Username",     "root"],
+            ] as [keyof typeof form, string, string][]).map(([k, label, ph]) => (
+              <div key={k}>
+                <label className="block text-white/40 text-[10px] mb-1">{label}</label>
+                <input value={form[k]} onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))}
+                  placeholder={ph}
+                  className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-white/20 focus:outline-none focus:border-cyan-500/40" />
+              </div>
+            ))}
+          </div>
+          {/* SSH Auth */}
+          <div>
+            <label className="flex items-center gap-1 text-white/40 text-[10px] mb-1"><KeyRound className="w-3 h-3" /> SSH Private Key (PEM)</label>
+            <textarea rows={4} value={form.ssh_key}
+              onChange={e => setForm(f => ({ ...f, ssh_key: e.target.value }))}
+              placeholder={"-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----"}
+              className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-white/20 focus:outline-none focus:border-cyan-500/40 font-mono resize-none" />
+          </div>
+          <div>
+            <label className="block text-white/40 text-[10px] mb-1">SSH Password (if no key)</label>
+            <input type="password" value={form.ssh_password}
+              onChange={e => setForm(f => ({ ...f, ssh_password: e.target.value }))}
+              placeholder="Leave blank to use key above"
+              className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-white/20 focus:outline-none focus:border-cyan-500/40" />
+          </div>
+          {/* Deploy settings */}
+          <div>
+            <label className="block text-white/40 text-[10px] mb-1">Deploy Path</label>
+            <input value={form.deploy_path}
+              onChange={e => setForm(f => ({ ...f, deploy_path: e.target.value }))}
+              placeholder="/app"
+              className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-white/20 focus:outline-none focus:border-cyan-500/40" />
+          </div>
+          <div>
+            <label className="flex items-center gap-1 text-white/40 text-[10px] mb-1"><CloudUpload className="w-3 h-3" /> Deploy Command</label>
+            <input value={form.deploy_command}
+              onChange={e => setForm(f => ({ ...f, deploy_command: e.target.value }))}
+              placeholder="cd /app && git pull && pnpm install && pm2 restart all"
+              className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-white/20 focus:outline-none focus:border-cyan-500/40 font-mono" />
+          </div>
+          <div>
+            <label className="flex items-center gap-1 text-white/40 text-[10px] mb-1"><Network className="w-3 h-3" /> Health URL (optional)</label>
+            <input value={form.health_url}
+              onChange={e => setForm(f => ({ ...f, health_url: e.target.value }))}
+              placeholder="http://IP:8080/api/healthz"
+              className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-white/20 focus:outline-none focus:border-cyan-500/40" />
+          </div>
+          <div>
+            <label className="block text-white/40 text-[10px] mb-1">Notes</label>
+            <input value={form.notes}
+              onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
+              placeholder="DigitalOcean nyc1 — production node"
+              className="w-full bg-white/[0.04] border border-white/[0.08] rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-white/20 focus:outline-none focus:border-cyan-500/40" />
+          </div>
+          <button onClick={save}
+            className="w-full py-2 rounded-xl text-xs font-semibold bg-cyan-500/15 text-cyan-400 hover:bg-cyan-500/25 border border-cyan-500/20 transition-colors">
+            <Save className="w-3.5 h-3.5 inline mr-1.5" />{editId ? "Save Changes" : "Add VPS"}
+          </button>
+        </motion.div>
+      )}
+
+      {/* Empty state */}
+      {!loading && vps.length === 0 && !showForm && (
+        <div className="text-center py-12 bg-white/[0.02] border border-dashed border-white/[0.06] rounded-2xl">
+          <Terminal className="w-8 h-8 text-white/20 mx-auto mb-2" />
+          <p className="text-white/30 text-sm">No VPS configured yet</p>
+          <p className="text-white/20 text-xs mt-1">Add a DigitalOcean or Hetzner VPS to enable one-click deployment</p>
+        </div>
+      )}
+
+      {/* VPS Cards */}
+      <div className="space-y-3">
+        {vps.map(v => (
+          <motion.div key={v.id} layout
+            className="bg-white/[0.03] border border-white/[0.06] rounded-2xl p-4 space-y-3">
+            {/* Card header */}
+            <div className="flex items-start gap-3">
+              <div className="w-8 h-8 rounded-lg bg-cyan-500/10 flex items-center justify-center shrink-0 mt-0.5">
+                <Server className="w-4 h-4 text-cyan-400" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-white font-semibold text-sm">{v.label}</span>
+                  {vpsStatusBadge(v.last_status)}
+                  {v.is_routed_live && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/20 animate-pulse">
+                      ● Live Traffic
+                    </span>
+                  )}
+                </div>
+                <p className="text-white/40 text-xs mt-0.5 font-mono">
+                  {v.username}@{v.ip}:{v.port}
+                </p>
+                {v.last_tested_at && (
+                  <p className="text-white/25 text-[10px] mt-0.5">
+                    Last tested {new Date(v.last_tested_at).toLocaleString()}
+                  </p>
+                )}
+              </div>
+              {/* Edit / Delete */}
+              <div className="flex items-center gap-1 shrink-0">
+                <button onClick={() => startEdit(v)}
+                  className="p-1.5 rounded-lg hover:bg-white/[0.06] text-white/40 hover:text-white/70 transition-colors">
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button onClick={() => remove(v.id)}
+                  className="p-1.5 rounded-lg hover:bg-red-500/10 text-white/40 hover:text-red-400 transition-colors">
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Action bar */}
+            <div className="flex items-center gap-2 flex-wrap">
+              {/* Test SSH */}
+              <button onClick={() => testSsh(v.id)} disabled={!!busy[v.id]}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20 transition-colors disabled:opacity-50">
+                {busy[v.id] === "test"
+                  ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  : <Terminal className="w-3.5 h-3.5" />}
+                Test SSH
+              </button>
+              {/* Deploy */}
+              <button onClick={() => deploy(v.id)} disabled={!!busy[v.id]}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-blue-500/10 text-blue-400 hover:bg-blue-500/20 border border-blue-500/20 transition-colors disabled:opacity-50">
+                {busy[v.id] === "deploy"
+                  ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  : <CloudUpload className="w-3.5 h-3.5" />}
+                {busy[v.id] === "deploy" ? "Deploying…" : "Deploy Now"}
+              </button>
+              {/* Route traffic toggle */}
+              <button onClick={() => toggleRoute(v.id, v.is_routed_live)}
+                className={cn("flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ml-auto",
+                  v.is_routed_live
+                    ? "bg-amber-500/15 text-amber-400 border-amber-500/25 hover:bg-amber-500/25"
+                    : "bg-white/[0.04] text-white/40 border-white/[0.08] hover:text-white/70")}>
+                <Network className="w-3.5 h-3.5" />
+                {v.is_routed_live ? "Live Route: ON" : "Route Traffic"}
+              </button>
+            </div>
+
+            {/* Deploy info row */}
+            {v.deploy_command && (
+              <div className="flex items-center gap-2">
+                <code className="flex-1 text-[10px] text-white/30 font-mono bg-white/[0.03] px-2 py-1 rounded-lg truncate">
+                  {v.deploy_command}
+                </code>
+                {(logs[v.id] ?? v.deploy_log) && (
+                  <button onClick={() => setShowLog(s => ({ ...s, [v.id]: !s[v.id] }))}
+                    className="shrink-0 flex items-center gap-1 text-[10px] text-white/40 hover:text-white/70">
+                    {showLog[v.id] ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                    Log
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Deploy log */}
+            {showLog[v.id] && (logs[v.id] ?? v.deploy_log) && (
+              <pre className="bg-black/40 border border-white/[0.06] rounded-xl p-3 text-[10px] text-emerald-400 font-mono overflow-x-auto max-h-48 overflow-y-auto whitespace-pre-wrap">
+                {logs[v.id] ?? v.deploy_log}
+              </pre>
+            )}
+          </motion.div>
+        ))}
+      </div>
+
+      {/* Orchestrator note */}
+      {vps.some(v => v.is_routed_live) && (
+        <div className="flex items-start gap-2.5 px-3 py-3 bg-amber-500/[0.06] border border-amber-500/20 rounded-xl">
+          <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <p className="text-amber-400 text-xs font-semibold">VPS Live Routing Active</p>
+            <p className="text-white/40 text-xs mt-0.5">
+              Point your DNS / reverse proxy (Cloudflare / nginx) to the VPS IP to complete the traffic switch.
+              The orchestrator will include this server in its health pool once a health URL is configured.
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Server Hub Tab ───────────────────────────────────────────────────────────
-type SHSubTab = "inventory" | "health" | "routing" | "stats";
+type SHSubTab = "inventory" | "health" | "routing" | "stats" | "vps";
 function ServerHubTab({ secret }: { secret: string }) {
   const [sub, setSub] = useState<SHSubTab>("inventory");
   const SH_TABS: { id: SHSubTab; label: string; icon: React.FC<{ className?: string }> }[] = [
@@ -2406,6 +2743,7 @@ function ServerHubTab({ secret }: { secret: string }) {
     { id: "health",    label: "Health",     icon: Activity },
     { id: "routing",   label: "Routing",    icon: Zap },
     { id: "stats",     label: "Stats",      icon: TrendingUp },
+    { id: "vps",       label: "VPS",        icon: Terminal },
   ];
   return (
     <div className="space-y-4">
@@ -2441,6 +2779,7 @@ function ServerHubTab({ secret }: { secret: string }) {
       {sub === "health"    && <ServerHealthSection    secret={secret} />}
       {sub === "routing"   && <RoutingConfigSection   secret={secret} />}
       {sub === "stats"     && <ServerStatsSection     secret={secret} />}
+      {sub === "vps"       && <VpsConfigSection       secret={secret} />}
     </div>
   );
 }

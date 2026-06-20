@@ -21,6 +21,7 @@ import { pool } from "@workspace/db";
 import { runHealthChecks, probeServer, getHealthCheckerStatus } from "../lib/health-checker.js";
 import { getOrchestratorStatus } from "../lib/server-orchestrator.js";
 import { getAdminSecret } from "../lib/admin-secret.js";
+import { testSshConnection, runDeployCommand } from "../lib/vps-ssh.js";
 
 const router: IRouter = Router();
 
@@ -314,6 +315,207 @@ router.get("/admin/infrastructure/orchestrator", (req: Request, res: Response) =
 router.get("/admin/infrastructure/health-cache", (req: Request, res: Response) => {
   if (!requireAdmin(req, res)) return;
   res.json(getHealthCheckerStatus());
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// VPS / External Server Management
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// ── GET /api/admin/infrastructure/vps — list all VPS configs (SSH key masked) ─
+router.get("/admin/infrastructure/vps", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const { rows } = await pool.query(`
+      SELECT id, label, ip, port, username,
+             CASE WHEN ssh_key      IS NOT NULL THEN '••••••••' ELSE NULL END AS ssh_key,
+             CASE WHEN ssh_password IS NOT NULL THEN '••••'     ELSE NULL END AS ssh_password,
+             deploy_path, deploy_command, health_url,
+             is_active, is_routed_live, last_status,
+             last_tested_at, last_deployed_at, deploy_log, notes, created_at
+      FROM vps_configs ORDER BY created_at DESC
+    `);
+    res.json({ vps: rows });
+  } catch (err) {
+    req.log.error({ err }, "infrastructure/vps GET failed");
+    res.status(500).json({ error: "Failed to fetch VPS configs" });
+  }
+});
+
+// ── POST /api/admin/infrastructure/vps — create a new VPS config ─────────────
+router.post("/admin/infrastructure/vps", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const {
+      label, ip,
+      port = "22", username = "root",
+      ssh_key, ssh_password,
+      deploy_path = "/app",
+      deploy_command, health_url, notes,
+    } = req.body as Record<string, string | undefined>;
+
+    if (!label || !ip) {
+      res.status(400).json({ error: "label and ip are required" }); return;
+    }
+
+    const { rows } = await pool.query(`
+      INSERT INTO vps_configs
+        (label, ip, port, username, ssh_key, ssh_password,
+         deploy_path, deploy_command, health_url, notes)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+      RETURNING id, label, ip, port, username,
+                deploy_path, deploy_command, health_url,
+                is_active, is_routed_live, last_status, notes, created_at
+    `, [label, ip, port, username,
+        ssh_key || null, ssh_password || null,
+        deploy_path, deploy_command || null, health_url || null, notes || null]);
+
+    res.json({ ok: true, vps: rows[0] });
+  } catch (err) {
+    req.log.error({ err }, "infrastructure/vps POST failed");
+    res.status(500).json({ error: "Failed to create VPS config" });
+  }
+});
+
+// ── PUT /api/admin/infrastructure/vps/:id — update a VPS config ──────────────
+router.put("/admin/infrastructure/vps/:id", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const id = parseInt(String(req.params["id"] ?? "0"), 10);
+    const {
+      label, ip, port, username,
+      ssh_key, ssh_password,
+      deploy_path, deploy_command, health_url,
+      is_active, notes,
+    } = req.body as Record<string, unknown>;
+
+    await pool.query(`
+      UPDATE vps_configs SET
+        label          = COALESCE($1,  label),
+        ip             = COALESCE($2,  ip),
+        port           = COALESCE($3,  port),
+        username       = COALESCE($4,  username),
+        ssh_key        = CASE WHEN $5::text IS NOT NULL THEN $5::text ELSE ssh_key        END,
+        ssh_password   = CASE WHEN $6::text IS NOT NULL THEN $6::text ELSE ssh_password   END,
+        deploy_path    = COALESCE($7,  deploy_path),
+        deploy_command = COALESCE($8,  deploy_command),
+        health_url     = COALESCE($9,  health_url),
+        is_active      = COALESCE($10, is_active),
+        notes          = COALESCE($11, notes),
+        updated_at     = NOW()
+      WHERE id = $12
+    `, [label ?? null, ip ?? null, port ?? null, username ?? null,
+        ssh_key ?? null, ssh_password ?? null,
+        deploy_path ?? null, deploy_command ?? null,
+        health_url ?? null, is_active ?? null, notes ?? null, id]);
+
+    res.json({ ok: true });
+  } catch (err) {
+    req.log.error({ err }, "infrastructure/vps PUT failed");
+    res.status(500).json({ error: "Failed to update VPS config" });
+  }
+});
+
+// ── DELETE /api/admin/infrastructure/vps/:id — remove a VPS config ───────────
+router.delete("/admin/infrastructure/vps/:id", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    await pool.query("DELETE FROM vps_configs WHERE id = $1", [parseInt(String(req.params["id"] ?? "0"), 10)]);
+    res.json({ ok: true });
+  } catch (err) {
+    req.log.error({ err }, "infrastructure/vps DELETE failed");
+    res.status(500).json({ error: "Failed to delete VPS config" });
+  }
+});
+
+// ── POST /api/admin/infrastructure/vps/:id/test — SSH connectivity check ──────
+router.post("/admin/infrastructure/vps/:id/test", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const id = parseInt(String(req.params["id"] ?? "0"), 10);
+    const { rows } = await pool.query("SELECT * FROM vps_configs WHERE id = $1", [id]);
+    if (!rows[0]) { res.status(404).json({ error: "VPS not found" }); return; }
+
+    const vps = rows[0] as Record<string, string | null>;
+    const result = await testSshConnection({
+      ip:          vps["ip"]!,
+      port:        parseInt(vps["port"] ?? "22", 10),
+      username:    vps["username"] ?? "root",
+      sshKey:      vps["ssh_key"],
+      sshPassword: vps["ssh_password"],
+    });
+
+    await pool.query(
+      "UPDATE vps_configs SET last_status=$1, last_tested_at=NOW(), updated_at=NOW() WHERE id=$2",
+      [result.ok ? "connected" : "failed", id],
+    );
+
+    res.json({ ok: result.ok, output: result.output, durationMs: result.durationMs });
+  } catch (err) {
+    req.log.error({ err }, "infrastructure/vps/test failed");
+    res.status(500).json({ error: "SSH test failed" });
+  }
+});
+
+// ── POST /api/admin/infrastructure/vps/:id/deploy — run deploy command ────────
+router.post("/admin/infrastructure/vps/:id/deploy", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const id = parseInt(String(req.params["id"] ?? "0"), 10);
+    const { rows } = await pool.query("SELECT * FROM vps_configs WHERE id = $1", [id]);
+    if (!rows[0]) { res.status(404).json({ error: "VPS not found" }); return; }
+
+    const vps = rows[0] as Record<string, string | null>;
+    if (!vps["deploy_command"]) {
+      res.status(400).json({ error: "No deploy command configured for this VPS" }); return;
+    }
+
+    await pool.query(
+      "UPDATE vps_configs SET last_status='deploying', updated_at=NOW() WHERE id=$1", [id],
+    );
+
+    const result = await runDeployCommand({
+      ip:          vps["ip"]!,
+      port:        parseInt(vps["port"] ?? "22", 10),
+      username:    vps["username"] ?? "root",
+      sshKey:      vps["ssh_key"],
+      sshPassword: vps["ssh_password"],
+    }, vps["deploy_command"]);
+
+    await pool.query(
+      `UPDATE vps_configs
+       SET last_status=$1, last_deployed_at=NOW(), deploy_log=$2, updated_at=NOW()
+       WHERE id=$3`,
+      [result.ok ? "connected" : "failed", result.output.slice(0, 4000), id],
+    );
+
+    res.json({ ok: result.ok, output: result.output, durationMs: result.durationMs });
+  } catch (err) {
+    req.log.error({ err }, "infrastructure/vps/deploy failed");
+    res.status(500).json({ error: "Deploy failed" });
+  }
+});
+
+// ── PUT /api/admin/infrastructure/vps/:id/route — toggle live routing ─────────
+// Enabling routing on one VPS clears it on all others (single-active model).
+router.put("/admin/infrastructure/vps/:id/route", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const id     = parseInt(String(req.params["id"] ?? "0"), 10);
+    const routed = Boolean((req.body as { routed?: boolean }).routed);
+
+    if (routed) {
+      await pool.query("UPDATE vps_configs SET is_routed_live=false, is_active=false, updated_at=NOW()");
+    }
+    await pool.query(
+      "UPDATE vps_configs SET is_routed_live=$1, is_active=$2, updated_at=NOW() WHERE id=$3",
+      [routed, routed, id],
+    );
+
+    res.json({ ok: true, routed });
+  } catch (err) {
+    req.log.error({ err }, "infrastructure/vps/route failed");
+    res.status(500).json({ error: "Failed to update routing" });
+  }
 });
 
 // ── GET /api/admin/infrastructure/stats — per-server traffic & revenue ────────

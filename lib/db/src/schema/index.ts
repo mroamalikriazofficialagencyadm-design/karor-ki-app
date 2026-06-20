@@ -30,3 +30,4 @@ export * from "./admin-wallet";
 export * from "./site-settings";
 export * from "./admin-notifications";
 export * from "./server-configs";
+export * from "./vps-configs";
