@@ -3304,6 +3304,472 @@ function VpsConfigSection({
   );
 }
 
+// ─── Diagnostic Report type ───────────────────────────────────────────────────
+interface DiagnosticReport {
+  reportGeneratedAt: string;
+  summary: { total: number; online: number; offline: number; degraded: number; overloaded: number; stale: number; scaleNeeded: boolean };
+  offlineServers:   { id: number; name: string; url: string; failures: number }[];
+  degradedServers:  { id: number; name: string; url: string; responseTimeMs: number | null }[];
+  overloadedServers:{ id: number; name: string; url: string; responseTimeMs: number | null }[];
+  recommendations: string[];
+}
+
+// ─── Centralized Admin Command Center ────────────────────────────────────────
+function CommandCenterSection({ secret }: { secret: string }) {
+  const [droplets,    setDroplets]    = useState<DODroplet[]>([]);
+  const [servers,     setServers]     = useState<ManagedServer[]>([]);
+  const [bots,        setBots]        = useState<BotStatus[]>([]);
+  const [diagnostic,  setDiagnostic]  = useState<DiagnosticReport | null>(null);
+  const [loading,     setLoading]     = useState(true);
+  const [doError,     setDoError]     = useState<string | null>(null);
+  const [toggling,    setToggling]    = useState<string | null>(null);
+  const [triggering,  setTriggering]  = useState<string | null>(null);
+  const [acting,      setActing]      = useState<number | null>(null);
+  const [probing,     setProbing]     = useState<number | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [showDiag,    setShowDiag]    = useState(false);
+  const timerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+
+  const loadAll = useCallback(async () => {
+    const [doRes, srvRes, botRes] = await Promise.allSettled([
+      fetch(api("/admin/droplets"),               { headers: { "X-Admin-Secret": secret } }).then(r => r.json()),
+      fetch(api("/admin/infrastructure/servers"), { headers: { "X-Admin-Secret": secret } }).then(r => r.json()),
+      apiFetch("/bots/team-status", secret),
+    ]);
+    if (doRes.status === "fulfilled") {
+      const d = doRes.value as { droplets?: DODroplet[]; error?: string };
+      if (String(d.error ?? "").includes("DO_API_TOKEN")) { setDoError("DO_API_TOKEN not configured"); }
+      else { setDroplets(d.droplets ?? []); setDoError(null); }
+    }
+    if (srvRes.status === "fulfilled") {
+      setServers(((srvRes.value as { servers?: ManagedServer[] }).servers) ?? []);
+    }
+    if (botRes.status === "fulfilled") {
+      const d = botRes.value as { contentBots?: BotStatus[]; utilityBots?: BotStatus[] };
+      setBots([...(d.contentBots ?? []), ...(d.utilityBots ?? [])]);
+    }
+    setLoading(false);
+  }, [secret]);
+
+  useEffect(() => {
+    void loadAll();
+    timerRef.current = setInterval(() => void loadAll(), 30_000);
+    return () => clearInterval(timerRef.current);
+  }, [loadAll]);
+
+  async function doAction(id: number, type: "power_on" | "power_off" | "reboot" | "shutdown") {
+    setActing(id);
+    try {
+      await apiFetch(`/admin/droplets/${id}/action`, secret, { method: "POST", body: JSON.stringify({ type }) });
+      toast(`Droplet ${type.replace("_", " ")} triggered`);
+      setTimeout(() => void loadAll(), 3000);
+    } catch (e) { toast(String(e), false); }
+    setActing(null);
+  }
+
+  async function probeServer(id: number) {
+    setProbing(id);
+    try {
+      await fetch(api(`/admin/infrastructure/servers/${id}/probe`), { headers: { "X-Admin-Secret": secret } });
+      void loadAll();
+      toast("Probe complete — status updated");
+    } catch (e) { toast(String(e), false); }
+    setProbing(null);
+  }
+
+  async function toggleBot(section: string, cur: boolean) {
+    setToggling(section);
+    try {
+      await apiFetch("/bots/toggle", secret, { method: "PUT", body: JSON.stringify({ section, enabled: !cur }) });
+      setBots(prev => prev.map(b => b.section === section ? { ...b, enabled: !cur } : b));
+      toast(`${section} ${!cur ? "enabled ✓" : "disabled"}`);
+    } catch (e) { toast(String(e), false); }
+    setToggling(null);
+  }
+
+  async function triggerBotNow(section: string) {
+    setTriggering(section);
+    try {
+      await apiFetch(`/bots/trigger/${section}`, secret, { method: "POST" });
+      toast(`${section} triggered ⚡`);
+      setTimeout(() => void loadAll(), 2000);
+    } catch (e) { toast(String(e), false); }
+    setTriggering(null);
+  }
+
+  async function allBotsToggle(enable: boolean) {
+    for (const b of bots) {
+      if (VALID_SECTIONS.includes(b.section)) {
+        await apiFetch("/bots/toggle", secret, { method: "PUT", body: JSON.stringify({ section: b.section, enabled: enable }) }).catch(() => {});
+      }
+    }
+    await loadAll();
+    toast(enable ? "All bots enabled ✓" : "All bots disabled");
+  }
+
+  async function runDiagnostic() {
+    setDiagLoading(true);
+    try {
+      const d = await apiFetch("/admin/infrastructure/diagnostic", secret) as DiagnosticReport;
+      setDiagnostic(d);
+      setShowDiag(true);
+    } catch (e) { toast(String(e), false); }
+    setDiagLoading(false);
+  }
+
+  const activeDroplets  = droplets.filter(d => d.status === "active").length;
+  const onlineServers   = servers.filter(s => s.health_status === "online").length;
+  const enabledBots     = bots.filter(b => b.enabled).length;
+  const runningBots     = bots.filter(b => b.isRunning).length;
+
+  if (loading) return (
+    <div className="flex items-center justify-center h-48">
+      <Loader2 className="w-5 h-5 text-white/30 animate-spin" />
+    </div>
+  );
+
+  return (
+    <div className="space-y-6">
+
+      {/* ── Global Status Bar ─────────────────────────────────────── */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {([
+          { label: "Droplets Online",  value: `${activeDroplets}/${droplets.length}`,  color: "text-emerald-400", icon: Server   },
+          { label: "Servers Healthy",  value: `${onlineServers}/${servers.length}`,    color: "text-cyan-400",    icon: Activity },
+          { label: "Bots Active",      value: `${enabledBots}/${bots.length}`,          color: "text-violet-400",  icon: Bot      },
+          { label: "Running Now",      value: String(runningBots),                      color: "text-amber-400",   icon: Zap      },
+        ] as { label: string; value: string; color: string; icon: React.FC<{ className?: string }> }[]).map(s => (
+          <div key={s.label} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3">
+            <s.icon className={cn("w-4 h-4 mb-1", s.color)} />
+            <p className={cn("text-xl font-bold font-mono", s.color)}>{s.value}</p>
+            <p className="text-white/30 text-xs mt-0.5">{s.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* ── DO Droplets Table ─────────────────────────────────────── */}
+      <section>
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="text-white/80 text-sm font-semibold flex items-center gap-2">
+            <CloudUpload className="w-4 h-4 text-cyan-400" /> DigitalOcean Droplets
+          </h3>
+          <div className="flex items-center gap-2">
+            <span className="text-white/20 text-xs">Auto-refreshes 30s</span>
+            <button onClick={() => void loadAll()} className="p-1 rounded-lg bg-white/5 border border-white/10 text-white/40 hover:text-white transition-colors">
+              <RefreshCw className="w-3 h-3" />
+            </button>
+          </div>
+        </div>
+
+        {doError === "DO_API_TOKEN not configured" ? (
+          <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] p-6 text-center">
+            <Server className="w-8 h-8 text-white/20 mx-auto mb-2" />
+            <p className="text-white/50 text-sm font-medium">DigitalOcean not connected</p>
+            <p className="text-white/25 text-xs mt-1 mb-3">Add <code className="text-amber-400 font-mono">DO_API_TOKEN</code> in Secrets (Publishing pane) to see live droplet data</p>
+            <p className="text-white/20 text-[11px]">Get it from: digitalocean.com → API → Generate New Token</p>
+          </div>
+        ) : doError ? (
+          <div className="rounded-xl bg-red-500/10 border border-red-500/20 p-3 flex items-center gap-2 text-sm">
+            <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+            <span className="text-red-300">{doError}</span>
+          </div>
+        ) : droplets.length === 0 ? (
+          <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-6 text-center">
+            <Server className="w-6 h-6 text-white/20 mx-auto mb-1" />
+            <p className="text-white/30 text-sm">No droplets found in your DigitalOcean account</p>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-white/[0.08] overflow-x-auto">
+            <table className="w-full text-xs min-w-[540px]">
+              <thead>
+                <tr className="border-b border-white/[0.06] bg-white/[0.03]">
+                  {["Server / IP", "Status", "vCPU", "RAM", "Disk", "Region", "Actions"].map(h => (
+                    <th key={h} className={cn("px-3 py-2 text-white/30 font-medium", h === "Actions" ? "text-right" : "text-left")}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {droplets.map((d, i) => {
+                  const isActive = d.status === "active";
+                  const busy     = acting === d.id;
+                  const pubIP    = d.networks.v4.find(n => n.type === "public")?.ip_address ?? "—";
+                  const ramLabel = d.memory >= 1024 ? `${d.memory / 1024}GB` : `${d.memory}MB`;
+                  return (
+                    <tr key={d.id} className={cn("border-b border-white/[0.04] transition-colors", i % 2 === 0 ? "bg-white/[0.01]" : "", isActive ? "hover:bg-emerald-500/[0.03]" : "hover:bg-red-500/[0.03]")}>
+                      <td className="px-3 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", isActive ? "bg-emerald-400 animate-pulse" : "bg-red-400")} />
+                          <div>
+                            <p className="text-white/80 font-medium">{d.name}</p>
+                            <p className="text-white/25 font-mono text-[10px]">{pubIP}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span className={cn("px-1.5 py-0.5 rounded border text-[10px] font-bold uppercase", isActive ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400" : "bg-red-500/10 border-red-500/20 text-red-400")}>
+                          {isActive ? "Active" : "Inactive"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-white/50 font-mono">{d.vcpus}</td>
+                      <td className="px-3 py-2.5 text-white/50 font-mono">{ramLabel}</td>
+                      <td className="px-3 py-2.5 text-white/50 font-mono">{d.disk}GB</td>
+                      <td className="px-3 py-2.5 text-white/40">{d.region.name}</td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex items-center justify-end gap-1 flex-wrap">
+                          {busy ? <Loader2 className="w-3.5 h-3.5 text-white/30 animate-spin" /> : (
+                            <>
+                              {isActive ? (
+                                <>
+                                  <button onClick={() => void doAction(d.id, "reboot")}
+                                    className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 hover:bg-blue-500/20 transition-colors">
+                                    <RotateCw className="w-2.5 h-2.5" /> Restart
+                                  </button>
+                                  <button onClick={() => void doAction(d.id, "shutdown")}
+                                    className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 transition-colors" title="Shutdown">
+                                    <Power className="w-2.5 h-2.5" />
+                                  </button>
+                                </>
+                              ) : (
+                                <button onClick={() => void doAction(d.id, "power_on")}
+                                  className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors">
+                                  <Power className="w-2.5 h-2.5" /> Fix / On
+                                </button>
+                              )}
+                              <a href={`https://cloud.digitalocean.com/droplets/${d.id}`} target="_blank" rel="noreferrer"
+                                className="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-white/30 hover:text-white transition-colors" title="Open in DO Console">
+                                <ExternalLink className="w-2.5 h-2.5" />
+                              </a>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* ── Internal Server Registry ──────────────────────────────── */}
+      {servers.length > 0 && (
+        <section>
+          <h3 className="text-white/80 text-sm font-semibold flex items-center gap-2 mb-2">
+            <Network className="w-4 h-4 text-violet-400" /> Internal Server Registry
+            <span className="text-white/20 text-[10px] font-normal">(centralized config)</span>
+          </h3>
+          <div className="rounded-xl border border-white/[0.08] overflow-x-auto">
+            <table className="w-full text-xs min-w-[480px]">
+              <thead>
+                <tr className="border-b border-white/[0.06] bg-white/[0.03]">
+                  {["Server", "Health", "Role", "Latency", "Failures", "Actions"].map(h => (
+                    <th key={h} className={cn("px-3 py-2 text-white/30 font-medium", h === "Actions" ? "text-right" : "text-left")}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {servers.map((s, i) => {
+                  const isOnline   = s.health_status === "online";
+                  const isDegraded = s.health_status === "degraded";
+                  const isOffline  = s.health_status === "offline";
+                  const isProbing  = probing === s.id;
+                  const latColor   = s.response_time_ms == null ? "text-white/30"
+                    : s.response_time_ms < 500  ? "text-emerald-400"
+                    : s.response_time_ms < 2000 ? "text-yellow-400"
+                    : "text-red-400";
+                  return (
+                    <tr key={s.id} className={cn("border-b border-white/[0.04]", i % 2 === 0 ? "bg-white/[0.01]" : "")}>
+                      <td className="px-3 py-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className={cn("w-1.5 h-1.5 rounded-full shrink-0",
+                            isOnline ? "bg-emerald-400" : isDegraded ? "bg-yellow-400" : isOffline ? "bg-red-400" : "bg-white/20")} />
+                          <div>
+                            <p className="text-white/80 font-medium">{s.name}</p>
+                            <p className="text-white/25 font-mono text-[10px] truncate max-w-[140px]">{s.url || "—"}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <span className={cn("px-1.5 py-0.5 rounded border text-[10px] font-bold uppercase",
+                          isOnline   ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400"
+                          : isDegraded ? "bg-yellow-500/10 border-yellow-500/20 text-yellow-400"
+                          : isOffline  ? "bg-red-500/10 border-red-500/20 text-red-400"
+                          : "bg-white/5 border-white/10 text-white/30")}>
+                          {s.health_status || "unknown"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-white/40 capitalize">{s.role}</td>
+                      <td className={cn("px-3 py-2.5 font-mono", latColor)}>
+                        {s.response_time_ms != null ? `${s.response_time_ms}ms` : "—"}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-white/40">
+                        {s.consecutive_failures > 0 ? <span className="text-red-400">{s.consecutive_failures}×</span> : <span className="text-emerald-400">✓</span>}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex items-center justify-end gap-1">
+                          <button onClick={() => void probeServer(s.id)} disabled={isProbing}
+                            className="flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 hover:bg-cyan-500/20 disabled:opacity-40 transition-colors">
+                            {isProbing ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Zap className="w-2.5 h-2.5" />}
+                            {isProbing ? "…" : "Probe"}
+                          </button>
+                          {(isOffline || isDegraded) && (
+                            <span className="px-1.5 py-0.5 rounded bg-red-500/10 text-red-400 border border-red-500/20 text-[10px] font-medium">⚠ Fix</span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* ── Bot Control — Direct Server Connection ────────────────── */}
+      <section>
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="text-white/80 text-sm font-semibold flex items-center gap-2">
+            <Bot className="w-4 h-4 text-violet-400" /> Bot Control
+            <span className="text-white/20 text-[10px] font-normal">connected to primary server</span>
+          </h3>
+          <div className="flex gap-1.5">
+            <button onClick={() => void allBotsToggle(true)}
+              className="px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 text-xs font-medium hover:bg-emerald-500/25 border border-emerald-500/20 transition-colors">
+              All ON
+            </button>
+            <button onClick={() => void allBotsToggle(false)}
+              className="px-2 py-1 rounded-lg bg-red-500/15 text-red-400 text-xs font-medium hover:bg-red-500/25 border border-red-500/20 transition-colors">
+              All OFF
+            </button>
+          </div>
+        </div>
+
+        {bots.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-white/10 p-6 text-center">
+            <Bot className="w-7 h-7 text-white/20 mx-auto mb-2" />
+            <p className="text-white/30 text-sm">No bots configured — use the System tab to add bots</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {bots.map(bot => {
+              const meta      = BOT_NAMES[bot.section] ?? { label: bot.section, icon: Bot, color: "text-white/60" };
+              const BotIcon   = meta.icon;
+              const isTogg    = toggling   === bot.section;
+              const isTrigg   = triggering === bot.section;
+              return (
+                <div key={bot.section} className={cn(
+                  "rounded-xl border p-3 transition-all",
+                  bot.enabled ? "border-white/10 bg-white/[0.03]" : "border-white/[0.04] bg-white/[0.01] opacity-55",
+                )}>
+                  <div className="flex items-start justify-between mb-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <BotIcon className={cn("w-3.5 h-3.5", meta.color)} />
+                      <span className="text-white/70 text-xs font-medium leading-tight">{meta.label}</span>
+                    </div>
+                    {bot.isRunning && (
+                      <span className="flex items-center gap-0.5 text-[9px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded px-1 py-0.5 shrink-0">
+                        <span className="w-1 h-1 rounded-full bg-emerald-400 animate-ping inline-block" /> Live
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-white/25 text-[10px] mb-2 leading-tight">
+                    {bot.totalAdded} added · {bot.intervalLabel || "—"}
+                  </p>
+                  <div className="flex gap-1">
+                    <button
+                      onClick={() => void toggleBot(bot.section, bot.enabled)}
+                      disabled={isTogg}
+                      className={cn(
+                        "flex-1 py-1 rounded-lg text-[10px] font-semibold border transition-all flex items-center justify-center gap-1",
+                        bot.enabled
+                          ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/20 hover:bg-emerald-500/25"
+                          : "bg-white/5 text-white/30 border-white/10 hover:text-white/60",
+                      )}>
+                      {isTogg ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : bot.enabled ? <ToggleRight className="w-2.5 h-2.5" /> : <ToggleLeft className="w-2.5 h-2.5" />}
+                      {bot.enabled ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      onClick={() => void triggerBotNow(bot.section)}
+                      disabled={isTrigg || bot.isRunning}
+                      title="Run now"
+                      className="px-2 py-1 rounded-lg border bg-amber-500/10 text-amber-400 border-amber-500/20 hover:bg-amber-500/20 disabled:opacity-40 transition-all flex items-center justify-center">
+                      {isTrigg ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : <Zap className="w-2.5 h-2.5" />}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ── Diagnostic Report ─────────────────────────────────────── */}
+      <section>
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="text-white/80 text-sm font-semibold flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400" /> Diagnostic Report
+          </h3>
+          <button onClick={() => void runDiagnostic()} disabled={diagLoading}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20 hover:bg-amber-500/20 disabled:opacity-50 text-xs font-medium transition-colors">
+            {diagLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Activity className="w-3.5 h-3.5" />}
+            {diagLoading ? "Analyzing…" : "Run Diagnostic"}
+          </button>
+        </div>
+
+        {showDiag && diagnostic ? (
+          <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-4 space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <p className="text-white/30 text-xs">Generated {new Date(diagnostic.reportGeneratedAt).toLocaleTimeString()}</p>
+              {diagnostic.summary.scaleNeeded && (
+                <span className="px-2.5 py-0.5 rounded-full bg-red-500/15 border border-red-500/25 text-red-400 text-xs font-bold animate-pulse">
+                  ⚡ Scaling Recommended
+                </span>
+              )}
+              {!diagnostic.summary.scaleNeeded && (
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium">
+                  ✓ Infrastructure Healthy
+                </span>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+              {([
+                { label: "Total",      value: diagnostic.summary.total,      color: "text-white/60"  },
+                { label: "Online",     value: diagnostic.summary.online,     color: "text-emerald-400"},
+                { label: "Offline",    value: diagnostic.summary.offline,    color: "text-red-400"   },
+                { label: "Degraded",   value: diagnostic.summary.degraded,   color: "text-yellow-400"},
+                { label: "Overloaded", value: diagnostic.summary.overloaded, color: "text-orange-400"},
+                { label: "Stale",      value: diagnostic.summary.stale,      color: "text-white/40"  },
+              ] as { label: string; value: number; color: string }[]).map(p => (
+                <div key={p.label} className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-2 text-center">
+                  <p className={cn("text-lg font-bold font-mono", p.color)}>{p.value}</p>
+                  <p className="text-white/25 text-[9px] mt-0.5">{p.label}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="text-white/30 text-[10px] font-semibold uppercase tracking-wider">Recommendations</p>
+              {diagnostic.recommendations.map((rec, idx) => (
+                <p key={idx} className="text-white/60 text-xs bg-white/[0.02] border border-white/[0.05] rounded-lg px-3 py-2 leading-relaxed">
+                  {rec}
+                </p>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-white/[0.06] bg-white/[0.01] p-5 text-center">
+            <Activity className="w-6 h-6 text-white/20 mx-auto mb-2" />
+            <p className="text-white/25 text-xs">Click "Run Diagnostic" to analyze server health and get scaling recommendations</p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
 // ─── DigitalOcean Droplets Section ───────────────────────────────────────────
 function DODropletsSection({ secret }: { secret: string }) {
   const [droplets, setDroplets] = useState<DODroplet[]>([]);
@@ -3508,19 +3974,20 @@ function DODropletsSection({ secret }: { secret: string }) {
 }
 
 // ─── Server & Infrastructure Tab ─────────────────────────────────────────────
-type SHSubTab = "droplets" | "vps" | "marketplace" | "inventory" | "health" | "routing" | "stats";
+type SHSubTab = "command" | "droplets" | "vps" | "marketplace" | "inventory" | "health" | "routing" | "stats";
 function ServerHubTab({ secret }: { secret: string }) {
-  const [sub,      setSub]      = useState<SHSubTab>("droplets");
+  const [sub,      setSub]      = useState<SHSubTab>("command");
   const [vpsPreset, setVpsPreset] = useState<Partial<typeof BLANK_VPS> | null>(null);
 
   const SH_TABS: { id: SHSubTab; label: string; icon: React.FC<{ className?: string }> }[] = [
-    { id: "droplets",    label: "DO Droplets",  icon: CloudUpload },
-    { id: "vps",         label: "VPS Manager",  icon: Terminal   },
-    { id: "marketplace", label: "Marketplace",  icon: Globe      },
-    { id: "inventory",   label: "Inventory",    icon: Server     },
-    { id: "health",      label: "Health",       icon: Activity   },
-    { id: "routing",     label: "Routing",      icon: Zap        },
-    { id: "stats",       label: "Stats",        icon: TrendingUp },
+    { id: "command",     label: "Command Center", icon: Zap        },
+    { id: "droplets",    label: "DO Droplets",    icon: CloudUpload},
+    { id: "vps",         label: "VPS Manager",    icon: Terminal   },
+    { id: "marketplace", label: "Marketplace",    icon: Globe      },
+    { id: "inventory",   label: "Inventory",      icon: Server     },
+    { id: "health",      label: "Health",         icon: Activity   },
+    { id: "routing",     label: "Routing",        icon: Network    },
+    { id: "stats",       label: "Stats",          icon: TrendingUp },
   ];
 
   function handleMarketplaceConfigure(preset: Partial<typeof BLANK_VPS>) {
@@ -3564,6 +4031,7 @@ function ServerHubTab({ secret }: { secret: string }) {
         ))}
       </div>
 
+      {sub === "command"     && <CommandCenterSection     secret={secret} />}
       {sub === "droplets"    && <DODropletsSection        secret={secret} />}
       {sub === "vps"         && (
         <VpsConfigSection

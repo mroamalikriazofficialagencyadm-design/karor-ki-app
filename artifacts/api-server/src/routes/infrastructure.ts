@@ -518,6 +518,64 @@ router.put("/admin/infrastructure/vps/:id/route", async (req: Request, res: Resp
   }
 });
 
+// ── GET /api/admin/infrastructure/diagnostic — server health diagnostic report ─
+router.get("/admin/infrastructure/diagnostic", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const { rows } = await pool.query(`
+      SELECT id, name, url, role, is_active, health_status,
+             response_time_ms, consecutive_failures, last_check_at, capacity, priority
+      FROM server_configs ORDER BY priority ASC, id ASC
+    `);
+
+    type SRow = {
+      id: number; name: string; url: string; role: string;
+      is_active: boolean; health_status: string;
+      response_time_ms: number | null; consecutive_failures: number;
+      last_check_at: string | null; capacity: number; priority: number;
+    };
+    const servers = rows as SRow[];
+    const now = Date.now();
+
+    const offline   = servers.filter(s => s.health_status === "offline");
+    const degraded  = servers.filter(s => s.health_status === "degraded");
+    const overloaded = servers.filter(s => s.response_time_ms != null && s.response_time_ms > 2000);
+    const stale     = servers.filter(s => !s.last_check_at || now - new Date(s.last_check_at).getTime() > 15 * 60 * 1000);
+    const online    = servers.filter(s => s.health_status === "online");
+
+    const recommendations: string[] = [];
+    if (offline.length > 0)
+      recommendations.push(`🔴 ${offline.length} server(s) offline: ${offline.map(s => s.name).join(", ")} — check connectivity or restart the service.`);
+    if (degraded.length > 0)
+      recommendations.push(`🟡 ${degraded.length} server(s) degraded: ${degraded.map(s => s.name).join(", ")} — monitor closely, consider failover.`);
+    if (overloaded.length > 0)
+      recommendations.push(`⚡ ${overloaded.length} server(s) high latency (>2s): ${overloaded.map(s => `${s.name} (${s.response_time_ms}ms)`).join(", ")} — consider scaling up or load balancing.`);
+    if (stale.length > 0)
+      recommendations.push(`⏱ ${stale.length} server(s) not checked in 15+ min — health checker may be paused or misconfigured.`);
+    if (!servers.find(s => s.is_active && s.role === "primary"))
+      recommendations.push(`⚠️ No active primary server detected — verify server configuration in Inventory.`);
+    if (recommendations.length === 0)
+      recommendations.push(`✅ All ${servers.length} servers are healthy. No action required.`);
+
+    res.json({
+      reportGeneratedAt: new Date().toISOString(),
+      summary: {
+        total: servers.length, online: online.length,
+        offline: offline.length, degraded: degraded.length,
+        overloaded: overloaded.length, stale: stale.length,
+        scaleNeeded: overloaded.length > 0 || offline.length > 0,
+      },
+      offlineServers:   offline.map(s => ({ id: s.id, name: s.name, url: s.url, failures: s.consecutive_failures })),
+      degradedServers:  degraded.map(s => ({ id: s.id, name: s.name, url: s.url, responseTimeMs: s.response_time_ms })),
+      overloadedServers:overloaded.map(s => ({ id: s.id, name: s.name, url: s.url, responseTimeMs: s.response_time_ms })),
+      recommendations,
+    });
+  } catch (err) {
+    req.log.error({ err }, "infrastructure/diagnostic failed");
+    res.status(500).json({ error: "Failed to generate diagnostic report" });
+  }
+});
+
 // ── GET /api/admin/infrastructure/stats — per-server traffic & revenue ────────
 router.get("/admin/infrastructure/stats", async (req: Request, res: Response) => {
   if (!requireAdmin(req, res)) return;
