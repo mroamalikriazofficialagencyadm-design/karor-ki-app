@@ -59,7 +59,7 @@ const TABS = [
   { id: "overview",  label: "Overview",       icon: LayoutDashboard },
   { id: "content",   label: "Content Engine",  icon: Film },
   { id: "business",  label: "Business",        icon: DollarSign },
-  { id: "servers",   label: "Server Hub",      icon: Server },
+  { id: "servers",   label: "Infrastructure",  icon: Server },
   { id: "config",    label: "Global Config",   icon: Settings },
   { id: "users",     label: "Users & Security",icon: Users },
   { id: "system",    label: "System",          icon: Cpu },
@@ -2398,6 +2398,175 @@ function ServerStatsSection({ secret }: { secret: string }) {
   );
 }
 
+// ─── VPS Marketplace provider data ───────────────────────────────────────────
+const VPS_PROVIDERS = [
+  {
+    id: "digitalocean",
+    name: "DigitalOcean",
+    tagline: "Simple, scalable cloud · 15 global regions",
+    color: "from-blue-500/10 to-blue-600/5",
+    border: "border-blue-500/20",
+    accent: "text-blue-400",
+    dot: "bg-blue-500",
+    link: "https://cloud.digitalocean.com/droplets/new",
+    plans: [
+      { name: "Basic 1 GB", cpu: "1 vCPU", ram: "1 GB", disk: "25 GB SSD", price: "$6/mo",
+        preset: { label: "DigitalOcean — 1 GB", username: "root", port: "22", deploy_path: "/app",
+          deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+          notes: "DigitalOcean Droplet · Ubuntu 24.04 LTS" } },
+      { name: "Basic 2 GB", cpu: "1 vCPU", ram: "2 GB", disk: "50 GB SSD", price: "$12/mo",
+        preset: { label: "DigitalOcean — 2 GB", username: "root", port: "22", deploy_path: "/app",
+          deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+          notes: "DigitalOcean Droplet · Ubuntu 24.04 LTS" } },
+      { name: "Pro 4 GB",   cpu: "2 vCPU", ram: "4 GB", disk: "80 GB SSD", price: "$24/mo",
+        preset: { label: "DigitalOcean — 4 GB Pro", username: "root", port: "22", deploy_path: "/app",
+          deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+          notes: "DigitalOcean Premium Droplet · high-performance" } },
+    ],
+  },
+  {
+    id: "hetzner",
+    name: "Hetzner Cloud",
+    tagline: "European powerhouse · lowest price/GB",
+    color: "from-red-500/10 to-orange-500/5",
+    border: "border-red-500/20",
+    accent: "text-red-400",
+    dot: "bg-red-500",
+    link: "https://console.hetzner.cloud/",
+    plans: [
+      { name: "CX22",   cpu: "2 vCPU",     ram: "4 GB",  disk: "40 GB SSD", price: "€4.5/mo",
+        preset: { label: "Hetzner CX22", username: "root", port: "22", deploy_path: "/app",
+          deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+          notes: "Hetzner Cloud · Frankfurt or Helsinki" } },
+      { name: "CX32",   cpu: "4 vCPU",     ram: "8 GB",  disk: "80 GB SSD", price: "€8.5/mo",
+        preset: { label: "Hetzner CX32", username: "root", port: "22", deploy_path: "/app",
+          deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+          notes: "Hetzner Cloud · Frankfurt or Helsinki" } },
+      { name: "CAX21",  cpu: "4 vCPU ARM", ram: "8 GB",  disk: "80 GB SSD", price: "€7/mo",
+        preset: { label: "Hetzner CAX21 ARM", username: "root", port: "22", deploy_path: "/app",
+          deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+          notes: "Hetzner ARM64 Cloud · energy-efficient" } },
+    ],
+  },
+  {
+    id: "vultr",
+    name: "Vultr",
+    tagline: "32 global locations · NVMe SSD storage",
+    color: "from-teal-500/10 to-cyan-500/5",
+    border: "border-teal-500/20",
+    accent: "text-teal-400",
+    dot: "bg-teal-500",
+    link: "https://my.vultr.com/deploy/",
+    plans: [
+      { name: "Cloud 1 GB",   cpu: "1 vCPU", ram: "1 GB", disk: "25 GB SSD",  price: "$5/mo",
+        preset: { label: "Vultr Cloud 1 GB", username: "root", port: "22", deploy_path: "/app",
+          deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+          notes: "Vultr Cloud Compute · choose nearest datacenter" } },
+      { name: "Cloud 2 GB",   cpu: "1 vCPU", ram: "2 GB", disk: "55 GB SSD",  price: "$10/mo",
+        preset: { label: "Vultr Cloud 2 GB", username: "root", port: "22", deploy_path: "/app",
+          deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+          notes: "Vultr Cloud Compute · choose nearest datacenter" } },
+      { name: "High Freq 1G", cpu: "1 vCPU", ram: "1 GB", disk: "32 GB NVMe", price: "$6/mo",
+        preset: { label: "Vultr High Frequency 1 GB", username: "root", port: "22", deploy_path: "/app",
+          deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+          notes: "Vultr High Frequency · NVMe SSD" } },
+    ],
+  },
+  {
+    id: "linode",
+    name: "Linode / Akamai",
+    tagline: "Developer-friendly · global Akamai CDN edge",
+    color: "from-green-500/10 to-emerald-500/5",
+    border: "border-green-500/20",
+    accent: "text-green-400",
+    dot: "bg-green-500",
+    link: "https://cloud.linode.com/linodes/create",
+    plans: [
+      { name: "Nanode 1 GB",  cpu: "1 vCPU", ram: "1 GB", disk: "25 GB SSD", price: "$5/mo",
+        preset: { label: "Linode Nanode 1 GB", username: "root", port: "22", deploy_path: "/app",
+          deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+          notes: "Linode / Akamai Cloud · pick nearest region" } },
+      { name: "Linode 2 GB",  cpu: "1 vCPU", ram: "2 GB", disk: "50 GB SSD", price: "$12/mo",
+        preset: { label: "Linode 2 GB", username: "root", port: "22", deploy_path: "/app",
+          deploy_command: "cd /app && git pull && pnpm install && pm2 restart all",
+          notes: "Linode / Akamai Cloud · pick nearest region" } },
+    ],
+  },
+] as const;
+
+// ─── VPS Marketplace Section ─────────────────────────────────────────────────
+function VpsMarketplaceSection({ onConfigure }: { onConfigure: (preset: Partial<typeof BLANK_VPS>) => void }) {
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div>
+        <h3 className="text-white font-semibold text-sm flex items-center gap-2">
+          <Globe className="w-4 h-4 text-amber-400" /> VPS Provider Marketplace
+        </h3>
+        <p className="text-white/30 text-xs mt-0.5">
+          Pick a provider and plan — click <strong className="text-white/50">Configure</strong> to pre-fill your credentials in the VPS Manager.
+        </p>
+      </div>
+
+      {/* Quick-start guide */}
+      <div className="flex items-start gap-2.5 px-3 py-3 bg-amber-500/[0.06] border border-amber-500/20 rounded-xl">
+        <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+        <div className="text-xs space-y-0.5">
+          <p className="text-amber-400 font-semibold">How to get started</p>
+          <p className="text-white/40">1 · Create a server at your chosen provider &amp; note its IP</p>
+          <p className="text-white/40">2 · Add your SSH key in the provider console</p>
+          <p className="text-white/40">3 · Click <strong className="text-white/60">Configure →</strong> below to open the VPS form pre-filled for that provider</p>
+          <p className="text-white/40">4 · Paste your SSH key, set the IP, then <strong className="text-white/60">Test Connection</strong></p>
+        </div>
+      </div>
+
+      {/* Provider cards */}
+      <div className="grid gap-4">
+        {VPS_PROVIDERS.map(prov => (
+          <div key={prov.id}
+            className={`bg-gradient-to-br ${prov.color} border ${prov.border} rounded-2xl p-4`}>
+            {/* Provider header */}
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <span className={`w-2 h-2 rounded-full ${prov.dot}`} />
+                <span className={`font-bold text-sm ${prov.accent}`}>{prov.name}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-white/30 text-[10px]">{prov.tagline}</span>
+                <a href={prov.link} target="_blank" rel="noreferrer"
+                  className="text-white/20 hover:text-white/60 transition-colors ml-1">
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+            {/* Plan cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {prov.plans.map(plan => (
+                <div key={plan.name}
+                  className="bg-black/20 border border-white/[0.05] rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-white text-xs font-semibold">{plan.name}</span>
+                    <span className={`text-xs font-bold ${prov.accent}`}>{plan.price}</span>
+                  </div>
+                  <div className="text-white/40 text-[10px] space-y-0.5">
+                    <div>{plan.cpu} · {plan.ram} RAM</div>
+                    <div>{plan.disk}</div>
+                  </div>
+                  <button
+                    onClick={() => onConfigure({ ...plan.preset })}
+                    className="w-full py-1.5 rounded-lg text-[10px] font-semibold border transition-colors bg-white/[0.04] hover:bg-white/[0.10] text-white/70 border-white/[0.08] hover:border-white/[0.16]">
+                    Configure →
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // ─── VPS Config types ──────────────────────────────────────────────────────────
 interface VpsConfig {
   id: number; label: string; ip: string; port: string; username: string;
@@ -2424,29 +2593,57 @@ function vpsStatusBadge(s: string) {
 }
 
 // ─── VPS Configuration Section ────────────────────────────────────────────────
-function VpsConfigSection({ secret }: { secret: string }) {
-  const [vps,     setVps]     = useState<VpsConfig[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [showForm, setShowForm] = useState(false);
-  const [editId,  setEditId]  = useState<number | null>(null);
-  const [form,    setForm]    = useState({ ...BLANK_VPS });
-  const [busy,    setBusy]    = useState<Record<number, string>>({});
-  const [logs,    setLogs]    = useState<Record<number, string>>({});
-  const [showLog, setShowLog] = useState<Record<number, boolean>>({});
-  const [msg,     setMsg]     = useState<{ ok: boolean; text: string } | null>(null);
+function VpsConfigSection({
+  secret, preset, onPresetConsumed,
+}: {
+  secret: string;
+  preset?: Partial<typeof BLANK_VPS> | null;
+  onPresetConsumed?: () => void;
+}) {
+  const [vps,            setVps]            = useState<VpsConfig[]>([]);
+  const [loading,        setLoading]        = useState(false);
+  const [showForm,       setShowForm]       = useState(false);
+  const [editId,         setEditId]         = useState<number | null>(null);
+  const [form,           setForm]           = useState({ ...BLANK_VPS });
+  const [busy,           setBusy]           = useState<Record<number, string>>({});
+  const [logs,           setLogs]           = useState<Record<number, string>>({});
+  const [showLog,        setShowLog]        = useState<Record<number, boolean>>({});
+  const [msg,            setMsg]            = useState<{ ok: boolean; text: string } | null>(null);
+  const [showDeployMenu, setShowDeployMenu] = useState(false);
+  const deployMenuRef = useRef<HTMLDivElement>(null);
 
   const flash = (ok: boolean, text: string) => { setMsg({ ok, text }); setTimeout(() => setMsg(null), 5000); };
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const r = await apiFetch("/admin/infrastructure/vps", secret);
-      const d = await r.json() as { vps: VpsConfig[] };
+      const d = await apiFetch("/admin/infrastructure/vps", secret) as { vps: VpsConfig[] };
       setVps(d.vps ?? []);
     } finally { setLoading(false); }
   }, [secret]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Apply a marketplace preset when one is passed in from the Marketplace tab
+  useEffect(() => {
+    if (!preset) return;
+    setForm(f => ({ ...f, ...preset }));
+    setEditId(null);
+    setShowForm(true);
+    onPresetConsumed?.();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preset]);
+
+  // Close the deploy dropdown on outside click
+  useEffect(() => {
+    function handler(e: MouseEvent) {
+      if (deployMenuRef.current && !deployMenuRef.current.contains(e.target as Node)) {
+        setShowDeployMenu(false);
+      }
+    }
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, []);
 
   async function save() {
     try {
@@ -2471,8 +2668,7 @@ function VpsConfigSection({ secret }: { secret: string }) {
   async function testSsh(id: number) {
     setBusy(b => ({ ...b, [id]: "test" }));
     try {
-      const r  = await apiFetch(`/admin/infrastructure/vps/${id}/test`, secret, { method: "POST" });
-      const d  = await r.json() as { ok: boolean; output: string; durationMs: number };
+      const d = await apiFetch(`/admin/infrastructure/vps/${id}/test`, secret, { method: "POST" }) as { ok: boolean; output: string; durationMs: number };
       setLogs(l => ({ ...l, [id]: d.output }));
       setShowLog(s => ({ ...s, [id]: true }));
       flash(d.ok, d.ok ? `Connected in ${d.durationMs} ms` : "SSH connection failed");
@@ -2485,8 +2681,7 @@ function VpsConfigSection({ secret }: { secret: string }) {
     if (!confirm("Run deploy command on this VPS now?")) return;
     setBusy(b => ({ ...b, [id]: "deploy" }));
     try {
-      const r = await apiFetch(`/admin/infrastructure/vps/${id}/deploy`, secret, { method: "POST" });
-      const d = await r.json() as { ok: boolean; output: string; durationMs: number };
+      const d = await apiFetch(`/admin/infrastructure/vps/${id}/deploy`, secret, { method: "POST" }) as { ok: boolean; output: string; durationMs: number };
       setLogs(l => ({ ...l, [id]: d.output }));
       setShowLog(s => ({ ...s, [id]: true }));
       flash(d.ok, d.ok ? `Deploy finished in ${(d.durationMs / 1000).toFixed(1)} s` : "Deploy command failed");
@@ -2512,15 +2707,86 @@ function VpsConfigSection({ secret }: { secret: string }) {
     setShowForm(true);
   }
 
+  // Is there at least one VPS that's been tested and connected?
+  const hasConnected = vps.some(v => v.last_status === "connected");
+  const canDeploy    = vps.length > 0;
+
   return (
     <div className="space-y-4">
+      {/* ── Always-visible Deploy to VPS CTA ─────────────────────────────── */}
+      <div className={cn(
+        "flex items-center gap-4 px-4 py-3 rounded-2xl border transition-colors",
+        canDeploy
+          ? "bg-gradient-to-r from-cyan-500/[0.08] to-blue-500/[0.05] border-cyan-500/25"
+          : "bg-white/[0.02] border-white/[0.06]",
+      )}>
+        <div className="flex-1 min-w-0">
+          <p className={cn("font-semibold text-sm", canDeploy ? "text-white" : "text-white/30")}>
+            Deploy to VPS
+          </p>
+          <p className="text-white/30 text-xs mt-0.5 truncate">
+            {vps.length === 0
+              ? "Add a VPS server below to enable one-click deployment"
+              : hasConnected
+                ? `${vps.filter(v => v.last_status === "connected").length} server(s) ready — pick one to run deploy command`
+                : `${vps.length} server(s) configured — test connection first to enable deploy`}
+          </p>
+        </div>
+
+        {/* Button / dropdown */}
+        {!canDeploy ? (
+          <button disabled
+            className="shrink-0 flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold bg-white/[0.03] text-white/20 border border-white/[0.06] cursor-not-allowed select-none">
+            <CloudUpload className="w-3.5 h-3.5" /> Deploy to VPS
+          </button>
+        ) : (
+          <div className="relative shrink-0" ref={deployMenuRef}>
+            <button
+              onClick={() => setShowDeployMenu(m => !m)}
+              className={cn(
+                "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition-colors",
+                hasConnected
+                  ? "bg-cyan-500/15 text-cyan-400 hover:bg-cyan-500/25 border-cyan-500/20"
+                  : "bg-white/[0.04] text-white/40 hover:bg-white/[0.08] border-white/[0.08]",
+              )}>
+              <CloudUpload className="w-3.5 h-3.5" />
+              Deploy to VPS
+              <ChevronDown className="w-3 h-3 ml-0.5" />
+            </button>
+            {showDeployMenu && (
+              <div className="absolute right-0 top-full mt-1.5 z-50 min-w-[220px] bg-[#141414] border border-white/[0.08] rounded-xl shadow-2xl overflow-hidden">
+                <div className="px-3 py-2 border-b border-white/[0.06]">
+                  <p className="text-white/30 text-[10px] font-medium uppercase tracking-wider">Select server</p>
+                </div>
+                {vps.map(v => (
+                  <button key={v.id}
+                    onClick={() => { void deploy(v.id); setShowDeployMenu(false); }}
+                    className="flex items-center gap-2.5 w-full px-3 py-2.5 text-left hover:bg-white/[0.04] transition-colors group">
+                    <span className={cn("w-1.5 h-1.5 rounded-full shrink-0 mt-px",
+                      v.last_status === "connected" ? "bg-emerald-400" :
+                      v.last_status === "failed"    ? "bg-red-400"     : "bg-white/20")} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-white/80 text-xs font-medium truncate group-hover:text-white">{v.label || v.ip}</p>
+                      <p className="text-white/30 text-[10px] truncate">{v.ip}:{v.port}</p>
+                    </div>
+                    {v.last_status !== "connected" && (
+                      <span className="text-amber-400 text-[9px] font-medium">untested</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* Header row */}
       <div className="flex items-center justify-between">
         <div>
           <h3 className="text-white font-semibold text-sm flex items-center gap-2">
-            <Terminal className="w-4 h-4 text-cyan-400" /> VPS / External Servers
+            <Terminal className="w-4 h-4 text-cyan-400" /> VPS Manager
           </h3>
-          <p className="text-white/30 text-xs mt-0.5">SSH-based deployment · Live traffic routing · DigitalOcean · Hetzner</p>
+          <p className="text-white/30 text-xs mt-0.5">SSH credentials · live traffic routing · DigitalOcean · Hetzner · Vultr</p>
         </div>
         <button onClick={() => { setShowForm(true); setEditId(null); setForm({ ...BLANK_VPS }); }}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 border border-cyan-500/20 transition-colors">
@@ -2734,29 +3000,38 @@ function VpsConfigSection({ secret }: { secret: string }) {
   );
 }
 
-// ─── Server Hub Tab ───────────────────────────────────────────────────────────
-type SHSubTab = "inventory" | "health" | "routing" | "stats" | "vps";
+// ─── Server & Infrastructure Tab ─────────────────────────────────────────────
+type SHSubTab = "vps" | "marketplace" | "inventory" | "health" | "routing" | "stats";
 function ServerHubTab({ secret }: { secret: string }) {
-  const [sub, setSub] = useState<SHSubTab>("inventory");
+  const [sub,      setSub]      = useState<SHSubTab>("vps");
+  const [vpsPreset, setVpsPreset] = useState<Partial<typeof BLANK_VPS> | null>(null);
+
   const SH_TABS: { id: SHSubTab; label: string; icon: React.FC<{ className?: string }> }[] = [
-    { id: "inventory", label: "Inventory",  icon: Server },
-    { id: "health",    label: "Health",     icon: Activity },
-    { id: "routing",   label: "Routing",    icon: Zap },
-    { id: "stats",     label: "Stats",      icon: TrendingUp },
-    { id: "vps",       label: "VPS",        icon: Terminal },
+    { id: "vps",         label: "VPS Manager",  icon: Terminal   },
+    { id: "marketplace", label: "Marketplace",  icon: Globe      },
+    { id: "inventory",   label: "Inventory",    icon: Server     },
+    { id: "health",      label: "Health",       icon: Activity   },
+    { id: "routing",     label: "Routing",      icon: Zap        },
+    { id: "stats",       label: "Stats",        icon: TrendingUp },
   ];
+
+  function handleMarketplaceConfigure(preset: Partial<typeof BLANK_VPS>) {
+    setVpsPreset(preset);
+    setSub("vps");
+  }
+
   return (
     <div className="space-y-4">
       {/* Header */}
       <div className="flex items-start justify-between">
         <div>
-          <h2 className="text-white font-bold text-lg">Dynamic Server Orchestrator</h2>
-          <p className="text-white/30 text-sm mt-0.5">Multi-server inventory · Load balancing · Auto-failover · Kill switch</p>
+          <h2 className="text-white font-bold text-lg">Server &amp; Infrastructure</h2>
+          <p className="text-white/30 text-sm mt-0.5">VPS management · Marketplace · Inventory · Load balancing · Auto-failover</p>
         </div>
         <div className="flex items-center gap-2">
           <a href="/admin/billing"
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 border border-emerald-500/20 transition-colors">
-            <TrendingUp className="w-3.5 h-3.5" /> Server Billing
+            <TrendingUp className="w-3.5 h-3.5" /> Billing
           </a>
           <div className="flex items-center gap-2 px-3 py-1.5 bg-amber-500/10 border border-amber-500/20 rounded-xl">
             <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
@@ -2764,22 +3039,35 @@ function ServerHubTab({ secret }: { secret: string }) {
           </div>
         </div>
       </div>
+
       {/* Sub-tabs */}
-      <div className="flex gap-1 bg-white/[0.03] border border-white/[0.06] rounded-xl p-1">
+      <div className="flex gap-1 bg-white/[0.03] border border-white/[0.06] rounded-xl p-1 overflow-x-auto">
         {SH_TABS.map(({ id, label, icon: Icon }) => (
           <button key={id} onClick={() => setSub(id)}
-            className={cn("flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-all flex-1 justify-center",
-              sub === id ? "bg-amber-500/15 text-amber-400 border border-amber-500/20" : "text-white/40 hover:text-white/70")}>
+            className={cn(
+              "flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-all flex-1 justify-center whitespace-nowrap shrink-0",
+              sub === id
+                ? "bg-amber-500/15 text-amber-400 border border-amber-500/20"
+                : "text-white/40 hover:text-white/70",
+            )}>
             <Icon className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{label}</span>
           </button>
         ))}
       </div>
-      {sub === "inventory" && <ServerInventorySection secret={secret} />}
-      {sub === "health"    && <ServerHealthSection    secret={secret} />}
-      {sub === "routing"   && <RoutingConfigSection   secret={secret} />}
-      {sub === "stats"     && <ServerStatsSection     secret={secret} />}
-      {sub === "vps"       && <VpsConfigSection       secret={secret} />}
+
+      {sub === "vps"         && (
+        <VpsConfigSection
+          secret={secret}
+          preset={vpsPreset}
+          onPresetConsumed={() => setVpsPreset(null)}
+        />
+      )}
+      {sub === "marketplace" && <VpsMarketplaceSection onConfigure={handleMarketplaceConfigure} />}
+      {sub === "inventory"   && <ServerInventorySection secret={secret} />}
+      {sub === "health"      && <ServerHealthSection    secret={secret} />}
+      {sub === "routing"     && <RoutingConfigSection   secret={secret} />}
+      {sub === "stats"       && <ServerStatsSection     secret={secret} />}
     </div>
   );
 }
