@@ -19,19 +19,25 @@
  */
 import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
-import { userSubscriptions, SUBSCRIPTION_PLANS } from "@workspace/db/schema";
+import { userSubscriptions, SUBSCRIPTION_PLANS, siteSettings } from "@workspace/db/schema";
 import { eq } from "drizzle-orm";
 import { invalidateVipCache } from "../lib/require-vip.js";
 
 const router: IRouter = Router();
 
 // ── GET /api/subscriptions/plans ──────────────────────────────────────────────
-router.get("/subscriptions/plans", (_req, res) => {
+router.get("/subscriptions/plans", async (_req, res) => {
+  let binancePayId = "";
+  try {
+    const [row] = await db.select().from(siteSettings).where(eq(siteSettings.key, "binance_pay_id")).limit(1);
+    binancePayId = row?.value ?? "";
+  } catch { /* ok — table may be empty */ }
+
   res.json({
-    plans:      SUBSCRIPTION_PLANS,
-    currency:   "USD",
-    // Google Play / App Store compliance — auto-renewal disclosure
-    disclosure: "Subscriptions automatically renew at the end of each period. Cancel any time in your account settings or app store subscription management. No refund for partial periods.",
+    plans:        SUBSCRIPTION_PLANS,
+    currency:     "USD",
+    binancePayId,
+    disclosure:   "Subscriptions automatically renew at the end of each period. Cancel any time in your account settings or app store subscription management. No refund for partial periods.",
   });
 });
 

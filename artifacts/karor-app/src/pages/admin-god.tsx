@@ -1285,15 +1285,94 @@ function SecuritySection({ secret, onPasswordChanged }: { secret: string; onPass
 }
 
 // ─── Business Control Tab ────────────────────────────────────────────────────
-type BizSubTab = "plans" | "wallet" | "security";
+function GrantVipSection({ secret }: { secret: string }) {
+  const [userId,  setUserId]  = useState("");
+  const [planId,  setPlanId]  = useState("monthly");
+  const [days,    setDays]    = useState(30);
+  const [ref,     setRef]     = useState("");
+  const [loading, setLoading] = useState(false);
+  const [msg,     setMsg]     = useState<{ ok: boolean; text: string } | null>(null);
+
+  const PLAN_DAYS: Record<string, number> = { monthly: 30, quarterly: 92, annual: 365 };
+
+  async function handleGrant() {
+    const uid = userId.trim();
+    if (!uid) { setMsg({ ok: false, text: "User ID is required." }); return; }
+    setLoading(true); setMsg(null);
+    try {
+      const d = await apiFetch(`/admin/users/${encodeURIComponent(uid)}/vip`, secret, {
+        method: "POST",
+        body: JSON.stringify({ planId, days, paymentReference: ref.trim() || undefined }),
+      });
+      setMsg({ ok: true, text: `✅ VIP granted — ${planId} plan for ${days} days. Expires: ${new Date((d as { expiresAt?: string }).expiresAt ?? "").toLocaleDateString()}` });
+      setUserId(""); setRef("");
+    } catch (e) { setMsg({ ok: false, text: String(e) }); }
+    setLoading(false);
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="rounded-xl border border-yellow-500/20 bg-yellow-500/5 px-4 py-3">
+        <p className="text-yellow-400 text-xs font-semibold mb-1">Manual VIP Activation — Binance Payments</p>
+        <p className="text-white/40 text-[11px]">After confirming a Binance payment, enter the user's ID and activate their VIP plan here. Their status updates immediately.</p>
+      </div>
+
+      <div className="space-y-3">
+        <div>
+          <label className="text-white/40 text-xs font-medium block mb-1">User ID <span className="text-red-400">*</span></label>
+          <input value={userId} onChange={e => setUserId(e.target.value)} placeholder="Paste full user UUID from Users tab…"
+            className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500/50" />
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-white/40 text-xs font-medium block mb-1">Plan</label>
+            <select value={planId} onChange={e => { setPlanId(e.target.value); setDays(PLAN_DAYS[e.target.value] ?? 30); }}
+              className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500/50">
+              <option value="monthly">Monthly (30 days)</option>
+              <option value="quarterly">Quarterly (92 days)</option>
+              <option value="annual">Annual (365 days)</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-white/40 text-xs font-medium block mb-1">Days override</label>
+            <input type="number" value={days} onChange={e => setDays(Number(e.target.value))} min={1} max={3650}
+              className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500/50" />
+          </div>
+        </div>
+
+        <div>
+          <label className="text-white/40 text-xs font-medium block mb-1">Binance TxID / Reference (optional)</label>
+          <input value={ref} onChange={e => setRef(e.target.value)} placeholder="e.g. KAROR-MONTHLY-ABC12345 or Binance TxID"
+            className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500/50" />
+        </div>
+
+        <button onClick={() => void handleGrant()} disabled={loading || !userId.trim()}
+          className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-400 text-black font-bold text-sm hover:opacity-90 transition-opacity disabled:opacity-50 flex items-center justify-center gap-2">
+          {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Crown className="w-4 h-4" />}
+          {loading ? "Activating…" : "Grant VIP Access"}
+        </button>
+
+        {msg && (
+          <div className={cn("rounded-xl px-4 py-3 text-sm", msg.ok ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-300" : "bg-red-500/10 border border-red-500/20 text-red-300")}>
+            {msg.text}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type BizSubTab = "plans" | "wallet" | "security" | "grant-vip";
 
 function BusinessTab({ secret, onPasswordChanged }: { secret: string; onPasswordChanged: () => void }) {
   const [bizTab, setBizTab] = useState<BizSubTab>("plans");
 
   const BIZ_TABS: { id: BizSubTab; label: string; icon: React.FC<{ className?: string }> }[] = [
-    { id: "plans",    label: "Plans",    icon: DollarSign  },
-    { id: "wallet",   label: "Wallet",   icon: TrendingUp  },
-    { id: "security", label: "Security", icon: ShieldCheck },
+    { id: "plans",     label: "Plans",     icon: DollarSign  },
+    { id: "wallet",    label: "Wallet",    icon: TrendingUp  },
+    { id: "grant-vip", label: "Grant VIP", icon: Crown       },
+    { id: "security",  label: "Security",  icon: ShieldCheck },
   ];
 
   return (
@@ -1311,9 +1390,10 @@ function BusinessTab({ secret, onPasswordChanged }: { secret: string; onPassword
         ))}
       </div>
 
-      {bizTab === "plans"    && <PlansSection secret={secret} />}
-      {bizTab === "wallet"   && <WalletSection secret={secret} />}
-      {bizTab === "security" && <SecuritySection secret={secret} onPasswordChanged={onPasswordChanged} />}
+      {bizTab === "plans"     && <PlansSection secret={secret} />}
+      {bizTab === "wallet"    && <WalletSection secret={secret} />}
+      {bizTab === "grant-vip" && <GrantVipSection secret={secret} />}
+      {bizTab === "security"  && <SecuritySection secret={secret} onPasswordChanged={onPasswordChanged} />}
     </div>
   );
 }
@@ -1332,6 +1412,7 @@ const CONFIG_FIELDS: { key: string; label: string; type?: string; placeholder?: 
   { key: "instagram_url",    label: "Instagram URL",       icon: Link2,      placeholder: "https://instagram.com/…", type: "url" },
   { key: "youtube_channel",  label: "YouTube Channel URL", icon: Link2,      placeholder: "https://youtube.com/…", type: "url" },
   { key: "admob_app_id",     label: "AdMob App ID",        icon: Zap,        placeholder: "ca-app-pub-…" },
+  { key: "binance_pay_id",  label: "Binance Pay ID",      icon: DollarSign, placeholder: "Enter your Binance Pay ID" },
 ];
 
 function GlobalConfigTab({ secret }: { secret: string }) {

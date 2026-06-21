@@ -10,11 +10,11 @@
  *   • Feature list exactly describes what is unlocked
  */
 import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Crown, Check, Zap, Shield, Star, Phone, Video,
   BadgeCheck, Headphones, Wifi, Users, X, ChevronDown, ChevronUp,
-  Loader2, CreditCard, Lock,
+  Loader2, Copy, CheckCircle2, Mail, Wallet,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSubscription } from "@/context/SubscriptionContext";
@@ -58,8 +58,8 @@ const FEATURES = [
 
 const FAQ = [
   {
-    q: "Will I be charged automatically?",
-    a: "Yes — subscriptions auto-renew at the end of each period (1 month, 3 months, or 1 year). You will receive a reminder before renewal. Cancel any time from your account settings.",
+    q: "How do I pay?",
+    a: "We accept Binance Pay. Select your plan, send the exact USDT/BUSD amount to our Binance Pay ID, include your reference code in the transfer note, then email your screenshot to support@karor.app. Admin activates your VIP within 24 hours.",
   },
   {
     q: "Can I cancel any time?",
@@ -67,15 +67,15 @@ const FAQ = [
   },
   {
     q: "Can I upgrade from Monthly to Annual?",
-    a: "Yes — upgrade any time. The remaining value of your current plan is credited toward the new plan.",
+    a: "Yes — upgrade any time. Contact support and the remaining value of your current plan is credited toward the new plan.",
   },
   {
     q: "Are calls private?",
     a: "All calls and messages use WebRTC's mandatory DTLS-SRTP encryption — the same standard used by major platforms. Neither Karor Ki App nor any third party can access your call media.",
   },
   {
-    q: "What payment methods are accepted?",
-    a: "Credit/debit cards, Google Pay, Apple Pay, and local payment methods depending on your region.",
+    q: "How long until VIP activates after payment?",
+    a: "Typically within a few hours, and no longer than 24 hours after we receive your payment screenshot. You'll see the VIP badge appear in your profile when it's active.",
   },
 ];
 
@@ -86,13 +86,11 @@ function PlanCard({
   selected,
   onSelect,
   onSubscribe,
-  loading,
 }: {
   plan: Plan;
   selected: boolean;
   onSelect: () => void;
   onSubscribe: (planId: string) => void;
-  loading: boolean;
 }) {
   const colors: Record<string, { ring: string; badge: string; bg: string; glow: string }> = {
     yellow: {
@@ -167,7 +165,6 @@ function PlanCard({
         {/* CTA */}
         <button
           onClick={(e) => { e.stopPropagation(); onSubscribe(plan.id); }}
-          disabled={loading}
           className={cn(
             "w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2",
             plan.bestValue
@@ -175,18 +172,14 @@ function PlanCard({
               : plan.popular
               ? "bg-gradient-to-r from-yellow-500 to-amber-400 text-black hover:opacity-90"
               : "bg-white/10 text-white hover:bg-white/15 border border-white/10",
-            loading && "opacity-60 cursor-not-allowed",
           )}
         >
-          {loading
-            ? <><Loader2 className="w-4 h-4 animate-spin" /> Opening checkout…</>
-            : <><CreditCard className="w-4 h-4" /> {selected ? "Pay Now" : "Subscribe Now"}</>
-          }
+          <Wallet className="w-4 h-4" /> {selected ? "Pay via Binance" : "Subscribe Now"}
         </button>
 
         {/* Security badge */}
         <div className="flex items-center justify-center gap-1 text-white/20 text-[9px]">
-          <Lock className="w-2.5 h-2.5" /> Secured by Stripe · SSL encrypted
+          <Shield className="w-2.5 h-2.5" /> Secured · Binance Pay
         </div>
 
         {/* Disclosure */}
@@ -202,60 +195,150 @@ function PlanCard({
 
 export default function VIPPage() {
   const { subStatus, features, userId } = useSubscription();
-  const [plans, setPlans]         = useState<Plan[]>([]);
-  const [selected, setSelected]   = useState<string>("annual");
-  const [loading, setLoading]     = useState(true);
-  const [openFaq, setOpenFaq]     = useState<number | null>(null);
-  const [, navigate]              = useLocation();
+  const [plans, setPlans]           = useState<Plan[]>([]);
+  const [binancePayId, setBinancePayId] = useState("");
+  const [selected, setSelected]     = useState<string>("annual");
+  const [loading, setLoading]       = useState(true);
+  const [openFaq, setOpenFaq]       = useState<number | null>(null);
+  const [binanceModal, setBinanceModal] = useState<Plan | null>(null);
+  const [copied, setCopied]         = useState(false);
+  const [, navigate]                = useLocation();
 
   useEffect(() => {
     fetch(api("/subscriptions/plans"))
       .then(r => r.json())
-      .then((d: { plans: Plan[] }) => { setPlans(d.plans ?? []); setLoading(false); })
+      .then((d: { plans: Plan[]; binancePayId?: string }) => {
+        setPlans(d.plans ?? []);
+        setBinancePayId(d.binancePayId ?? "");
+        setLoading(false);
+      })
       .catch(() => setLoading(false));
   }, []);
 
-  const [checkoutLoading, setCheckoutLoading] = useState<string | null>(null);
-  const [checkoutError, setCheckoutError]     = useState("");
+  const handleSubscribe = (planId: string) => {
+    if (!userId || userId === "guest") { navigate("/login"); return; }
+    const plan = plans.find(p => p.id === planId);
+    if (plan) setBinanceModal(plan);
+  };
 
-  // Check for payment success/cancel return from Stripe Checkout
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const status = params.get("payment");
-    if (status === "success") {
-      // Subscription granted by webhook — refresh subscription status
-      window.history.replaceState({}, "", window.location.pathname);
-    } else if (status === "cancelled") {
-      setCheckoutError("Payment was cancelled. Choose a plan below to try again.");
-      window.history.replaceState({}, "", window.location.pathname);
-    }
-  }, []);
+  const refCode = binanceModal
+    ? `KAROR-${binanceModal.id.toUpperCase()}-${userId.slice(0, 8).toUpperCase()}`
+    : "";
 
-  const handleSubscribe = async (planId: string) => {
-    if (!userId || userId === "guest") {
-      navigate("/login");
-      return;
-    }
-    setCheckoutLoading(planId);
-    setCheckoutError("");
-    try {
-      const res = await fetch(api("/stripe/create-checkout"), {
-        method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ planId, userId }),
-      });
-      const data = await res.json() as { url?: string; error?: string };
-      if (!res.ok || !data.url) {
-        setCheckoutError(data.error ?? "Could not start checkout. Please try again.");
-        return;
-      }
-      // Redirect to Stripe-hosted checkout page
-      window.location.href = data.url;
-    } catch {
-      setCheckoutError("Network error — please check your connection and try again.");
-    } finally {
-      setCheckoutLoading(null);
-    }
+  const handleCopyRef = () => {
+    void navigator.clipboard.writeText(refCode);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleEmailAdmin = () => {
+    if (!binanceModal) return;
+    const subject = encodeURIComponent(`VIP Payment - ${refCode}`);
+    const body = encodeURIComponent(
+      `Hi Karor Support,\n\nI have sent payment for the ${binanceModal.name} plan ($${binanceModal.price}).\n\nReference Code: ${refCode}\nBinance Pay ID: ${binancePayId}\n\nPlease find my payment screenshot attached.\n\nThank you!`
+    );
+    window.open(`mailto:support@karor.app?subject=${subject}&body=${body}`);
+  };
+
+  // ── Binance Pay modal ─────────────────────────────────────────────────────
+  const BinanceModal = () => {
+    if (!binanceModal) return null;
+    return (
+      <AnimatePresence>
+        <motion.div
+          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4"
+          onClick={() => setBinanceModal(null)}
+        >
+          <motion.div
+            initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.92, opacity: 0 }}
+            onClick={e => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-yellow-500/20 bg-[#0d0d00] p-6 space-y-5 shadow-2xl"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-yellow-500/15 flex items-center justify-center">
+                  <Wallet className="w-4 h-4 text-yellow-400" />
+                </div>
+                <div>
+                  <p className="text-white text-sm font-bold">Pay via Binance</p>
+                  <p className="text-white/40 text-xs">{binanceModal.name}</p>
+                </div>
+              </div>
+              <button onClick={() => setBinanceModal(null)} className="text-white/30 hover:text-white/60 transition-colors">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Amount */}
+            <div className="rounded-xl bg-yellow-500/8 border border-yellow-500/20 p-4 text-center">
+              <p className="text-white/40 text-xs mb-1">Amount to send</p>
+              <p className="text-yellow-400 text-3xl font-black">${binanceModal.price} <span className="text-lg font-semibold">USDT</span></p>
+              <p className="text-white/30 text-[10px] mt-1">Exact amount · no extra fees</p>
+            </div>
+
+            {/* Steps */}
+            <div className="space-y-3">
+              {/* Step 1 — Binance Pay ID */}
+              <div className="rounded-xl border border-white/8 bg-white/3 p-3 space-y-1">
+                <p className="text-white/40 text-[10px] font-semibold uppercase tracking-wide">Step 1 — Send to Binance Pay ID</p>
+                {binancePayId ? (
+                  <p className="text-white font-mono text-sm font-bold tracking-wider">{binancePayId}</p>
+                ) : (
+                  <p className="text-amber-400/70 text-xs">Contact support@karor.app for the Binance Pay ID</p>
+                )}
+              </div>
+
+              {/* Step 2 — Reference code */}
+              <div className="rounded-xl border border-white/8 bg-white/3 p-3 space-y-2">
+                <p className="text-white/40 text-[10px] font-semibold uppercase tracking-wide">Step 2 — Include this reference in transfer note</p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 text-emerald-400 font-mono text-xs font-bold bg-black/30 rounded-lg px-3 py-2 overflow-x-auto">
+                    {refCode}
+                  </code>
+                  <button
+                    onClick={handleCopyRef}
+                    className="p-2 rounded-lg bg-white/8 hover:bg-white/12 transition-colors flex-shrink-0"
+                  >
+                    {copied
+                      ? <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      : <Copy className="w-4 h-4 text-white/40" />
+                    }
+                  </button>
+                </div>
+              </div>
+
+              {/* Step 3 — Email screenshot */}
+              <div className="rounded-xl border border-white/8 bg-white/3 p-3 space-y-1">
+                <p className="text-white/40 text-[10px] font-semibold uppercase tracking-wide">Step 3 — Send screenshot to admin</p>
+                <p className="text-white/50 text-xs">Email your payment screenshot with your reference code to <span className="text-white/70 font-semibold">support@karor.app</span>. VIP activates within 24 hours.</p>
+              </div>
+            </div>
+
+            {/* Actions */}
+            <div className="flex gap-2">
+              <button
+                onClick={handleEmailAdmin}
+                className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl bg-gradient-to-r from-yellow-500 to-amber-400 text-black font-bold text-sm hover:opacity-90 transition-opacity"
+              >
+                <Mail className="w-4 h-4" /> Email Admin
+              </button>
+              <button
+                onClick={() => setBinanceModal(null)}
+                className="px-4 py-3 rounded-xl bg-white/8 text-white/50 text-sm hover:bg-white/12 transition-colors"
+              >
+                Close
+              </button>
+            </div>
+
+            <p className="text-white/20 text-[9px] text-center leading-relaxed">
+              After admin confirms your payment, VIP will be activated on your account automatically. No subscription auto-renews unless you request it.
+            </p>
+          </motion.div>
+        </motion.div>
+      </AnimatePresence>
+    );
   };
 
   if (subStatus.isVIP) {
@@ -294,6 +377,7 @@ export default function VIPPage() {
 
   return (
     <div className="min-h-screen pb-20" style={{ background: "linear-gradient(160deg, #07070f 0%, #0a0814 50%, #070a0d 100%)" }}>
+      <BinanceModal />
       <Header />
 
       {/* ── Hero ──────────────────────────────────────────────────────────── */}
@@ -336,12 +420,6 @@ export default function VIPPage() {
             </div>
           ) : (
             <>
-              {checkoutError && (
-                <div className="mb-4 rounded-xl bg-red-500/10 border border-red-500/25 px-4 py-3 flex items-start gap-3">
-                  <X className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-                  <p className="text-sm text-red-300">{checkoutError}</p>
-                </div>
-              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {plans.map(plan => (
                   <PlanCard
@@ -350,29 +428,26 @@ export default function VIPPage() {
                     selected={selected === plan.id}
                     onSelect={() => setSelected(plan.id)}
                     onSubscribe={handleSubscribe}
-                    loading={checkoutLoading === plan.id}
                   />
                 ))}
               </div>
             </>
           )}
 
-          {/* Google Play compliant billing disclosure */}
+          {/* Payment & policy disclosure */}
           <div className="mt-5 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-4 space-y-2 text-center">
-            <p className="text-white/70 text-xs font-semibold">Billing & Auto-Renewal Notice</p>
+            <p className="text-white/70 text-xs font-semibold">Payment & Billing Notice</p>
             <p className="text-white/50 text-xs leading-relaxed">
-              Subscriptions <strong className="text-white/70">auto-renew</strong> at the end of each billing period at the same price.
+              VIP is activated manually after admin confirms your Binance payment.
               Cancel any time via <strong className="text-white/70">Profile → Subscription → Cancel</strong> — your VIP access
               continues until the end of the paid period. No partial refunds.
             </p>
             <p className="text-white/40 text-[11px] leading-relaxed">
-              Prices in USD. Local taxes/VAT may apply. Payment is processed securely by{" "}
-              <strong className="text-white/60">Stripe</strong> — tapping "Subscribe Now" opens Stripe's
-              secure checkout in your browser.
+              Prices in USD. Pay via <strong className="text-white/60">Binance Pay</strong> — send the exact USDT amount,
+              include your reference code, then email your screenshot to support@karor.app.
             </p>
             <p className="text-white/30 text-[10px]">
-              To cancel before renewal, go to Profile → Subscription → Cancel or email{" "}
-              <a href="mailto:support@karor.app" className="underline text-white/50">support@karor.app</a>.
+              Questions? Email <a href="mailto:support@karor.app" className="underline text-white/50">support@karor.app</a>.
             </p>
           </div>
         </section>
