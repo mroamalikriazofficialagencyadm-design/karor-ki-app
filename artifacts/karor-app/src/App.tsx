@@ -44,27 +44,17 @@ const Movies       = lazy(() => import("@/pages/movies"));
 const Shopping     = lazy(() => import("@/pages/shopping"));
 const Education    = lazy(() => import("@/pages/education"));
 const Trading      = lazy(() => import("@/pages/trading"));
-const Malik        = lazy(() => import("@/pages/malik"));
 const Games        = lazy(() => import("@/pages/games"));
 const VIP          = lazy(() => import("@/pages/vip"));
 const Auth         = lazy(() => import("@/pages/auth"));
 const Login        = lazy(() => import("@/pages/login"));
 const MediaBrowse  = lazy(() => import("@/pages/media-browse"));
-const AdminContent = lazy(() => import("@/pages/admin-content"));
-const AdminBots    = lazy(() => import("@/pages/admin-bots"));
-const AdminHealth         = lazy(() => import("@/pages/admin-health"));
-const AdminWallet         = lazy(() => import("@/pages/admin-wallet"));
-const AdminInfrastructure = lazy(() => import("@/pages/admin-infrastructure"));
-const AdminBilling        = lazy(() => import("@/pages/admin-billing"));
 const Profile      = lazy(() => import("@/pages/profile"));
 const Catalog        = lazy(() => import("@/pages/catalog"));
 const Legal          = lazy(() => import("@/pages/legal"));
 const IndexProgress  = lazy(() => import("@/pages/index-progress"));
 const NotFound       = lazy(() => import("@/pages/not-found"));
 const SelfHealing    = lazy(() => import("@/pages/self-healing"));
-const Market         = lazy(() => import("@/pages/market"));
-const Admin          = lazy(() => import("@/pages/admin-god"));
-const AdminUsers        = lazy(() => import("@/pages/admin-users"));
 const SecuritySettings  = lazy(() => import("@/pages/security-settings"));
 
 // ── TanStack Query — optimised cache + GC settings ───────────────────────────
@@ -127,7 +117,6 @@ function Router() {
         <Route path="/shopping"              component={Shopping} />
         <Route path="/education"             component={Education} />
         <Route path="/trading"               component={Trading} />
-        <Route path="/malik"                 component={Malik} />
         <Route path="/games"                 component={Games} />
         <Route path="/vip"                   component={VIP} />
         <Route path="/auth"                  component={Auth} />
@@ -136,16 +125,7 @@ function Router() {
         <Route path="/stream"               component={MediaBrowse} />
         <Route path="/catalog"              component={Catalog} />
         <Route path="/progress"             component={IndexProgress} />
-        <Route path="/admin"                component={Admin} />
-        <Route path="/admin/users"          component={AdminUsers} />
-        <Route path="/admin/content"        component={AdminContent} />
-        <Route path="/admin/bots"           component={AdminBots} />
-        <Route path="/admin/health"          component={AdminHealth} />
-        <Route path="/admin/wallet"          component={AdminWallet} />
-        <Route path="/admin/infrastructure" component={AdminInfrastructure} />
-        <Route path="/admin/billing"        component={AdminBilling} />
         <Route path="/self-healing"         component={SelfHealing} />
-        <Route path="/market"               component={Market} />
         <Route path="/legal"                component={Legal} />
         <Route path="/security"             component={SecuritySettings} />
         <Route                               component={NotFound} />

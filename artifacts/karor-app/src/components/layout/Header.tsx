@@ -1,7 +1,6 @@
-import { Search, Globe, PlayCircle, Radio, Upload, Clapperboard, Trophy, X, Film, LogOut, User, Crown, Gift } from "lucide-react";
+import { Search, PlayCircle, Radio, Upload, Clapperboard, Trophy, X, Film, LogOut, User, Crown, Gift } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { useState } from "react";
-import { useDetectRegion, getDetectRegionQueryKey } from "@workspace/api-client-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -22,10 +21,6 @@ export function Header() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen,  setSearchOpen]  = useState(false);
   const [menuOpen,    setMenuOpen]    = useState(false);
-
-  const { data: region } = useDetectRegion({
-    query: { queryKey: getDetectRegionQueryKey(), staleTime: Infinity },
-  });
 
   const { user, displayName, isGuest, isVerified, signOut } = useAuth();
 
@@ -118,14 +113,6 @@ export function Header() {
 
         {/* ── Right controls ── */}
         <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-
-          {/* Region badge — desktop only */}
-          {region && (
-            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-sm font-medium text-muted-foreground">
-              <Globe className="w-4 h-4 text-primary" />
-              <span>{region.countryName}</span>
-            </div>
-          )}
 
           {/* Mobile search icon */}
           <button onClick={() => setSearchOpen(true)}
