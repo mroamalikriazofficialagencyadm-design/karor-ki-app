@@ -21,22 +21,10 @@ const api  = (p: string) => `${BASE}/api${p}`;
 
 /* ── Types ───────────────────────────────────────────────────────────────────*/
 interface SubInfo {
-  planId:              string;
-  status:              "active" | "cancelled" | "expired";
-  autoRenewalEnabled:  boolean;
-  cancelAtPeriodEnd:   boolean;
-  startedAt:           string;
-  expiresAt:           string;
-  stripeSubscriptionId?: string;
-  unreadNotifications: number;
-}
-
-interface RenewalNotif {
-  id:          number;
-  message:     string;
-  renewalDate: string;
-  read:        boolean;
-  createdAt:   string;
+  planId:     string;
+  status:     "active" | "cancelled" | "expired" | "free";
+  isVIP:      boolean;
+  expiresAt:  string | null;
 }
 
 /* ── Provider label helpers ──────────────────────────────────────────────────*/
@@ -72,65 +60,16 @@ function InfoRow({ icon, label, value }: { icon: React.ReactNode; label: string;
 
 /* ── SubscriptionPanel ───────────────────────────────────────────────────────*/
 function SubscriptionPanel({ userId }: { userId: string }) {
-  const [sub,       setSub]       = useState<SubInfo | null>(null);
-  const [notifs,    setNotifs]    = useState<RenewalNotif[]>([]);
-  const [loading,   setLoading]   = useState(true);
-  const [actionMsg, setActionMsg] = useState("");
-  const [actionErr, setActionErr] = useState("");
-  const [busy,      setBusy]      = useState(false);
-  const [showNotifs, setShowNotifs] = useState(false);
-
-  const fetchSub = async () => {
-    try {
-      const r    = await fetch(api(`/stripe/my-subscription?userId=${encodeURIComponent(userId)}`));
-      const data = await r.json() as { subscription: SubInfo | null };
-      setSub(data.subscription);
-    } catch { /* ignore */ }
-    setLoading(false);
-  };
-
-  const fetchNotifs = async () => {
-    try {
-      const r    = await fetch(api(`/stripe/notifications?userId=${encodeURIComponent(userId)}`));
-      const data = await r.json() as { notifications: RenewalNotif[] };
-      setNotifs(data.notifications ?? []);
-    } catch { /* ignore */ }
-  };
+  const [sub,     setSub]     = useState<SubInfo | null>(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetchSub();
-    fetchNotifs();
+    fetch(api(`/subscriptions/status?userId=${encodeURIComponent(userId)}`))
+      .then(r => r.json() as Promise<SubInfo>)
+      .then(d => setSub(d))
+      .catch(() => {})
+      .finally(() => setLoading(false));
   }, [userId]);
-
-  const markNotifsRead = async () => {
-    await fetch(api("/stripe/notifications/read"), {
-      method:  "POST",
-      headers: { "Content-Type": "application/json" },
-      body:    JSON.stringify({ userId }),
-    }).catch(() => {});
-    setNotifs(prev => prev.map(n => ({ ...n, read: true })));
-    setSub(prev => prev ? { ...prev, unreadNotifications: 0 } : prev);
-  };
-
-  const toggleAutoRenewal = async () => {
-    if (!sub) return;
-    setBusy(true); setActionMsg(""); setActionErr("");
-    const endpoint = sub.cancelAtPeriodEnd ? "resume-auto-renewal" : "cancel-auto-renewal";
-    try {
-      const r    = await fetch(api(`/stripe/${endpoint}`), {
-        method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ userId }),
-      });
-      const data = await r.json() as { success?: boolean; message?: string; error?: string };
-      if (!r.ok || !data.success) { setActionErr(data.error ?? "Something went wrong"); }
-      else {
-        setActionMsg(data.message ?? "Done");
-        await fetchSub(); // refresh
-      }
-    } catch { setActionErr("Network error — please try again."); }
-    setBusy(false);
-  };
 
   if (loading) return (
     <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] p-5 flex items-center justify-center gap-2 text-white/30 text-sm">
@@ -138,7 +77,7 @@ function SubscriptionPanel({ userId }: { userId: string }) {
     </div>
   );
 
-  if (!sub) return (
+  if (!sub || !sub.isVIP) return (
     <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] p-5">
       <div className="flex items-center gap-3 mb-3">
         <div className="w-8 h-8 rounded-xl bg-yellow-500/10 flex items-center justify-center">
@@ -158,83 +97,33 @@ function SubscriptionPanel({ userId }: { userId: string }) {
     </div>
   );
 
-  const isActive      = sub.status === "active";
-  const renewalDate   = new Date(sub.expiresAt);
-  const daysLeft      = Math.ceil((renewalDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-  const planLabel     = PLAN_LABELS[sub.planId] ?? `VIP ${sub.planId}`;
+  const renewalDate = sub.expiresAt ? new Date(sub.expiresAt) : null;
+  const daysLeft    = renewalDate ? Math.ceil((renewalDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)) : 0;
+  const planLabel   = PLAN_LABELS[sub.planId] ?? `VIP ${sub.planId}`;
 
   return (
-    <div className="space-y-3">
-
-      {/* Notification bell */}
-      {notifs.length > 0 && (
-        <button
-          onClick={() => { setShowNotifs(p => !p); if (!showNotifs) markNotifsRead(); }}
-          className="w-full rounded-2xl bg-amber-500/8 border border-amber-500/20 px-4 py-3 flex items-center gap-3 text-left">
-          <div className="w-8 h-8 rounded-xl bg-amber-500/15 flex items-center justify-center flex-shrink-0 relative">
-            <Bell className="w-4 h-4 text-amber-400" />
-            {sub.unreadNotifications > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
-                {sub.unreadNotifications}
-              </span>
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-amber-300 font-semibold text-sm">Renewal Reminder</p>
-            <p className="text-amber-400/60 text-xs truncate">{notifs[notifs.length - 1]?.message ?? ""}</p>
-          </div>
-          <span className="text-amber-400/50 text-xs">{showNotifs ? "▲" : "▼"}</span>
-        </button>
-      )}
-
-      <AnimatePresence>
-        {showNotifs && notifs.length > 0 && (
-          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-            <div className="rounded-2xl bg-amber-500/5 border border-amber-500/15 p-4 space-y-3">
-              {notifs.slice().reverse().map(n => (
-                <div key={n.id} className={`text-xs leading-relaxed ${n.read ? "text-white/35" : "text-amber-300"}`}>
-                  <p>{n.message}</p>
-                  <p className="text-white/25 mt-1">{new Date(n.createdAt).toLocaleDateString()}</p>
-                </div>
-              ))}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Main subscription card */}
-      <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] overflow-hidden">
-
-        {/* Header */}
-        <div className="px-4 py-4 flex items-center gap-3"
-          style={{ background: isActive ? "rgba(234,179,8,0.06)" : "rgba(239,68,68,0.06)" }}>
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-            style={{ background: isActive ? "rgba(234,179,8,0.12)" : "rgba(239,68,68,0.12)" }}>
-            <Crown className={`w-5 h-5 ${isActive ? "text-yellow-400" : "text-red-400"}`} />
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-white font-bold text-sm">{planLabel}</p>
-            <p className={`text-xs font-medium ${isActive ? "text-yellow-400/70" : "text-red-400/70"}`}>
-              {isActive ? "Active VIP Member" : "Subscription ended"}
-            </p>
-          </div>
-          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide ${
-            isActive ? "bg-emerald-500/15 text-emerald-400" : "bg-red-500/15 text-red-400"
-          }`}>
-            {sub.status}
-          </span>
+    <div className="rounded-2xl bg-white/[0.03] border border-white/[0.06] overflow-hidden">
+      <div className="px-4 py-4 flex items-center gap-3"
+        style={{ background: "rgba(234,179,8,0.06)" }}>
+        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
+          style={{ background: "rgba(234,179,8,0.12)" }}>
+          <Crown className="w-5 h-5 text-yellow-400" />
         </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-white font-bold text-sm">{planLabel}</p>
+          <p className="text-yellow-400/70 text-xs font-medium">Active VIP Member</p>
+        </div>
+        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide bg-emerald-500/15 text-emerald-400">
+          active
+        </span>
+      </div>
 
-        <div className="px-4 py-4 space-y-3">
-
-          {/* Renewal date */}
+      {renewalDate && (
+        <div className="px-4 py-4">
           <div className="flex items-center gap-2.5 p-3 rounded-xl bg-white/[0.03]">
             <Calendar className="w-4 h-4 text-white/40 flex-shrink-0" />
             <div>
-              <p className="text-white/40 text-[10px] uppercase tracking-widest">
-                {sub.cancelAtPeriodEnd ? "Access ends" : "Next renewal"}
-              </p>
+              <p className="text-white/40 text-[10px] uppercase tracking-widest">Access expires</p>
               <p className="text-white text-sm font-semibold mt-0.5">
                 {renewalDate.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}
                 {" "}
@@ -244,77 +133,8 @@ function SubscriptionPanel({ userId }: { userId: string }) {
               </p>
             </div>
           </div>
-
-          {/* Auto-renewal status */}
-          <div className={`flex items-center gap-2.5 p-3 rounded-xl ${
-            sub.autoRenewalEnabled && !sub.cancelAtPeriodEnd
-              ? "bg-emerald-500/8 border border-emerald-500/20"
-              : "bg-red-500/8 border border-red-500/20"
-          }`}>
-            {sub.autoRenewalEnabled && !sub.cancelAtPeriodEnd
-              ? <RefreshCw className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-              : <RefreshCcw className="w-4 h-4 text-red-400 flex-shrink-0" />
-            }
-            <div className="flex-1">
-              <p className={`text-xs font-semibold ${sub.autoRenewalEnabled && !sub.cancelAtPeriodEnd ? "text-emerald-400" : "text-red-400"}`}>
-                {sub.autoRenewalEnabled && !sub.cancelAtPeriodEnd
-                  ? "Auto-renewal ON — Your card is charged automatically"
-                  : "Auto-renewal OFF — Access ends on renewal date"}
-              </p>
-              {sub.cancelAtPeriodEnd && (
-                <p className="text-white/40 text-[10px] mt-0.5">
-                  VIP access continues until {renewalDate.toLocaleDateString()}
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Action message / error */}
-          <AnimatePresence>
-            {actionMsg && (
-              <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-                className="flex items-start gap-2 p-3 rounded-xl bg-emerald-500/8 border border-emerald-500/20">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0 mt-0.5" />
-                <p className="text-emerald-300 text-xs leading-relaxed">{actionMsg}</p>
-              </motion.div>
-            )}
-            {actionErr && (
-              <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-                className="flex items-start gap-2 p-3 rounded-xl bg-red-500/8 border border-red-500/20">
-                <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-                <p className="text-red-300 text-xs leading-relaxed">{actionErr}</p>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Toggle auto-renewal button — only show if there's a Stripe subscription */}
-          {sub.stripeSubscriptionId && isActive && (
-            <button
-              onClick={toggleAutoRenewal}
-              disabled={busy}
-              className={`w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-all ${
-                sub.cancelAtPeriodEnd
-                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 hover:bg-emerald-500/20"
-                  : "bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/15"
-              } ${busy ? "opacity-50 cursor-not-allowed" : ""}`}>
-              {busy
-                ? <><Loader2 className="w-4 h-4 animate-spin" /> Working…</>
-                : sub.cancelAtPeriodEnd
-                ? <><RefreshCw className="w-4 h-4" /> Resume Auto-Renewal</>
-                : <><XCircle className="w-4 h-4" /> Cancel Auto-Renewal</>
-              }
-            </button>
-          )}
-
-          {/* Cancel disclosure */}
-          {!sub.cancelAtPeriodEnd && sub.stripeSubscriptionId && isActive && (
-            <p className="text-white/20 text-[9px] text-center leading-snug px-2">
-              Cancelling auto-renewal keeps your VIP access until {renewalDate.toLocaleDateString()}, then reverts to free.
-              No refunds for unused days.
-            </p>
-          )}
         </div>
-      </div>
+      )}
     </div>
   );
 }
