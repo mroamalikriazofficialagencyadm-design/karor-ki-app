@@ -29,7 +29,8 @@ function requireAdmin(req: Request, res: Response): boolean {
 }
 
 // ── GET /api/bots/status ──────────────────────────────────────────────────────
-router.get("/bots/status", async (_req, res) => {
+router.get("/bots/status", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
   try {
     const schedulerStatus = getBotSchedulerStatus();
     const dbSettings      = await db.select().from(botSettings).orderBy(botSettings.section);
@@ -65,6 +66,7 @@ router.get("/bots/status", async (_req, res) => {
 
 // ── GET /api/bots/logs ────────────────────────────────────────────────────────
 router.get("/bots/logs", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
   const limit = Math.min(parseInt(String(req.query["limit"] ?? "50"), 10), 200);
   try {
     const logs = await db.select().from(botRunLog)

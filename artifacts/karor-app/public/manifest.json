@@ -25,7 +25,7 @@
       "src": "./app-icon.jpg",
       "sizes": "180x180",
       "type": "image/jpeg",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
       "src": "./app-icon.jpg",
@@ -40,15 +40,6 @@
       "sizes": "1200x630",
       "type": "image/jpeg",
       "form_factor": "wide"
-    }
-  ],
-  "shortcuts": [
-    {
-      "name": "Admin Panel",
-      "short_name": "Admin",
-      "description": "Karor Ki App Admin — secure control panel",
-      "url": "./admin",
-      "icons": [{ "src": "./app-icon.jpg", "sizes": "192x192", "type": "image/jpeg" }]
     }
   ],
   "categories": ["entertainment"],

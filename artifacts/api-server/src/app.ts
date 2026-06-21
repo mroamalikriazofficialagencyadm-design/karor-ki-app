@@ -25,11 +25,12 @@ import { alertServerStarted, alertMemoryPressure } from "./lib/alerting.js";
 const app: Express = express();
 
 // ── Trust proxy ───────────────────────────────────────────────────────────────
-// Replit routes all traffic through an internal reverse proxy.
-// Without this, req.ip resolves to the proxy's localhost address (::1) for
-// EVERY request, collapsing all clients into one shared rate-limit bucket.
-// Setting trust proxy makes Express read the real client IP from X-Forwarded-For.
-app.set("trust proxy", true);
+// Replit sits exactly one hop behind its own reverse proxy.
+// `1` (not `true`) trusts only the nearest proxy, preventing spoofing via a
+// crafted X-Forwarded-For header while still surfacing the real client IP.
+// express-rate-limit also requires a numeric value — `true` triggers
+// ERR_ERL_PERMISSIVE_TRUST_PROXY and breaks per-IP rate limiting.
+app.set("trust proxy", 1);
 
 // ── Security headers ──────────────────────────────────────────────────────────
 // Applied before all other middleware so every response is covered.
@@ -98,7 +99,24 @@ app.use(
     },
   }),
 );
-app.use(cors());
+// ── CORS — allow Replit domains + localhost dev; reject unknown origins ────────
+const _replitDomains = (process.env["REPLIT_DOMAINS"] ?? "")
+  .split(",").map(d => d.trim()).filter(Boolean)
+  .map(d => `https://${d}`);
+
+app.use(cors({
+  origin: (origin, cb) => {
+    if (!origin) return cb(null, true); // curl / server-to-server
+    const ok =
+      origin.endsWith(".replit.dev") ||
+      origin.endsWith(".repl.co")    ||
+      origin.endsWith(".replit.app") ||
+      origin.startsWith("http://localhost") ||
+      _replitDomains.includes(origin);
+    cb(null, ok);
+  },
+  credentials: true,
+}));
 
 // ── Stripe webhook — MUST be registered BEFORE express.json() ─────────────────
 // Stripe requires the raw Buffer body to verify the signature.
