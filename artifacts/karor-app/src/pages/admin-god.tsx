@@ -382,7 +382,7 @@ function StatCard({ label, value, icon: Icon, color }: { label: string; value: s
 }
 
 // ─── Overview Tab ──────────────────────────────────────────────────────────
-function OverviewTab({ secret }: { secret: string }) {
+function OverviewTab({ secret, onTabSwitch }: { secret: string; onTabSwitch: (id: TabId) => void }) {
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -417,20 +417,20 @@ function OverviewTab({ secret }: { secret: string }) {
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         {[
-          { href: "/admin/content",        label: "Content Manager",  icon: Film,        color: "text-blue-400" },
-          { href: "/admin/wallet",         label: "Wallet & Finance", icon: DollarSign,  color: "text-emerald-400" },
-          { href: "/admin/infrastructure", label: "Infrastructure",   icon: Server,      color: "text-violet-400" },
-          { href: "/admin/bots",           label: "Bot Manager",      icon: Bot,         color: "text-amber-400" },
-          { href: "/admin/health",         label: "Health Monitor",   icon: Activity,    color: "text-rose-400" },
-          { href: "/admin/users",          label: "User Management",  icon: Users,       color: "text-cyan-400" },
-          { href: "/admin/billing",        label: "Server Billing",   icon: TrendingUp,  color: "text-emerald-400" },
-        ].map(({ href, label, icon: Icon, color }) => (
-          <a key={href} href={href}
-            className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-4 flex items-center gap-3 hover:border-white/20 transition-colors group">
+          { tab: "content"  as TabId, label: "Content Manager",   icon: Film,        color: "text-blue-400"    },
+          { tab: "business" as TabId, label: "Wallet & Finance",  icon: DollarSign,  color: "text-emerald-400" },
+          { tab: "servers"  as TabId, label: "Infrastructure ★",  icon: Server,      color: "text-violet-400"  },
+          { tab: "system"   as TabId, label: "Bot Manager",       icon: Bot,         color: "text-amber-400"   },
+          { tab: "system"   as TabId, label: "Health Monitor",    icon: Activity,    color: "text-rose-400"    },
+          { tab: "users"    as TabId, label: "User Management",   icon: Users,       color: "text-cyan-400"    },
+          { tab: "business" as TabId, label: "Server Billing",    icon: TrendingUp,  color: "text-emerald-400" },
+        ].map(({ tab, label, icon: Icon, color }) => (
+          <button key={label} onClick={() => onTabSwitch(tab)}
+            className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-4 flex items-center gap-3 hover:border-white/20 transition-colors group text-left">
             <Icon className={cn("w-5 h-5", color)} />
             <span className="text-white/70 group-hover:text-white text-sm font-medium transition-colors">{label}</span>
-            <ExternalLink className="w-3.5 h-3.5 text-white/20 ml-auto" />
-          </a>
+            <ChevronDown className="w-3.5 h-3.5 text-white/20 ml-auto -rotate-90" />
+          </button>
         ))}
       </div>
 
@@ -3204,8 +3204,8 @@ export default function GodMode() {
         </div>
 
         {/* Tab bar */}
-        <div className="max-w-7xl mx-auto px-4 overflow-x-auto">
-          <div className="flex gap-0.5">
+        <div className="max-w-7xl mx-auto px-4 overflow-x-auto scrollbar-none">
+          <div className="flex gap-0.5 min-w-max">
             {TABS.map(t => {
               const Icon = t.icon;
               return (
@@ -3216,8 +3216,8 @@ export default function GodMode() {
                       ? "border-amber-500 text-amber-400"
                       : "border-transparent text-white/40 hover:text-white/70",
                   )}>
-                  <Icon className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{t.label}</span>
+                  <Icon className="w-3.5 h-3.5 flex-shrink-0" />
+                  <span>{t.label}</span>
                 </button>
               );
             })}
@@ -3233,7 +3233,7 @@ export default function GodMode() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.15 }}>
-            {tab === "overview"  && <OverviewTab secret={secret} />}
+            {tab === "overview"  && <OverviewTab secret={secret} onTabSwitch={setTab} />}
             {tab === "content"   && <ContentEngineTab secret={secret} />}
             {tab === "business"  && <BusinessTab secret={secret} onPasswordChanged={() => { sessionStorage.removeItem(SS_KEY); window.location.reload(); }} />}
             {tab === "servers"   && <ServerHubTab secret={secret} />}
