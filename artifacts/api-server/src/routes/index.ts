@@ -24,6 +24,7 @@ import adminPlansRouter      from "./admin-plans.js";
 import infrastructureRouter  from "./infrastructure.js";
 import userRouter            from "./user.js";
 import lemonsqueezyRouter    from "./lemonsqueezy.js";
+import binancePayRouter      from "./binance-pay.js";
 
 const router: IRouter = Router();
 
@@ -52,5 +53,6 @@ router.use(moviesRouter);
 router.use(logoRouter);
 router.use(adminWalletRouter);
 router.use(lemonsqueezyRouter);
+router.use(binancePayRouter);
 
 export default router;

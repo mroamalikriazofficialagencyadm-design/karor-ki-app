@@ -33,10 +33,14 @@ const ENV_SPECS: EnvSpec[] = [
   { key: "LOG_LEVEL",          required: false, description: "Pino log level (default: info)" },
 
   // ── Optional Lemon Squeezy ────────────────────────────────────────────────
-  { key: "LEMONSQUEEZY_API_KEY",       required: false, description: "Lemon Squeezy API key (activates subscription checkout)", sensitive: true },
+  { key: "LEMONSQUEEZY_API_KEY",        required: false, description: "Lemon Squeezy API key (activates subscription checkout)", sensitive: true },
   { key: "LEMONSQUEEZY_WEBHOOK_SECRET", required: false, description: "Lemon Squeezy webhook signing secret", sensitive: true },
-  { key: "LEMONSQUEEZY_STORE_ID",      required: false, description: "Lemon Squeezy store ID" },
-  { key: "LEMONSQUEEZY_VARIANT_ID",    required: false, description: "Lemon Squeezy product variant ID for VIP Monthly plan" },
+  { key: "LEMONSQUEEZY_STORE_ID",       required: false, description: "Lemon Squeezy store ID" },
+  { key: "LEMONSQUEEZY_VARIANT_ID",     required: false, description: "Lemon Squeezy product variant ID for VIP Monthly plan" },
+
+  // ── Optional Binance Pay ──────────────────────────────────────────────────
+  { key: "BINANCE_PAY_API_KEY",         required: false, description: "Binance Pay Merchant API Key (Certificate SN)", sensitive: true },
+  { key: "BINANCE_PAY_SECRET_KEY",      required: false, description: "Binance Pay Merchant Secret Key", sensitive: true },
 
   // ── Optional alerting ──────────────────────────────────────────────────────
   { key: "ALERT_WEBHOOK_URL",  required: false, description: "Discord/Slack webhook URL for server alerts", sensitive: true },

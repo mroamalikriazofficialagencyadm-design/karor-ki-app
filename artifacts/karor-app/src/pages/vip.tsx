@@ -86,11 +86,13 @@ function PlanCard({
   selected,
   onSelect,
   onSubscribe,
+  paying,
 }: {
   plan: Plan;
   selected: boolean;
   onSelect: () => void;
   onSubscribe: (planId: string) => void;
+  paying: boolean;
 }) {
   const colors: Record<string, { ring: string; badge: string; bg: string; glow: string }> = {
     yellow: {
@@ -164,9 +166,10 @@ function PlanCard({
 
         {/* CTA */}
         <button
+          disabled={paying}
           onClick={(e) => { e.stopPropagation(); onSubscribe(plan.id); }}
           className={cn(
-            "w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2",
+            "w-full py-3 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-60",
             plan.bestValue
               ? "bg-gradient-to-r from-emerald-500 to-teal-400 text-black hover:opacity-90"
               : plan.popular
@@ -174,7 +177,10 @@ function PlanCard({
               : "bg-white/10 text-white hover:bg-white/15 border border-white/10",
           )}
         >
-          <Wallet className="w-4 h-4" /> {selected ? "Pay via Binance" : "Subscribe Now"}
+          {paying
+            ? <><Loader2 className="w-4 h-4 animate-spin" /> Opening Binance Pay…</>
+            : <><Wallet className="w-4 h-4" /> {selected ? "Pay via Binance" : "Subscribe Now"}</>
+          }
         </button>
 
         {/* Security badge */}
@@ -195,14 +201,16 @@ function PlanCard({
 
 export default function VIPPage() {
   const { subStatus, features, userId } = useSubscription();
-  const [plans, setPlans]           = useState<Plan[]>([]);
+  const [plans, setPlans]             = useState<Plan[]>([]);
   const [binancePayId, setBinancePayId] = useState("");
-  const [selected, setSelected]     = useState<string>("annual");
-  const [loading, setLoading]       = useState(true);
-  const [openFaq, setOpenFaq]       = useState<number | null>(null);
+  const [selected, setSelected]       = useState<string>("annual");
+  const [loading, setLoading]         = useState(true);
+  const [paying, setPaying]           = useState<string | null>(null);
+  const [payError, setPayError]       = useState<string | null>(null);
+  const [openFaq, setOpenFaq]         = useState<number | null>(null);
   const [binanceModal, setBinanceModal] = useState<Plan | null>(null);
-  const [copied, setCopied]         = useState(false);
-  const [, navigate]                = useLocation();
+  const [copied, setCopied]           = useState(false);
+  const [, navigate]                  = useLocation();
 
   useEffect(() => {
     fetch(api("/subscriptions/plans"))
@@ -215,8 +223,34 @@ export default function VIPPage() {
       .catch(() => setLoading(false));
   }, []);
 
-  const handleSubscribe = (planId: string) => {
+  const handleSubscribe = async (planId: string) => {
     if (!userId || userId === "guest") { navigate("/login"); return; }
+    setPayError(null);
+    setPaying(planId);
+
+    try {
+      // Try automatic Binance Pay Merchant checkout first
+      const res = await fetch(api("/payments/binance/create"), {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ planId, userId }),
+      });
+
+      if (res.ok) {
+        const data = await res.json() as { checkoutUrl?: string; universalUrl?: string };
+        const url  = data.checkoutUrl ?? data.universalUrl;
+        if (url) {
+          window.open(url, "_blank", "noopener,noreferrer");
+          setPaying(null);
+          return;
+        }
+      }
+    } catch {
+      // Fall through to manual modal below
+    }
+
+    // Fallback: show manual Binance Pay modal (works without API keys)
+    setPaying(null);
     const plan = plans.find(p => p.id === planId);
     if (plan) setBinanceModal(plan);
   };
@@ -428,6 +462,7 @@ export default function VIPPage() {
                     selected={selected === plan.id}
                     onSelect={() => setSelected(plan.id)}
                     onSubscribe={handleSubscribe}
+                    paying={paying === plan.id}
                   />
                 ))}
               </div>
