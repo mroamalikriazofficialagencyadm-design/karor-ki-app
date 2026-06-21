@@ -11,17 +11,23 @@ import shoppingRouter   from "./shopping.js";
 import booksRouter      from "./books.js";
 import tradingRouter       from "./trading.js";
 import subscriptionsRouter from "./subscriptions.js";
+import malikChatRouter     from "./malik-chat.js";
 import mediaRouter          from "./media.js";
 import botsRouter           from "./bots.js";
 import authRouter           from "./auth.js";
 import catalogRouter        from "./catalog.js";
 import moviesRouter         from "./movies.js";
 import logoRouter           from "./logo.js";
+import adminWalletRouter    from "./admin-wallet.js";
+import adminRouter           from "./admin.js";
+import adminPlansRouter      from "./admin-plans.js";
 import infrastructureRouter  from "./infrastructure.js";
 import userRouter            from "./user.js";
 
 const router: IRouter = Router();
 
+router.use(adminRouter);
+router.use(adminPlansRouter);
 router.use(infrastructureRouter);
 router.use(healthRouter);
 router.use(regionRouter);
@@ -35,6 +41,7 @@ router.use(shoppingRouter);
 router.use(booksRouter);
 router.use(tradingRouter);
 router.use(subscriptionsRouter);
+router.use(malikChatRouter);
 router.use(mediaRouter);
 router.use(botsRouter);
 router.use(authRouter);
@@ -42,5 +49,6 @@ router.use(userRouter);
 router.use(catalogRouter);
 router.use(moviesRouter);
 router.use(logoRouter);
+router.use(adminWalletRouter);
 
 export default router;
