@@ -116,9 +116,9 @@ router.get("/admin/stats", async (req: Request, res: Response) => {
   }
 });
 
-// ── GET /api/admin/stripe-transactions ───────────────────────────────────────
-// Stripe removed — returns DB transactions only
-router.get("/admin/stripe-transactions", async (req: Request, res: Response) => {
+// ── GET /api/admin/transactions ───────────────────────────────────────────────
+// Returns recent DB subscription transactions
+router.get("/admin/transactions", async (req: Request, res: Response) => {
   if (!requireAdmin(req, res)) return;
   try {
     const dbTxns = await db
@@ -138,9 +138,9 @@ router.get("/admin/stripe-transactions", async (req: Request, res: Response) => 
         createdAt:   t.createdAt,
       }));
 
-    res.json({ stripeTransactions: [], dbTransactions: recentDbTxns });
+    res.json({ transactions: recentDbTxns });
   } catch (err) {
-    req.log.error({ err }, "admin/stripe-transactions failed");
+    req.log.error({ err }, "admin/transactions failed");
     res.status(500).json({ error: "Could not fetch transactions" });
   }
 });
