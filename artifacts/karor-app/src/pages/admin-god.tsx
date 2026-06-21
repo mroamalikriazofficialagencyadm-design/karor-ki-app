@@ -1723,101 +1723,259 @@ const BOT_NAMES: Record<string, { label: string; icon: React.FC<{ className?: st
   pruner:   { label: "DB Pruner",    icon: RotateCcw,  color: "text-violet-400" },
 };
 
-interface BotStatus { name: string; enabled: boolean; lastRun: string | null; nextRun: string | null; running: boolean }
+// API returns: { section, enabled, isRunning, lastRunAt, nextRunAt, totalAdded, intervalLabel }
+interface BotStatus {
+  section: string; enabled: boolean; isRunning: boolean;
+  lastRunAt: string | null; nextRunAt: string | null;
+  totalAdded: number; intervalLabel: string;
+}
+
+const VALID_SECTIONS = ["movie", "drama", "clip", "live", "tmdb", "archive", "yt-scraper", "pruner"];
 
 function SystemTab({ secret }: { secret: string }) {
-  const [bots, setBots]       = useState<BotStatus[]>([]);
+  const [bots, setBots]         = useState<BotStatus[]>([]);
   const [toggling, setToggling] = useState<string | null>(null);
   const [loading, setLoading]   = useState(true);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [showAdd, setShowAdd]   = useState(false);
+  const [newSection, setNewSection]   = useState("");
+  const [newInterval, setNewInterval] = useState("24");
+  const [adding, setAdding]     = useState(false);
+  const [triggering, setTriggering] = useState<string | null>(null);
 
-  async function loadBots() {
+  const loadBots = useCallback(async () => {
+    setLoading(true);
     try {
       const d = await apiFetch("/bots/team-status", secret);
-      const all = [...(d.contentBots ?? []), ...(d.utilityBots ?? [])];
+      const all: BotStatus[] = [...(d.contentBots ?? []), ...(d.utilityBots ?? [])];
       setBots(all);
     } catch { /* ok */ }
     setLoading(false);
-  }
+  }, [secret]);
 
-  useEffect(() => { void loadBots(); }, []);
+  useEffect(() => { void loadBots(); }, [loadBots]);
 
-  async function toggle(name: string, enabled: boolean) {
-    setToggling(name);
+  async function toggle(section: string, currentEnabled: boolean) {
+    setToggling(section);
     try {
-      await apiFetch("/bots/toggle", secret, { method: "PUT", body: JSON.stringify({ name, enabled: !enabled }) });
-      await loadBots();
-      toast(`${name} ${!enabled ? "enabled" : "disabled"}`);
+      await apiFetch("/bots/toggle", secret, {
+        method: "PUT",
+        body: JSON.stringify({ section, enabled: !currentEnabled }),
+      });
+      setBots(prev => prev.map(b => b.section === section ? { ...b, enabled: !currentEnabled } : b));
+      toast(`${section} ${!currentEnabled ? "enabled ✓" : "disabled"}`);
     } catch (e) { toast(String(e), false); }
     setToggling(null);
   }
 
   async function runAll(enable: boolean) {
-    for (const b of bots) await apiFetch("/bots/toggle", secret, { method: "PUT", body: JSON.stringify({ name: b.name, enabled: enable }) });
+    for (const b of bots) {
+      if (VALID_SECTIONS.includes(b.section)) {
+        await apiFetch("/bots/toggle", secret, {
+          method: "PUT", body: JSON.stringify({ section: b.section, enabled: enable }),
+        });
+      }
+    }
     await loadBots();
-    toast(enable ? "All bots enabled" : "All bots disabled");
+    toast(enable ? "All bots enabled ✓" : "All bots disabled");
   }
+
+  async function triggerNow(section: string) {
+    setTriggering(section);
+    try {
+      await apiFetch(`/bots/trigger/${section}`, secret, { method: "POST" });
+      toast(`${section} triggered — running now ⚡`);
+      setTimeout(() => void loadBots(), 2000);
+    } catch (e) { toast(String(e), false); }
+    setTriggering(null);
+  }
+
+  async function deleteBot(section: string) {
+    if (!confirm(`Remove "${section}" bot config from the database? The bot will stop being tracked.`)) return;
+    setDeleting(section);
+    try {
+      await apiFetch(`/bots/config/${section}`, secret, { method: "DELETE" });
+      setBots(prev => prev.filter(b => b.section !== section));
+      toast(`${section} removed`);
+    } catch (e) { toast(String(e), false); }
+    setDeleting(null);
+  }
+
+  async function addBot() {
+    if (!newSection.trim()) { toast("Bot name is required", false); return; }
+    setAdding(true);
+    try {
+      await apiFetch("/bots/config", secret, {
+        method: "POST",
+        body: JSON.stringify({ section: newSection.trim(), runIntervalHours: Number(newInterval) || 24 }),
+      });
+      toast(`${newSection} added ✓`);
+      setNewSection(""); setNewInterval("24"); setShowAdd(false);
+      await loadBots();
+    } catch (e) { toast(String(e), false); }
+    setAdding(false);
+  }
+
+  const enabledCount  = bots.filter(b => b.enabled).length;
+  const runningCount  = bots.filter(b => b.isRunning).length;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
-        <button onClick={() => runAll(true)}  className="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 text-xs font-medium hover:bg-emerald-500/25 transition-colors">All ON</button>
-        <button onClick={() => runAll(false)} className="px-3 py-1.5 rounded-lg bg-red-500/15 text-red-400 text-xs font-medium hover:bg-red-500/25 transition-colors">All OFF</button>
-        <button onClick={loadBots} className="ml-auto p-1.5 rounded-lg bg-white/5 text-white/40 hover:text-white transition-colors"><RefreshCw className="w-4 h-4" /></button>
-      </div>
-
-      {loading
-        ? <div className="flex items-center justify-center h-40"><Loader2 className="w-5 h-5 text-white/30 animate-spin" /></div>
-        : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {bots.map(bot => {
-              const meta = BOT_NAMES[bot.name] ?? { label: bot.name, icon: Bot, color: "text-white/60" };
-              const Icon = meta.icon;
-              return (
-                <div key={bot.name} className={cn(
-                  "bg-white/[0.03] border rounded-xl p-4 flex items-center gap-3 transition-colors",
-                  bot.enabled ? "border-white/[0.08]" : "border-white/[0.03] opacity-60",
-                )}>
-                  <div className={cn("w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center", meta.color)}>
-                    <Icon className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-white/80 text-sm font-medium">{meta.label}</p>
-                    <p className="text-white/30 text-xs truncate">
-                      {bot.running ? "⚡ Running…" : bot.lastRun ? `Last: ${new Date(bot.lastRun).toLocaleTimeString()}` : "Never run"}
-                    </p>
-                  </div>
-                  {toggling === bot.name
-                    ? <Loader2 className="w-5 h-5 text-white/30 animate-spin" />
-                    : (
-                      <button onClick={() => toggle(bot.name, bot.enabled)}
-                        className={cn("w-10 h-5 rounded-full transition-all relative flex-shrink-0",
-                          bot.enabled ? "bg-emerald-500" : "bg-white/10")}>
-                        <span className={cn("absolute top-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform",
-                          bot.enabled ? "translate-x-5" : "translate-x-0.5")} />
-                      </button>
-                    )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-      {/* Quick server status */}
-      <div className="bg-white/[0.03] border border-white/[0.06] rounded-xl p-4 space-y-2">
-        <p className="text-white/40 text-xs font-medium uppercase tracking-widest mb-3">Deep-Dive Links</p>
+      {/* Stats row */}
+      <div className="grid grid-cols-3 gap-2">
         {[
-          { href: "/admin/bots",          label: "Bot Manager" },
-          { href: "/admin/health",         label: "Health Monitor" },
-          { href: "/admin/infrastructure", label: "Server Infrastructure" },
-          { href: "/admin/wallet",         label: "Wallet & Finance" },
-        ].map(({ href, label }) => (
-          <a key={href} href={href}
-            className="flex items-center gap-2 text-white/50 hover:text-white text-sm transition-colors py-0.5">
-            <ExternalLink className="w-3.5 h-3.5 text-white/20" />
-            {label}
-          </a>
+          { label: "Total Bots",  value: bots.length,  color: "text-white/70" },
+          { label: "Enabled",     value: enabledCount,  color: "text-emerald-400" },
+          { label: "Running Now", value: runningCount,  color: "text-blue-400" },
+        ].map(s => (
+          <div key={s.label} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 text-center">
+            <p className={cn("text-xl font-bold", s.color)}>{s.value}</p>
+            <p className="text-white/30 text-xs mt-0.5">{s.label}</p>
+          </div>
         ))}
       </div>
+
+      {/* Action bar */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <button onClick={() => runAll(true)}
+          className="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 text-xs font-medium hover:bg-emerald-500/25 border border-emerald-500/20 transition-colors">
+          All ON
+        </button>
+        <button onClick={() => runAll(false)}
+          className="px-3 py-1.5 rounded-lg bg-red-500/15 text-red-400 text-xs font-medium hover:bg-red-500/25 border border-red-500/20 transition-colors">
+          All OFF
+        </button>
+        <button onClick={() => setShowAdd(v => !v)}
+          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-400 text-xs font-medium hover:bg-amber-500/20 border border-amber-500/20 transition-colors">
+          <Plus className="w-3.5 h-3.5" /> Add Bot
+        </button>
+        <button onClick={() => void loadBots()}
+          className="ml-auto p-1.5 rounded-lg bg-white/5 border border-white/10 text-white/40 hover:text-white transition-colors">
+          <RefreshCw className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Add bot form */}
+      {showAdd && (
+        <div className="rounded-xl border border-amber-500/20 bg-amber-500/[0.04] p-4 space-y-3">
+          <p className="text-amber-400 text-sm font-medium">Add Bot to Config</p>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-white/40 text-xs block mb-1">Bot section name</label>
+              <input value={newSection} onChange={e => setNewSection(e.target.value)}
+                placeholder="e.g. movie, drama, clip…"
+                className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500/50" />
+            </div>
+            <div>
+              <label className="text-white/40 text-xs block mb-1">Run interval (hours)</label>
+              <input value={newInterval} onChange={e => setNewInterval(e.target.value)} type="number" min="1"
+                className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-amber-500/50" />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button onClick={() => void addBot()} disabled={adding}
+              className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-amber-500 text-black text-xs font-semibold hover:bg-amber-400 disabled:opacity-50 transition-colors">
+              {adding ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+              Add
+            </button>
+            <button onClick={() => setShowAdd(false)}
+              className="px-4 py-1.5 rounded-lg bg-white/5 border border-white/10 text-white/50 text-xs hover:text-white transition-colors">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Bot cards */}
+      {loading
+        ? <div className="flex items-center justify-center h-40"><Loader2 className="w-5 h-5 text-white/30 animate-spin" /></div>
+        : bots.length === 0
+          ? (
+            <div className="rounded-xl border border-dashed border-white/10 p-8 text-center">
+              <Bot className="w-8 h-8 text-white/20 mx-auto mb-2" />
+              <p className="text-white/30 text-sm">No bots found — click "Add Bot" to create one</p>
+            </div>
+          )
+          : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {bots.map(bot => {
+                const meta = BOT_NAMES[bot.section] ?? { label: bot.section, icon: Bot, color: "text-white/60" };
+                const Icon = meta.icon;
+                const isToggling  = toggling === bot.section;
+                const isDeleting  = deleting === bot.section;
+                const isTriggering = triggering === bot.section;
+                return (
+                  <div key={bot.section} className={cn(
+                    "bg-white/[0.03] border rounded-xl p-4 transition-all",
+                    bot.enabled
+                      ? "border-white/[0.08]"
+                      : "border-white/[0.03] opacity-60",
+                    bot.isRunning && "border-blue-500/30 bg-blue-500/[0.04]",
+                  )}>
+                    <div className="flex items-center gap-3">
+                      <div className={cn("w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center shrink-0 relative", meta.color)}>
+                        <Icon className="w-4 h-4" />
+                        {bot.isRunning && (
+                          <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-blue-400 border-2 border-[#0f0f14] animate-pulse" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-white/80 text-sm font-medium">{meta.label}</p>
+                        <p className="text-white/30 text-xs truncate">
+                          {bot.isRunning
+                            ? "⚡ Running now…"
+                            : bot.lastRunAt
+                              ? `Last: ${new Date(bot.lastRunAt).toLocaleString()}`
+                              : "Never run"}
+                        </p>
+                      </div>
+                      {/* Toggle */}
+                      {isToggling
+                        ? <Loader2 className="w-5 h-5 text-white/30 animate-spin shrink-0" />
+                        : (
+                          <button onClick={() => void toggle(bot.section, bot.enabled)}
+                            title={bot.enabled ? "Click to disable" : "Click to enable"}
+                            className={cn(
+                              "w-11 h-6 rounded-full transition-all relative shrink-0",
+                              bot.enabled ? "bg-emerald-500" : "bg-white/10",
+                            )}>
+                            <span className={cn(
+                              "absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform",
+                              bot.enabled ? "translate-x-5" : "translate-x-0.5",
+                            )} />
+                          </button>
+                        )}
+                    </div>
+
+                    {/* Sub-info + action row */}
+                    <div className="flex items-center gap-1.5 mt-3 pt-3 border-t border-white/[0.05]">
+                      <span className="text-white/20 text-xs">{bot.intervalLabel ?? "24h"}</span>
+                      {bot.totalAdded > 0 && (
+                        <span className="text-white/20 text-xs">· {bot.totalAdded} added</span>
+                      )}
+                      <div className="ml-auto flex items-center gap-1">
+                        {/* Run now */}
+                        <button onClick={() => void triggerNow(bot.section)}
+                          disabled={!!isTriggering || bot.isRunning}
+                          title="Trigger bot run now"
+                          className="flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20 text-xs hover:bg-blue-500/20 disabled:opacity-40 transition-colors">
+                          {isTriggering ? <Loader2 className="w-3 h-3 animate-spin" /> : <Zap className="w-3 h-3" />}
+                          Run
+                        </button>
+                        {/* Delete */}
+                        <button onClick={() => void deleteBot(bot.section)}
+                          disabled={!!isDeleting}
+                          title="Remove bot from config"
+                          className="flex items-center gap-1 px-2 py-1 rounded-lg bg-red-500/10 text-red-400 border border-red-500/20 text-xs hover:bg-red-500/20 disabled:opacity-40 transition-colors">
+                          {isDeleting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
     </div>
   );
 }

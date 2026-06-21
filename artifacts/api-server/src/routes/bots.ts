@@ -82,11 +82,12 @@ router.get("/bots/logs", async (req, res) => {
 router.put("/bots/toggle", async (req, res) => {
   if (!requireAdmin(req, res)) return;
 
-  const section = req.body?.section as string | undefined;
+  // Accept both "section" and "name" for compatibility
+  const section = (req.body?.section ?? req.body?.name) as string | undefined;
   const country = (req.body?.country as string | undefined) ?? "ALL";
   const enabled = req.body?.enabled as boolean | undefined;
 
-  const validSections = ["movie", "drama", "clip", "live"];
+  const validSections = ["movie", "drama", "clip", "live", "tmdb", "archive", "yt-scraper", "pruner"];
   if (!section || !validSections.includes(section)) {
     res.status(400).json({ error: `section must be one of: ${validSections.join(", ")}` });
     return;
@@ -112,6 +113,42 @@ router.put("/bots/toggle", async (req, res) => {
   } catch (err) {
     logger.error({ err }, "PUT /bots/toggle failed");
     res.status(500).json({ error: "Failed to update toggle" });
+  }
+});
+
+// ── DELETE /api/bots/config/:section ─────────────────────────────────────────
+router.delete("/bots/config/:section", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const section = req.params["section"] ?? "";
+  if (!section) { res.status(400).json({ error: "section required" }); return; }
+  try {
+    await db.delete(botSettings).where(eq(botSettings.section, section));
+    logger.info({ section }, "bot: config deleted");
+    res.json({ ok: true, deleted: section });
+  } catch (err) {
+    logger.error({ err }, "DELETE /bots/config failed");
+    res.status(500).json({ error: "Failed to delete bot config" });
+  }
+});
+
+// ── POST /api/bots/config ─────────────────────────────────────────────────────
+router.post("/bots/config", async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const { section, runIntervalHours = 24, dailyLimit = 20 } =
+    req.body as { section?: string; runIntervalHours?: number; dailyLimit?: number };
+  if (!section || typeof section !== "string" || !section.trim()) {
+    res.status(400).json({ error: "section (bot name) is required" });
+    return;
+  }
+  try {
+    await db.insert(botSettings)
+      .values({ section: section.trim(), country: "ALL", enabled: true, runIntervalHours, dailyLimit })
+      .onConflictDoNothing();
+    logger.info({ section, runIntervalHours, dailyLimit }, "bot: config created");
+    res.json({ ok: true, section, runIntervalHours, dailyLimit });
+  } catch (err) {
+    logger.error({ err }, "POST /bots/config failed");
+    res.status(500).json({ error: "Failed to create bot config" });
   }
 });
 
