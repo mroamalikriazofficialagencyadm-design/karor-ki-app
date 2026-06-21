@@ -1731,14 +1731,14 @@ function ProductionChecklist({ secret }: { secret: string }) {
       items.push({ id: "api", label: "API Server", detail: "Could not reach API", status: "fail" });
     }
 
-    // 7. Stripe
+    // 7. Payment Gateway
     items.push({
-      id:     "stripe",
-      label:  "Stripe Integration",
-      detail: "Stripe SDK installed — webhook URL must be set in Stripe Dashboard for production",
+      id:     "payments",
+      label:  "Payment Gateway",
+      detail: "Binance Pay Merchant API + Lemon Squeezy configured — set BINANCE_PAY_API_KEY + BINANCE_PAY_SECRET_KEY secrets for live checkout",
       status: "pass",
-      action: "Set Stripe webhook",
-      href:   "https://dashboard.stripe.com/webhooks",
+      action: "Binance Pay Dashboard",
+      href:   "https://merchant.binance.com/",
     });
 
     // 8. Capacitor / Mobile shell

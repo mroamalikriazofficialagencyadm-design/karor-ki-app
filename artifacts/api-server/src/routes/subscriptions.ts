@@ -6,7 +6,7 @@
  * POST /api/subscriptions/grant          — grant VIP access (admin/payment-provider webhook)
  * POST /api/subscriptions/cancel         — cancel active subscription
  *
- * Payment processing is handled externally (Stripe / Google Play IAB).
+ * Payment processing is handled externally (Binance Pay / Lemon Squeezy / Google Play IAB).
  * This API only reads/writes the resulting subscription records.
  * The /grant endpoint will be called by the payment provider webhook after a
  * successful payment to activate a user's VIP status.
@@ -78,7 +78,7 @@ router.get("/subscriptions/status", async (req, res) => {
 });
 
 // ── POST /api/subscriptions/grant ─────────────────────────────────────────────
-// Called by the payment provider webhook (Stripe / Google Play IAB) after
+// Called by the payment provider webhook (Binance Pay / Lemon Squeezy / Google Play IAB) after
 // a successful payment. Protected by a shared secret (WEBHOOK_SECRET env var).
 router.post("/subscriptions/grant", async (req, res) => {
   const webhookSecret = process.env["WEBHOOK_SECRET"];

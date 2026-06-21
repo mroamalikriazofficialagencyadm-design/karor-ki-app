@@ -88,7 +88,7 @@ export default function Legal() {
               Subscriptions <strong className="text-white/60">auto-renew</strong> at the listed price unless cancelled at least 24 hours before the renewal date.
               Cancel at any time via <strong className="text-white/60">Profile → Subscription → Cancel</strong> or by emailing{" "}
               <a href="mailto:support@karor.app" className="text-yellow-400/80 underline">support@karor.app</a>.
-              Access continues until the end of the paid period. No partial refunds. Payment processed securely by Stripe.
+              Access continues until the end of the paid period. No partial refunds. Payment processed securely via Binance Pay.
             </p>
           </div>
         </div>
@@ -182,7 +182,7 @@ export default function Legal() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-white/60">
               {[
                 ["Data collected",       "Optional — email or phone (if you sign in); payment metadata for VIP subscribers only"],
-                ["Data shared",          "Stripe (payment processor, VIP subscribers only) · Google Firebase (phone OTP)"],
+                ["Data shared",          "Binance Pay (payment processor, VIP subscribers only) · Google Firebase (phone OTP)"],
                 ["Security practices",   "Data encrypted in transit (HTTPS/TLS 1.3) · Passwords never stored"],
                 ["Data deletion",        "In-app account deletion available: Profile → Delete Account"],
                 ["Children's policy",    "App is not directed at children under 13 (COPPA compliant)"],

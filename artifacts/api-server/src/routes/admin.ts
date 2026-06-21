@@ -759,7 +759,7 @@ router.get("/admin/billing/summary", async (req: Request, res: Response) => {
     const estQuota = Math.min(10000, runsToday * 30 * 100 + itemsToday);
     const quotaPct = Math.round((estQuota / 10000) * 100);
 
-    // Stripe revenue this month from wallet_transactions
+    // Payment revenue this month from wallet_transactions
     const now        = new Date();
     const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
     let revenueThisMonth = 0, revenueAllTime = 0, txCountThisMonth = 0;
@@ -779,8 +779,8 @@ router.get("/admin/billing/summary", async (req: Request, res: Response) => {
       txCountThisMonth = Number(revMonth.rows[0]?.cnt ?? 0);
       revenueAllTime   = parseFloat(String(revAll.rows[0]?.total ?? 0));
     } catch { /* non-fatal — table may not have subscription rows yet */ }
-    const stripeFeesEstimate = parseFloat(
-      (revenueThisMonth * 0.029 + txCountThisMonth * 0.30).toFixed(2),
+    const processingFeesEstimate = parseFloat(
+      (revenueThisMonth * 0.01).toFixed(2), // Binance Pay: ~1% flat fee
     );
 
     // Server stats
@@ -827,13 +827,13 @@ router.get("/admin/billing/summary", async (req: Request, res: Response) => {
         payCta: "View Quotas",
       },
       {
-        id: "stripe", name: "Stripe Payments", provider: "Stripe",
-        plan: "Pay-as-you-go", costUsd: stripeFeesEstimate,
-        status: stripeFeesEstimate > 0 ? "paid" : "free",
+        id: "payments", name: "Binance Pay", provider: "Binance",
+        plan: "Pay-as-you-go", costUsd: processingFeesEstimate,
+        status: processingFeesEstimate > 0 ? "paid" : "free",
         usagePercent: null, usageLabel: `${txCountThisMonth} transactions this month`,
-        link: "https://dashboard.stripe.com/billing",
-        notes: "2.9% + $0.30 per transaction. No monthly fee. Fees auto-deducted from payouts.",
-        payCta: "Stripe Dashboard",
+        link: "https://merchant.binance.com/",
+        notes: "~1% flat fee per transaction. No monthly fee. Lemon Squeezy backup also active.",
+        payCta: "Merchant Dashboard",
       },
       {
         id: "admob", name: "Google AdMob", provider: "Google",
@@ -864,8 +864,8 @@ router.get("/admin/billing/summary", async (req: Request, res: Response) => {
         thisMonth:          revenueThisMonth,
         allTime:            revenueAllTime,
         transactionCount:   txCountThisMonth,
-        stripeFeesEstimate,
-        netThisMonth:       parseFloat((revenueThisMonth - stripeFeesEstimate).toFixed(2)),
+        processingFeesEstimate,
+        netThisMonth:       parseFloat((revenueThisMonth - processingFeesEstimate).toFixed(2)),
       },
       serverStats,
       resources: {
