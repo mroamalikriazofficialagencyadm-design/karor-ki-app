@@ -279,7 +279,7 @@ function PLPanel({ revenue, totalCost }: { revenue: Revenue; totalCost: number }
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {[
           { label: "Gross Revenue", value: usd(revenue.thisMonth), icon: <TrendingUp className="w-4 h-4 text-emerald-400" />, cls: "text-emerald-400" },
-          { label: "Stripe Fees",   value: usd(revenue.stripeFeesEstimate), icon: <CreditCard className="w-4 h-4 text-blue-400" />, cls: "text-blue-300" },
+          { label: "Processing Fees", value: usd(revenue.stripeFeesEstimate), icon: <CreditCard className="w-4 h-4 text-blue-400" />, cls: "text-blue-300" },
           { label: "Infra Costs",   value: usd(totalCost),  icon: <Server className="w-4 h-4 text-violet-400" />, cls: "text-violet-300" },
           { label: "Net Profit",    value: usd(Math.abs(net)), icon: isProfit ? <TrendingUp className="w-4 h-4 text-emerald-400" /> : <TrendingDown className="w-4 h-4 text-red-400" />, cls: isProfit ? "text-emerald-400" : "text-red-400" },
         ].map(({ label, value, icon, cls }) => (

@@ -827,13 +827,13 @@ router.get("/admin/billing/summary", async (req: Request, res: Response) => {
         payCta: "View Quotas",
       },
       {
-        id: "stripe", name: "Stripe Payments", provider: "Stripe",
-        plan: "Pay-as-you-go", costUsd: stripeFeesEstimate,
+        id: "payments", name: "Payment Processing", provider: "Wallet",
+        plan: "Internal", costUsd: stripeFeesEstimate,
         status: stripeFeesEstimate > 0 ? "paid" : "free",
         usagePercent: null, usageLabel: `${txCountThisMonth} transactions this month`,
-        link: "https://dashboard.stripe.com/billing",
-        notes: "2.9% + $0.30 per transaction. No monthly fee. Fees auto-deducted from payouts.",
-        payCta: "Stripe Dashboard",
+        link: "/admin/wallet",
+        notes: "Wallet-based subscription payments. Estimated processing fees (~2.9% + $0.30/txn).",
+        payCta: "View Wallet",
       },
       {
         id: "admob", name: "Google AdMob", provider: "Google",

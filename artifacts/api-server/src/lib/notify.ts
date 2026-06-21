@@ -1,6 +1,6 @@
 /**
  * Admin notification helper — fire-and-forget insert into admin_notifications.
- * Used by auth, stripe webhook, and admin routes.
+ * Used by auth, payment, and admin routes.
  */
 import { pool } from "@workspace/db";
 
