@@ -913,10 +913,10 @@ function PlansSection({ secret }: { secret: string }) {
                 })}
               </div>
               <div>
-                <label className="text-white/40 text-xs">Stripe Price ID</label>
+                <label className="text-white/40 text-xs">Lemon Squeezy Variant ID</label>
                 <input value={(e.stripe_price_id as string | undefined) ?? plan.stripe_price_id ?? ""}
                   onChange={ev => updateEdit(plan.id, "stripe_price_id", ev.target.value)}
-                  placeholder="price_xxx"
+                  placeholder="ls_variant_xxx"
                   className="w-full mt-1 bg-white/5 border border-white/10 rounded-lg px-3 py-1.5 text-white/60 text-xs focus:outline-none focus:border-amber-500/50" />
               </div>
               {dirty && (

@@ -23,6 +23,7 @@ import adminRouter           from "./admin.js";
 import adminPlansRouter      from "./admin-plans.js";
 import infrastructureRouter  from "./infrastructure.js";
 import userRouter            from "./user.js";
+import lemonsqueezyRouter    from "./lemonsqueezy.js";
 
 const router: IRouter = Router();
 
@@ -50,5 +51,6 @@ router.use(catalogRouter);
 router.use(moviesRouter);
 router.use(logoRouter);
 router.use(adminWalletRouter);
+router.use(lemonsqueezyRouter);
 
 export default router;

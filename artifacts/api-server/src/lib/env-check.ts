@@ -28,13 +28,15 @@ const ENV_SPECS: EnvSpec[] = [
   { key: "ADMIN_SECRET",       required: true,  description: "Admin panel password", sensitive: true },
 
   // ── Optional — app works without these ────────────────────────────────────
-  { key: "APP_DOMAIN",         required: false, description: "Public domain of this app (alerts + Stripe redirects)" },
+  { key: "APP_DOMAIN",         required: false, description: "Public domain of this app (used for webhook callbacks and alerts)" },
   { key: "NODE_ENV",           required: false, description: "Runtime environment (production | development)" },
   { key: "LOG_LEVEL",          required: false, description: "Pino log level (default: info)" },
 
-  // ── Optional Stripe ────────────────────────────────────────────────────────
-  { key: "STRIPE_SECRET_KEY",    required: false, description: "Stripe secret key (standard, non-Replit hosting)", sensitive: true },
-  { key: "STRIPE_WEBHOOK_SECRET", required: false, description: "Stripe webhook signing secret", sensitive: true },
+  // ── Optional Lemon Squeezy ────────────────────────────────────────────────
+  { key: "LEMONSQUEEZY_API_KEY",       required: false, description: "Lemon Squeezy API key (activates subscription checkout)", sensitive: true },
+  { key: "LEMONSQUEEZY_WEBHOOK_SECRET", required: false, description: "Lemon Squeezy webhook signing secret", sensitive: true },
+  { key: "LEMONSQUEEZY_STORE_ID",      required: false, description: "Lemon Squeezy store ID" },
+  { key: "LEMONSQUEEZY_VARIANT_ID",    required: false, description: "Lemon Squeezy product variant ID for VIP Monthly plan" },
 
   // ── Optional alerting ──────────────────────────────────────────────────────
   { key: "ALERT_WEBHOOK_URL",  required: false, description: "Discord/Slack webhook URL for server alerts", sensitive: true },
