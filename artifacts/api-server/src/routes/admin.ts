@@ -233,8 +233,24 @@ router.get("/admin/users", async (req: Request, res: Response) => {
       } catch { /* subscriptions table may not exist */ }
     }
 
+    // Enrich with lock status
+    const lockedMap: Record<string, boolean> = {};
+    if (userIds.length > 0) {
+      try {
+        const placeholders2 = userIds.map((_, i) => `$${i + 1}`).join(", ");
+        const lockRes = await pool.query(
+          `SELECT id, is_locked FROM profiles WHERE id IN (${placeholders2})`,
+          userIds,
+        );
+        for (const row of lockRes.rows) {
+          lockedMap[row.id] = row.is_locked ?? false;
+        }
+      } catch { /* ok */ }
+    }
+
     const users = rows.map(r => ({
       ...r,
+      isLocked:     lockedMap[r.id] ?? false,
       subscription: subMap[r.id] ?? null,
     }));
 
@@ -572,6 +588,85 @@ router.delete("/admin/users/:id/vip", async (req: Request, res: Response) => {
   } catch (err) {
     req.log.error({ err }, "admin/users revoke-vip failed");
     res.status(500).json({ error: "Failed to revoke VIP" });
+  }
+});
+
+// ── POST /api/admin/users/:id/lock ───────────────────────────────────────────
+router.post("/admin/users/:id/lock", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const userId = req.params["id"];
+  if (!userId) { res.status(400).json({ error: "userId required" }); return; }
+  try {
+    await pool.query("UPDATE profiles SET is_locked = true WHERE id = $1", [userId]);
+    void fireNotification("system", "🔒 User Locked", `User ${userId.slice(0, 12)}… locked from premium features`, { userId });
+    res.json({ ok: true, isLocked: true });
+  } catch (err) {
+    req.log.error({ err }, "admin/users lock failed");
+    res.status(500).json({ error: "Failed to lock user" });
+  }
+});
+
+// ── DELETE /api/admin/users/:id/lock ─────────────────────────────────────────
+router.delete("/admin/users/:id/lock", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const userId = req.params["id"];
+  if (!userId) { res.status(400).json({ error: "userId required" }); return; }
+  try {
+    await pool.query("UPDATE profiles SET is_locked = false WHERE id = $1", [userId]);
+    res.json({ ok: true, isLocked: false });
+  } catch (err) {
+    req.log.error({ err }, "admin/users unlock failed");
+    res.status(500).json({ error: "Failed to unlock user" });
+  }
+});
+
+// ── GET /api/admin/droplets ───────────────────────────────────────────────────
+router.get("/admin/droplets", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const token = process.env["DO_API_TOKEN"];
+  if (!token) {
+    res.status(503).json({ error: "DO_API_TOKEN not configured", hint: "Add DO_API_TOKEN to your environment secrets" });
+    return;
+  }
+  try {
+    const doRes = await fetch("https://api.digitalocean.com/v2/droplets?per_page=50", {
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    });
+    if (!doRes.ok) {
+      const txt = await doRes.text();
+      res.status(doRes.status).json({ error: "DigitalOcean API error", detail: txt });
+      return;
+    }
+    const data = await doRes.json() as { droplets: unknown[] };
+    res.json({ droplets: data.droplets ?? [] });
+  } catch (err) {
+    req.log.error({ err }, "admin/droplets failed");
+    res.status(500).json({ error: "Failed to fetch droplets" });
+  }
+});
+
+// ── POST /api/admin/droplets/:id/action ──────────────────────────────────────
+router.post("/admin/droplets/:id/action", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const token    = process.env["DO_API_TOKEN"];
+  const dropletId = req.params["id"];
+  const { type } = req.body as { type?: string };
+  if (!token) { res.status(503).json({ error: "DO_API_TOKEN not configured" }); return; }
+  if (!dropletId || !type) { res.status(400).json({ error: "dropletId and type required" }); return; }
+  const allowed = ["power_on", "power_off", "reboot", "shutdown"];
+  if (!allowed.includes(type)) { res.status(400).json({ error: `type must be one of: ${allowed.join(", ")}` }); return; }
+  try {
+    const doRes = await fetch(`https://api.digitalocean.com/v2/droplets/${dropletId}/actions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ type }),
+    });
+    const data = await doRes.json() as { action?: unknown };
+    void fireNotification("system", `⚡ Droplet Action: ${type}`, `Droplet ${dropletId} → ${type}`, { dropletId, type });
+    res.json({ ok: true, action: data.action });
+  } catch (err) {
+    req.log.error({ err }, "admin/droplets action failed");
+    res.status(500).json({ error: "Failed to execute droplet action" });
   }
 });
 

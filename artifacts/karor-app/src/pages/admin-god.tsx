@@ -11,12 +11,13 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, Film, DollarSign, Settings, Users, Cpu,
-  Lock, Eye, EyeOff, Plus, Pencil, Trash2, X, Check, RefreshCw,
+  Lock, Unlock, Eye, EyeOff, Plus, Pencil, Trash2, X, Check, RefreshCw,
   Search, ShieldCheck, Globe, Mail, Link2, ToggleLeft, ToggleRight,
   Loader2, AlertCircle, ChevronDown, ChevronUp, Radio, Tv, PlaySquare,
   Ban, LogOut, Star, Crown, Activity, Zap, Server, Bot, TrendingUp,
   Save, ExternalLink, Copy, RotateCcw, CheckCircle2, XCircle,
-  Terminal, CloudUpload, Network, KeyRound,
+  Terminal, CloudUpload, Network, KeyRound, Power, RotateCw, Wifi,
+  HardDrive, MemoryStick, MapPin, AlertTriangle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/context/AuthContext";
@@ -47,8 +48,16 @@ interface Channel {
 }
 interface UserRow {
   id: string; identifier: string; displayName: string | null;
-  provider: string; createdAt: string;
+  provider: string; createdAt: string; isLocked: boolean;
   subscription: { status: string; planId: string; expiresAt: string } | null;
+}
+interface DODroplet {
+  id: number; name: string; status: "active" | "off" | "archive" | "new";
+  memory: number; vcpus: number; disk: number;
+  region: { name: string; slug: string };
+  size_slug: string;
+  networks: { v4: { ip_address: string; type: string }[] };
+  created_at: string;
 }
 interface AdminStats {
   totalUsers: number; totalRevenue: number; activeSubscriptions: number;
@@ -1487,6 +1496,7 @@ function GlobalConfigTab({ secret }: { secret: string }) {
 function UsersTab({ secret }: { secret: string }) {
   const [q, setQ]             = useState("");
   const [users, setUsers]     = useState<UserRow[]>([]);
+  const [total, setTotal]     = useState(0);
   const [loading, setLoading] = useState(false);
   const [page, setPage]       = useState(1);
   const [pages, setPages]     = useState(1);
@@ -1501,6 +1511,7 @@ function UsersTab({ secret }: { secret: string }) {
       const d = await apiFetch(`/admin/users?${params}`, secret);
       setUsers(d.users ?? []);
       setPages(d.pages ?? 1);
+      setTotal(d.total ?? 0);
       setPage(p);
     } catch { /* ok */ }
     setLoading(false);
@@ -1516,14 +1527,6 @@ function UsersTab({ secret }: { secret: string }) {
     try {
       await apiFetch(`/admin/users/${id}/ban`, secret, { method: "POST", body: JSON.stringify({ reason }) });
       toast("User banned"); void load(page);
-    } catch (e) { toast(String(e), false); }
-    setActing(null);
-  }
-  async function unbanUser(id: string) {
-    setActing(id);
-    try {
-      await apiFetch(`/admin/users/${id}/ban`, secret, { method: "DELETE" });
-      toast("User unbanned"); void load(page);
     } catch (e) { toast(String(e), false); }
     setActing(null);
   }
@@ -1552,9 +1555,43 @@ function UsersTab({ secret }: { secret: string }) {
     } catch (e) { toast(String(e), false); }
     setActing(null);
   }
+  async function toggleLock(id: string, currentlyLocked: boolean) {
+    setActing(id);
+    try {
+      if (currentlyLocked) {
+        await apiFetch(`/admin/users/${id}/lock`, secret, { method: "DELETE" });
+        toast("User unlocked — premium features restored");
+      } else {
+        await apiFetch(`/admin/users/${id}/lock`, secret, { method: "POST" });
+        toast("User locked — premium features blocked");
+      }
+      void load(page);
+    } catch (e) { toast(String(e), false); }
+    setActing(null);
+  }
+
+  const vipCount    = users.filter(u => u.subscription?.status === "active").length;
+  const lockedCount = users.filter(u => u.isLocked).length;
+  const freeCount   = users.filter(u => !u.subscription || u.subscription.status !== "active").length;
 
   return (
     <div className="space-y-4">
+      {/* Stats header */}
+      <div className="grid grid-cols-4 gap-2">
+        {[
+          { label: "Total Users",  value: total,       color: "text-white/70",    bg: "bg-white/[0.04]"      },
+          { label: "VIP Active",   value: vipCount,    color: "text-amber-400",   bg: "bg-amber-500/[0.07]"  },
+          { label: "Free Users",   value: freeCount,   color: "text-blue-400",    bg: "bg-blue-500/[0.07]"   },
+          { label: "Locked",       value: lockedCount, color: "text-red-400",     bg: "bg-red-500/[0.07]"    },
+        ].map(s => (
+          <div key={s.label} className={cn("rounded-xl border border-white/[0.06] p-3 text-center", s.bg)}>
+            <p className={cn("text-xl font-bold", s.color)}>{s.value}</p>
+            <p className="text-white/30 text-xs mt-0.5">{s.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Search bar */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/30" />
@@ -1573,36 +1610,63 @@ function UsersTab({ secret }: { secret: string }) {
             <table className="w-full text-sm">
               <thead className="bg-white/[0.04]">
                 <tr>
-                  {["User", "Provider", "Subscription", "Actions"].map(h => (
+                  {["User", "Plan", "Expires", "Lock", "Actions"].map(h => (
                     <th key={h} className="text-left text-white/40 text-xs py-2.5 px-3 font-medium">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {users.length === 0
-                  ? <tr><td colSpan={4} className="text-center text-white/30 py-8 text-xs">No users found</td></tr>
+                  ? <tr><td colSpan={5} className="text-center text-white/30 py-8 text-xs">No users found</td></tr>
                   : users.map(user => {
                     const isVIP = user.subscription?.status === "active";
                     const busy  = acting === user.id;
+                    const expiry = user.subscription?.expiresAt
+                      ? new Date(user.subscription.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" })
+                      : null;
                     return (
-                      <tr key={user.id} className="border-t border-white/[0.04] hover:bg-white/[0.02] transition-colors">
+                      <tr key={user.id}
+                        className={cn(
+                          "border-t border-white/[0.04] transition-colors",
+                          user.isLocked ? "bg-red-500/[0.04]" : "hover:bg-white/[0.02]",
+                        )}>
                         <td className="py-2.5 px-3">
-                          <p className="text-white/80 text-xs font-medium truncate max-w-[160px]">{user.displayName ?? user.identifier}</p>
-                          <p className="text-white/30 text-xs truncate max-w-[160px]">{user.identifier}</p>
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <span className="text-white/40 text-xs capitalize">{user.provider}</span>
+                          <div className="flex items-center gap-1.5">
+                            {user.isLocked && <Lock className="w-3 h-3 text-red-400 shrink-0" />}
+                            <div>
+                              <p className="text-white/80 text-xs font-medium truncate max-w-[140px]">{user.displayName ?? user.identifier}</p>
+                              <p className="text-white/30 text-xs truncate max-w-[140px]">{user.identifier}</p>
+                            </div>
+                          </div>
                         </td>
                         <td className="py-2.5 px-3">
                           {isVIP
-                            ? <span className="flex items-center gap-1 text-amber-400 text-xs"><Crown className="w-3 h-3" /> VIP</span>
+                            ? <span className="flex items-center gap-1 text-amber-400 text-xs"><Crown className="w-3 h-3" /> {user.subscription?.planId ?? "VIP"}</span>
                             : <span className="text-white/30 text-xs">Free</span>}
                         </td>
                         <td className="py-2.5 px-3">
+                          <span className="text-white/40 text-xs">{expiry ?? "—"}</span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {busy
+                            ? <Loader2 className="w-4 h-4 text-white/30 animate-spin" />
+                            : (
+                              <button onClick={() => void toggleLock(user.id, user.isLocked)}
+                                title={user.isLocked ? "Unlock user" : "Lock user"}
+                                className={cn(
+                                  "flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-all",
+                                  user.isLocked
+                                    ? "bg-red-500/10 text-red-400 border-red-500/20 hover:bg-red-500/20"
+                                    : "bg-white/5 text-white/40 border-white/10 hover:text-emerald-400 hover:border-emerald-500/20 hover:bg-emerald-500/10",
+                                )}>
+                                {user.isLocked ? <><Lock className="w-3 h-3" /> Locked</> : <><Unlock className="w-3 h-3" /> Open</>}
+                              </button>
+                            )}
+                        </td>
+                        <td className="py-2.5 px-3">
                           <div className="flex items-center gap-1">
-                            {busy
-                              ? <Loader2 className="w-4 h-4 text-white/30 animate-spin" />
-                              : <>
+                            {!busy && (
+                              <>
                                 {isVIP
                                   ? <ActionBtn icon={Crown} label="Revoke VIP" color="text-amber-400" onClick={() => revokeVIP(user.id)} />
                                   : <ActionBtn icon={Crown} label="Grant VIP" color="text-amber-300" onClick={() => grantVIP(user.id)} />}
@@ -1611,7 +1675,8 @@ function UsersTab({ secret }: { secret: string }) {
                                   const reason = prompt("Ban reason?") ?? "Policy violation";
                                   void banUser(user.id, reason);
                                 }} />
-                              </>}
+                              </>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -3081,13 +3146,217 @@ function VpsConfigSection({
   );
 }
 
+// ─── DigitalOcean Droplets Section ───────────────────────────────────────────
+function DODropletsSection({ secret }: { secret: string }) {
+  const [droplets, setDroplets] = useState<DODroplet[]>([]);
+  const [loading,  setLoading]  = useState(true);
+  const [error,    setError]    = useState<string | null>(null);
+  const [acting,   setActing]   = useState<number | null>(null);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+
+  const load = useCallback(async () => {
+    try {
+      const d = await apiFetch("/admin/droplets", secret);
+      setDroplets(d.droplets ?? []);
+      setError(null);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setError(msg.includes("503") || msg.includes("DO_API_TOKEN")
+        ? "DO_API_TOKEN not configured"
+        : msg);
+    }
+    setLoading(false);
+  }, [secret]);
+
+  useEffect(() => {
+    void load();
+    intervalRef.current = setInterval(() => void load(), 30_000);
+    return () => clearInterval(intervalRef.current);
+  }, [load]);
+
+  async function doAction(id: number, type: "power_on" | "power_off" | "reboot" | "shutdown") {
+    setActing(id);
+    try {
+      await apiFetch(`/admin/droplets/${id}/action`, secret, {
+        method: "POST", body: JSON.stringify({ type }),
+      });
+      toast(`Droplet ${type.replace("_", " ")} triggered`);
+      setTimeout(() => void load(), 3000);
+    } catch (e) { toast(String(e), false); }
+    setActing(null);
+  }
+
+  const activeCount  = droplets.filter(d => d.status === "active").length;
+  const offCount     = droplets.filter(d => d.status !== "active").length;
+
+  if (loading) return (
+    <div className="flex items-center justify-center h-40">
+      <Loader2 className="w-5 h-5 text-white/30 animate-spin" />
+    </div>
+  );
+
+  if (error === "DO_API_TOKEN not configured") return (
+    <div className="rounded-2xl border border-dashed border-white/10 bg-white/[0.02] p-8 text-center">
+      <Server className="w-10 h-10 text-white/20 mx-auto mb-3" />
+      <p className="text-white/60 font-medium mb-1">DigitalOcean not connected</p>
+      <p className="text-white/30 text-sm mb-4">Add your DigitalOcean API token to see live droplet data</p>
+      <div className="bg-black/30 border border-white/10 rounded-xl p-3 text-left max-w-sm mx-auto">
+        <p className="text-white/50 text-xs font-mono mb-1">Secret name:</p>
+        <p className="text-amber-400 text-xs font-mono">DO_API_TOKEN</p>
+        <p className="text-white/30 text-xs mt-2">Get it from: digitalocean.com → API → Generate New Token</p>
+      </div>
+    </div>
+  );
+
+  if (error) return (
+    <div className="rounded-xl bg-red-500/10 border border-red-500/20 p-4 text-center">
+      <AlertTriangle className="w-5 h-5 text-red-400 mx-auto mb-2" />
+      <p className="text-red-400 text-sm">{error}</p>
+      <button onClick={() => { setLoading(true); void load(); }}
+        className="mt-3 px-4 py-1.5 bg-white/5 border border-white/10 rounded-lg text-white/60 text-xs hover:text-white transition-colors">
+        Retry
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* Summary */}
+      <div className="grid grid-cols-3 gap-2">
+        {[
+          { label: "Total Droplets", value: droplets.length, color: "text-white/70" },
+          { label: "Online",         value: activeCount,      color: "text-emerald-400" },
+          { label: "Offline",        value: offCount,         color: "text-red-400" },
+        ].map(s => (
+          <div key={s.label} className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-3 text-center">
+            <p className={cn("text-xl font-bold", s.color)}>{s.value}</p>
+            <p className="text-white/30 text-xs mt-0.5">{s.label}</p>
+          </div>
+        ))}
+      </div>
+
+      {/* Auto-refresh badge */}
+      <div className="flex items-center justify-between">
+        <p className="text-white/30 text-xs flex items-center gap-1.5">
+          <Wifi className="w-3 h-3" /> Auto-refreshes every 30s
+        </p>
+        <button onClick={() => { setLoading(true); void load(); }}
+          className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-white/40 hover:text-white text-xs transition-colors">
+          <RefreshCw className="w-3 h-3" /> Refresh
+        </button>
+      </div>
+
+      {/* Droplet cards */}
+      {droplets.length === 0
+        ? (
+          <div className="rounded-xl border border-white/[0.06] p-8 text-center">
+            <Server className="w-8 h-8 text-white/20 mx-auto mb-2" />
+            <p className="text-white/30 text-sm">No droplets found in your account</p>
+          </div>
+        )
+        : (
+          <div className="space-y-2">
+            {droplets.map(d => {
+              const publicIP = d.networks.v4.find(n => n.type === "public")?.ip_address ?? "—";
+              const isActive = d.status === "active";
+              const busy     = acting === d.id;
+              return (
+                <div key={d.id}
+                  className={cn(
+                    "rounded-xl border p-4 transition-colors",
+                    isActive
+                      ? "border-emerald-500/20 bg-emerald-500/[0.04]"
+                      : "border-red-500/20 bg-red-500/[0.04]",
+                  )}>
+                  {/* Header row */}
+                  <div className="flex items-start justify-between gap-2 mb-3">
+                    <div className="flex items-center gap-2">
+                      <div className={cn("w-2 h-2 rounded-full shrink-0", isActive ? "bg-emerald-400" : "bg-red-400")} />
+                      <div>
+                        <p className="text-white font-semibold text-sm">{d.name}</p>
+                        <p className="text-white/40 text-xs">{d.size_slug} · {d.region.name}</p>
+                      </div>
+                    </div>
+                    <span className={cn(
+                      "px-2 py-0.5 rounded-full text-xs font-medium border",
+                      isActive
+                        ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+                        : "bg-red-500/10 text-red-400 border-red-500/20",
+                    )}>
+                      {d.status}
+                    </span>
+                  </div>
+
+                  {/* Specs grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
+                    {[
+                      { icon: Cpu,        label: "vCPUs",  value: String(d.vcpus) },
+                      { icon: MemoryStick,label: "RAM",    value: `${d.memory >= 1024 ? `${d.memory / 1024}GB` : `${d.memory}MB`}` },
+                      { icon: HardDrive,  label: "Disk",   value: `${d.disk}GB` },
+                      { icon: MapPin,     label: "IP",     value: publicIP },
+                    ].map(spec => (
+                      <div key={spec.label} className="bg-white/[0.03] border border-white/[0.06] rounded-lg p-2">
+                        <div className="flex items-center gap-1 mb-0.5">
+                          <spec.icon className="w-3 h-3 text-white/30" />
+                          <span className="text-white/30 text-xs">{spec.label}</span>
+                        </div>
+                        <p className="text-white/80 text-xs font-mono font-medium">{spec.value}</p>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Quick Actions */}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-white/20 text-xs mr-1">Quick actions:</span>
+                    {busy
+                      ? <Loader2 className="w-4 h-4 text-white/30 animate-spin" />
+                      : (
+                        <>
+                          {isActive
+                            ? <>
+                                <button onClick={() => void doAction(d.id, "reboot")}
+                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20 text-xs hover:bg-blue-500/20 transition-colors">
+                                  <RotateCw className="w-3 h-3" /> Reboot
+                                </button>
+                                <button onClick={() => void doAction(d.id, "shutdown")}
+                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20 text-xs hover:bg-amber-500/20 transition-colors">
+                                  <Power className="w-3 h-3" /> Shutdown
+                                </button>
+                                <button onClick={() => void doAction(d.id, "power_off")}
+                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-500/10 text-red-400 border border-red-500/20 text-xs hover:bg-red-500/20 transition-colors">
+                                  <Power className="w-3 h-3" /> Force Off
+                                </button>
+                              </>
+                            : (
+                              <button onClick={() => void doAction(d.id, "power_on")}
+                                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-xs hover:bg-emerald-500/20 transition-colors">
+                                <Power className="w-3 h-3" /> Power On
+                              </button>
+                            )}
+                          <a href={`https://cloud.digitalocean.com/droplets/${d.id}`} target="_blank" rel="noreferrer"
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/5 text-white/40 border border-white/10 text-xs hover:text-white transition-colors ml-auto">
+                            <ExternalLink className="w-3 h-3" /> DO Console
+                          </a>
+                        </>
+                      )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+    </div>
+  );
+}
+
 // ─── Server & Infrastructure Tab ─────────────────────────────────────────────
-type SHSubTab = "vps" | "marketplace" | "inventory" | "health" | "routing" | "stats";
+type SHSubTab = "droplets" | "vps" | "marketplace" | "inventory" | "health" | "routing" | "stats";
 function ServerHubTab({ secret }: { secret: string }) {
-  const [sub,      setSub]      = useState<SHSubTab>("vps");
+  const [sub,      setSub]      = useState<SHSubTab>("droplets");
   const [vpsPreset, setVpsPreset] = useState<Partial<typeof BLANK_VPS> | null>(null);
 
   const SH_TABS: { id: SHSubTab; label: string; icon: React.FC<{ className?: string }> }[] = [
+    { id: "droplets",    label: "DO Droplets",  icon: CloudUpload },
     { id: "vps",         label: "VPS Manager",  icon: Terminal   },
     { id: "marketplace", label: "Marketplace",  icon: Globe      },
     { id: "inventory",   label: "Inventory",    icon: Server     },
@@ -3137,6 +3406,7 @@ function ServerHubTab({ secret }: { secret: string }) {
         ))}
       </div>
 
+      {sub === "droplets"    && <DODropletsSection        secret={secret} />}
       {sub === "vps"         && (
         <VpsConfigSection
           secret={secret}
