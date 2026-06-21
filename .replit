@@ -11,10 +11,7 @@ env = { "CI" = "true" }
 [workflows]
 runButton = "Project"
 
-[agent]
-stack = "PNPM_WORKSPACE"
-expertMode = true
-integrations = ["stripe:1.0.0"]
+
 
 [postMerge]
 path = "scripts/post-merge.sh"
@@ -46,3 +43,6 @@ VITE_ADMIN_EMAIL = "mroamalikriazofficialagencyadm@gmail.com"
 
 [nix]
 channel = "stable-25_05"
+
+[agent]
+expertMode = true
