@@ -56,13 +56,13 @@ interface AdminStats {
 }
 
 const TABS = [
-  { id: "overview",  label: "Overview",       icon: LayoutDashboard },
-  { id: "content",   label: "Content Engine",  icon: Film },
-  { id: "business",  label: "Business",        icon: DollarSign },
-  { id: "servers",   label: "Infrastructure",  icon: Server },
-  { id: "config",    label: "Global Config",   icon: Settings },
-  { id: "users",     label: "Users & Security",icon: Users },
-  { id: "system",    label: "System",          icon: Cpu },
+  { id: "overview",  label: "Overview",        icon: LayoutDashboard },
+  { id: "servers",   label: "Infrastructure",  icon: Server          },
+  { id: "business",  label: "Business",        icon: DollarSign      },
+  { id: "content",   label: "Content Engine",  icon: Film            },
+  { id: "config",    label: "Global Config",   icon: Settings        },
+  { id: "users",     label: "Users & Security",icon: Users           },
+  { id: "system",    label: "System",          icon: Cpu             },
 ] as const;
 type TabId = typeof TABS[number]["id"];
 
