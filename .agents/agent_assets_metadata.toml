@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "CiA6nMF2L-PYQjRBTSe9g"
+uri = "file://karor-ki-app-export.tar.gz"
+type = "unspecified"
+title = "Karor Ki App — Complete Source Export"
